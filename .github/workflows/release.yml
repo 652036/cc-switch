@@ -6,16 +6,49 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref_name }}
   cancel-in-progress: true
 
 jobs:
+  authorize-release:
+    name: Authorize release tag
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    steps:
+      - name: Require tag commit on default branch
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          default_branch=$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch)
+          default_sha=$(gh api "repos/$GITHUB_REPOSITORY/branches/$default_branch" --jq .commit.sha)
+          branch_protected=$(gh api "repos/$GITHUB_REPOSITORY/branches/$default_branch" --jq .protected)
+          if [ "$branch_protected" != "true" ]; then
+            echo "::error::Default branch $default_branch is not protected."
+            exit 1
+          fi
+
+          merge_base=$(gh api \
+            "repos/$GITHUB_REPOSITORY/compare/$TAG_COMMIT...$default_sha" \
+            --jq .merge_base_commit.sha)
+
+          if [ "$merge_base" != "$TAG_COMMIT" ]; then
+            echo "::error::Release tag commit $TAG_COMMIT is not reachable from $default_branch."
+            exit 1
+          fi
+
+          echo "Release tag commit is reachable from protected branch $default_branch."
+
   release:
     runs-on: ${{ matrix.os }}
     environment: release
+    needs: authorize-release
     strategy:
       fail-fast: false
       matrix:
@@ -122,62 +155,6 @@ jobs:
       - name: Install frontend deps
         run: pnpm install --frozen-lockfile
 
-      - name: Prepare Tauri signing key
-        shell: bash
-        run: |
-          # 调试：检查 Secret 是否存在
-          if [ -z "${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}" ]; then
-            echo "❌ TAURI_SIGNING_PRIVATE_KEY Secret 为空或不存在" >&2
-            echo "请检查 GitHub 仓库 Settings > Secrets and variables > Actions" >&2
-            exit 1
-          fi
-          
-          RAW="${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}"
-          # 目标：提供正确的私钥“文件路径”给 Tauri CLI，避免内容解码歧义
-          KEY_PATH="$RUNNER_TEMP/tauri_signing.key"
-          # 情况 1：原始两行文本（第一行以 "untrusted comment:" 开头）
-          if echo "$RAW" | head -n1 | grep -q '^untrusted comment:'; then
-            printf '%s\n' "$RAW" > "$KEY_PATH"
-            echo "✅ 使用原始两行密钥文件格式"
-          else
-            # 情况 2：整体被 base64 包裹（解包后应当是两行）
-            if DECODED=$(printf '%s' "$RAW" | (base64 --decode 2>/dev/null || base64 -D 2>/dev/null)) \
-               && echo "$DECODED" | head -n1 | grep -q '^untrusted comment:'; then
-              printf '%s\n' "$DECODED" > "$KEY_PATH"
-              echo "✅ 成功解码 base64 包裹密钥，已还原为两行文件"
-            else
-              # 情况 3：已是第二行（纯 Base64 一行）→ 构造两行文件
-              if echo "$RAW" | grep -Eq '^[A-Za-z0-9+/=]+$'; then
-                ONE=$(printf '%s' "$RAW" | tr -d '\r\n')
-                printf '%s\n%s\n' "untrusted comment: tauri signing key" "$ONE" > "$KEY_PATH"
-                echo "✅ 使用一行 Base64 私钥，已构造两行文件"
-              else
-                echo "❌ TAURI_SIGNING_PRIVATE_KEY 格式无法识别：既不是两行原文，也不是其 base64，亦非一行 base64" >&2
-                echo "密钥前10个字符: $(echo "$RAW" | head -c 10)..." >&2
-                exit 1
-              fi
-            fi
-          fi
-          # 将“完整两行内容”作为环境变量注入（Tauri 支持传入完整私钥文本或文件路径）
-          # 使用多行写入语法，保持换行以便解析
-          # 将完整两行私钥内容进行 base64 编码，作为单行内容注入环境变量
-          if command -v base64 >/dev/null 2>&1; then
-            KEY_B64=$(base64 < "$KEY_PATH" | tr -d '\r\n')
-          elif command -v openssl >/dev/null 2>&1; then
-            KEY_B64=$(openssl base64 -A -in "$KEY_PATH")
-          else
-            KEY_B64=$(KEY_PATH="$KEY_PATH" node -e "process.stdout.write(require('fs').readFileSync(process.env.KEY_PATH).toString('base64'))")
-          fi
-          if [ -z "$KEY_B64" ]; then
-            echo "❌ 无法生成私钥 base64 内容" >&2
-            exit 1
-          fi
-          echo "TAURI_SIGNING_PRIVATE_KEY=$KEY_B64" >> "$GITHUB_ENV"
-          if [ -n "${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}" ]; then
-            echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}" >> $GITHUB_ENV
-          fi
-          echo "✅ Tauri signing key prepared"
-
       - name: Import Apple signing certificate
         if: runner.os == 'macOS'
         shell: bash
@@ -274,23 +251,18 @@ jobs:
           mkdir -p release-assets
           VERSION="${GITHUB_REF_NAME}"  # e.g., v3.5.0
 
-          # Locate bundle artifacts
-          TAR_GZ=""; APP_PATH=""
+          # Locate the built application. Updater signing happens in a separate job.
+          APP_PATH=""
           for path in \
             "src-tauri/target/universal-apple-darwin/release/bundle/macos" \
             "src-tauri/target/aarch64-apple-darwin/release/bundle/macos" \
             "src-tauri/target/x86_64-apple-darwin/release/bundle/macos" \
             "src-tauri/target/release/bundle/macos"; do
             if [ -d "$path" ]; then
-              [ -z "$TAR_GZ" ]   && TAR_GZ=$(find "$path" -maxdepth 1 -name "*.tar.gz" -type f | head -1 || true)
               [ -z "$APP_PATH" ] && APP_PATH=$(find "$path" -maxdepth 1 -name "*.app" -type d | head -1 || true)
             fi
           done
 
-          if [ -z "$TAR_GZ" ]; then
-            echo "❌ No macOS .tar.gz updater artifact found" >&2
-            exit 1
-          fi
           if [ -z "$APP_PATH" ]; then
             echo "❌ No .app found" >&2
             exit 1
@@ -300,11 +272,11 @@ jobs:
           xcrun stapler staple "$APP_PATH"
           echo "✅ .app stapled"
 
-          # 1) Collect .tar.gz (updater artifact)
+          # 1) Create the unsigned updater archive from the stapled application.
           NEW_TAR_GZ="CC-Switch-${VERSION}-macOS.tar.gz"
-          cp "$TAR_GZ" "release-assets/$NEW_TAR_GZ"
-          [ -f "$TAR_GZ.sig" ] && cp "$TAR_GZ.sig" "release-assets/$NEW_TAR_GZ.sig" || echo ".sig for macOS not found yet"
-          echo "macOS updater artifact copied: $NEW_TAR_GZ"
+          tar -czf "release-assets/$NEW_TAR_GZ" \
+            -C "$(dirname "$APP_PATH")" "$(basename "$APP_PATH")"
+          echo "macOS updater artifact created: $NEW_TAR_GZ"
 
           # 2) Collect .app as zip
           NEW_ZIP="CC-Switch-${VERSION}-macOS.zip"
@@ -441,7 +413,7 @@ jobs:
           $targetRoot = if ($isArm64) { 'src-tauri/target/aarch64-pc-windows-msvc/release' } else { 'src-tauri/target/release' }
           $assetSuffix = if ($isArm64) { '-arm64' } else { '' }
 
-          # 仅打包 MSI 安装器 + .sig（用于 Updater）
+          # 仅打包 MSI 安装器（Updater 签名在隔离任务中生成）
           $msi = Get-ChildItem -Path (Join-Path $targetRoot 'bundle/msi') -Recurse -Include *.msi -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($null -eq $msi) {
             # 兜底：全局搜索 .msi
@@ -451,15 +423,6 @@ jobs:
             $dest = "CC-Switch-$VERSION-Windows$assetSuffix.msi"
             Copy-Item $msi.FullName (Join-Path release-assets $dest)
             Write-Host "Installer copied: $dest"
-            $sigPath = "$($msi.FullName).sig"
-            if (Test-Path $sigPath) {
-              Copy-Item $sigPath (Join-Path release-assets ("$dest.sig"))
-              Write-Host "Signature copied: $dest.sig"
-            } elseif ($isArm64) {
-              throw "Signature not found for $($msi.Name)"
-            } else {
-              Write-Warning "Signature not found for $($msi.Name)"
-            }
           } elseif ($isArm64) {
             throw 'No Windows ARM64 MSI installer found'
           } else {
@@ -512,12 +475,11 @@ jobs:
           mkdir -p release-assets
           VERSION="${GITHUB_REF_NAME}"  # e.g., v3.5.0
           ARCH="${{ matrix.arch || 'x86_64' }}"
-          # Updater artifact: AppImage（含对应 .sig）
+          # Updater artifact: AppImage（签名在隔离任务中生成）
           APPIMAGE=$(find src-tauri/target/release/bundle -name "*.AppImage" | head -1 || true)
           if [ -n "$APPIMAGE" ]; then
             NEW_APPIMAGE="CC-Switch-${VERSION}-Linux-${ARCH}.AppImage"
             cp "$APPIMAGE" "release-assets/$NEW_APPIMAGE"
-            [ -f "$APPIMAGE.sig" ] && cp "$APPIMAGE.sig" "release-assets/$NEW_APPIMAGE.sig" || echo ".sig for AppImage not found"
             echo "AppImage copied: $NEW_APPIMAGE"
           else
             echo "No AppImage found under target/release/bundle" >&2
@@ -544,12 +506,15 @@ jobs:
         run: |
           ls -la release-assets || true
 
-      - name: Collect Signatures
+      - name: Record artifact digests
         shell: bash
         run: |
           set -euo pipefail
-          echo "Collected signatures (if any alongside artifacts):"
-          ls -la release-assets/*.sig || echo "No signatures found"
+          manifest="$RUNNER_TEMP/SHA256SUMS-${RUNNER_OS}-${{ matrix.arch || runner.arch }}.txt"
+          find release-assets -maxdepth 1 -type f -print0 \
+            | sort -z \
+            | xargs -0 sha256sum > "$manifest"
+          mv "$manifest" release-assets/
 
       - name: Upload release artifacts to workflow
         uses: actions/upload-artifact@v7
@@ -576,19 +541,126 @@ jobs:
             security delete-keychain "$RUNNER_TEMP/build.keychain-db" || true
           fi
 
-  publish-release:
-    name: Publish GitHub Release
+  sign-updater-artifacts:
+    name: Sign updater artifacts
     runs-on: ubuntu-22.04
     needs: release
+    environment: release
     permissions:
-      contents: write
+      contents: read
     steps:
-      - name: Download built release artifacts
+      - name: Download unsigned release artifacts
         uses: actions/download-artifact@v8
         with:
           pattern: release-assets-*
           path: release-assets
           merge-multiple: true
+
+      - name: Verify immutable build artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          manifests=(release-assets/SHA256SUMS-*.txt)
+          if [ "${#manifests[@]}" -ne 5 ]; then
+            echo "::error::Expected five build artifact manifests, found ${#manifests[@]}."
+            exit 1
+          fi
+          for manifest in "${manifests[@]}"; do
+            sha256sum --check "$manifest"
+          done
+          rm -- "${manifests[@]}"
+
+      - name: Install isolated Tauri signer
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install \
+            --prefix "$RUNNER_TEMP/tauri-signer" \
+            --ignore-scripts \
+            --no-save \
+            @tauri-apps/cli@2.8.1
+
+      - name: Sign updater artifacts
+        shell: bash
+        env:
+          RAW_TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          RAW_TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          RAW="$RAW_TAURI_SIGNING_PRIVATE_KEY"
+          PASSWORD="$RAW_TAURI_SIGNING_PRIVATE_KEY_PASSWORD"
+          unset RAW_TAURI_SIGNING_PRIVATE_KEY RAW_TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+
+          if [ -z "$RAW" ]; then
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY is empty or unavailable."
+            exit 1
+          fi
+
+          KEY_PATH="$RUNNER_TEMP/tauri_signing.key"
+          trap 'rm -f "$KEY_PATH"' EXIT
+          if printf '%s\n' "$RAW" | head -n1 | grep -q '^untrusted comment:'; then
+            printf '%s\n' "$RAW" > "$KEY_PATH"
+          elif DECODED=$(printf '%s' "$RAW" | base64 --decode 2>/dev/null) \
+            && printf '%s\n' "$DECODED" | head -n1 | grep -q '^untrusted comment:'; then
+            printf '%s\n' "$DECODED" > "$KEY_PATH"
+          elif printf '%s' "$RAW" | grep -Eq '^[A-Za-z0-9+/=]+$'; then
+            ONE=$(printf '%s' "$RAW" | tr -d '\r\n')
+            printf '%s\n%s\n' "untrusted comment: tauri signing key" "$ONE" > "$KEY_PATH"
+          else
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY has an unsupported format."
+            exit 1
+          fi
+          chmod 600 "$KEY_PATH"
+
+          KEY_B64=$(base64 < "$KEY_PATH" | tr -d '\r\n')
+          if [ -z "$KEY_B64" ]; then
+            echo "::error::Could not encode the updater signing key."
+            exit 1
+          fi
+
+          mapfile -d '' updater_artifacts < <(
+            find release-assets -maxdepth 1 -type f \
+              \( -name '*.tar.gz' -o -name '*-Windows*.msi' -o -name '*.AppImage' \) \
+              -print0 | sort -z
+          )
+          if [ "${#updater_artifacts[@]}" -ne 5 ]; then
+            echo "::error::Expected five updater artifacts, found ${#updater_artifacts[@]}."
+            exit 1
+          fi
+
+          export TAURI_SIGNING_PRIVATE_KEY="$KEY_B64"
+          if [ -n "$PASSWORD" ]; then
+            export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$PASSWORD"
+          fi
+          for artifact in "${updater_artifacts[@]}"; do
+            "$RUNNER_TEMP/tauri-signer/node_modules/.bin/tauri" signer sign "$artifact"
+            if [ ! -s "$artifact.sig" ]; then
+              echo "::error::Signer did not create $artifact.sig."
+              exit 1
+            fi
+          done
+          unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+
+      - name: Upload signed release artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: signed-release-assets
+          path: release-assets/*
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    runs-on: ubuntu-22.04
+    needs: sign-updater-artifacts
+    permissions:
+      contents: write
+    steps:
+      - name: Download signed release artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: signed-release-assets
+          path: release-assets
 
       - name: List downloaded release artifacts
         shell: bash
