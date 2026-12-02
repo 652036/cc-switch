@@ -234,6 +234,11 @@ impl XaiOAuthManager {
             )));
         }
         let device = parse_device_code_response(value)?;
+        let verification_uri = device
+            .verification_uri_complete
+            .as_deref()
+            .unwrap_or(&device.verification_uri);
+        let verification_uri = normalize_xai_verification_uri(verification_uri)?;
         let interval = device
             .interval
             .clamp(1, MAX_POLL_INTERVAL_SECS)
@@ -262,9 +267,7 @@ impl XaiOAuthManager {
         Ok(GitHubDeviceCodeResponse {
             device_code: device.device_code,
             user_code: device.user_code,
-            verification_uri: device
-                .verification_uri_complete
-                .unwrap_or(device.verification_uri),
+            verification_uri,
             expires_in,
             interval,
         })
@@ -937,9 +940,9 @@ fn extract_identity_from_tokens(tokens: &OAuthTokenResponse) -> Option<(String, 
     Some((account_id, login))
 }
 
-fn validate_xai_endpoint(value: &str) -> Result<(), XaiOAuthError> {
+fn parse_trusted_xai_auth_url(value: &str) -> Result<reqwest::Url, XaiOAuthError> {
     let url = reqwest::Url::parse(value)
-        .map_err(|_| XaiOAuthError::ParseError("xAI 认证端点 URL 无效".to_string()))?;
+        .map_err(|_| XaiOAuthError::ParseError("xAI 认证 URL 无效".to_string()))?;
     if url.scheme() != "https"
         || url.host_str() != Some("auth.x.ai")
         || url.port_or_known_default() != Some(443)
@@ -947,10 +950,18 @@ fn validate_xai_endpoint(value: &str) -> Result<(), XaiOAuthError> {
         || url.password().is_some()
     {
         return Err(XaiOAuthError::ParseError(
-            "xAI discovery 返回了不受信任的认证端点".to_string(),
+            "xAI 返回了不受信任的认证 URL".to_string(),
         ));
     }
-    Ok(())
+    Ok(url)
+}
+
+fn validate_xai_endpoint(value: &str) -> Result<(), XaiOAuthError> {
+    parse_trusted_xai_auth_url(value).map(|_| ())
+}
+
+fn normalize_xai_verification_uri(value: &str) -> Result<String, XaiOAuthError> {
+    parse_trusted_xai_auth_url(value).map(|url| url.to_string())
 }
 
 async fn read_json_response(
@@ -1123,6 +1134,25 @@ mod tests {
         assert!(validate_xai_endpoint("https://auth.x.ai:8443/oauth2/token").is_err());
         assert!(validate_xai_endpoint("https://user@auth.x.ai/oauth2/token").is_err());
         assert!(validate_xai_endpoint("https://attacker.example/token").is_err());
+    }
+
+    #[test]
+    fn device_verification_uri_must_stay_on_xai_origin() {
+        assert_eq!(
+            normalize_xai_verification_uri("https://auth.x.ai/device?user_code=ABCD").unwrap(),
+            "https://auth.x.ai/device?user_code=ABCD"
+        );
+
+        for untrusted in [
+            "http://auth.x.ai/device",
+            "https://attacker.example/device",
+            "https://127.0.0.1/device",
+            "https://user@auth.x.ai/device",
+            "https://:secret@auth.x.ai/device",
+            "https://auth.x.ai:8443/device",
+        ] {
+            assert!(normalize_xai_verification_uri(untrusted).is_err());
+        }
     }
 
     #[tokio::test]
