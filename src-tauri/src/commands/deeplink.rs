@@ -1,7 +1,7 @@
 use crate::deeplink::{
     import_mcp_from_deeplink, import_prompt_from_deeplink,
-    import_provider_from_deeplink_with_activation, import_skill_from_deeplink,
-    parse_deeplink_url, DeepLinkImportRequest,
+    import_provider_from_deeplink_with_activation, import_skill_from_deeplink, parse_deeplink_url,
+    DeepLinkImportRequest,
 };
 use crate::store::AppState;
 use tauri::State;

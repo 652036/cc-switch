@@ -129,16 +129,14 @@ fn normalize_github_verification_uri(
     value: &str,
     domain: &str,
 ) -> Result<String, CopilotAuthError> {
-    let verification_uri = reqwest::Url::parse(value).map_err(|_| {
-        CopilotAuthError::ParseError("GitHub 设备验证 URL 无效".to_string())
-    })?;
+    let verification_uri = reqwest::Url::parse(value)
+        .map_err(|_| CopilotAuthError::ParseError("GitHub 设备验证 URL 无效".to_string()))?;
     let expected_origin = reqwest::Url::parse(&format!("https://{domain}"))
         .map_err(|_| CopilotAuthError::InvalidDomain(domain.to_string()))?;
 
     if verification_uri.scheme() != "https"
         || verification_uri.host_str() != expected_origin.host_str()
-        || verification_uri.port_or_known_default()
-            != expected_origin.port_or_known_default()
+        || verification_uri.port_or_known_default() != expected_origin.port_or_known_default()
         || !verification_uri.username().is_empty()
         || verification_uri.password().is_some()
     {
