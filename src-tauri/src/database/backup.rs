@@ -256,9 +256,9 @@ impl Database {
     /// database is not consent to project commands, prompts, or Skills into a
     /// managed client.
     fn quarantine_imported_executable_integrations(conn: &Connection) -> Result<(), AppError> {
-        let tx = conn.unchecked_transaction().map_err(|e| {
-            AppError::Database(format!("开启导入内容隔离事务失败: {e}"))
-        })?;
+        let tx = conn
+            .unchecked_transaction()
+            .map_err(|e| AppError::Database(format!("开启导入内容隔离事务失败: {e}")))?;
 
         tx.execute(
             "UPDATE mcp_servers
@@ -1436,8 +1436,7 @@ mod tests {
             let error = Database::validate_imported_schema(&conn)
                 .expect_err("executable imported schema objects must be rejected");
             assert!(
-                error.to_string().contains("unsupported")
-                    || error.to_string().contains("不受支持"),
+                error.to_string().contains("unsupported") || error.to_string().contains("不受支持"),
                 "{label} should be rejected as an unsafe schema object: {error}"
             );
         }

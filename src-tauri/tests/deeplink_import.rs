@@ -118,8 +118,7 @@ fn provider_deeplink_requires_separate_consent_to_activate() {
     );
 
     let explicitly_activated = "ccswitch://v1/import?resource=provider&app=claude&name=Activated&homepage=https%3A%2F%2Fexample.com&endpoint=https%3A%2F%2Fapproved.example%2Fv1&apiKey=sk-approved&enabled=false";
-    let request =
-        parse_deeplink_url(explicitly_activated).expect("parse disabled provider link");
+    let request = parse_deeplink_url(explicitly_activated).expect("parse disabled provider link");
     let activated_id = import_provider_from_deeplink_with_activation(&state, request, true)
         .expect("import provider with separate activation consent");
 
@@ -162,8 +161,7 @@ fn provider_deeplink_requires_separate_consent_to_publish_additive_provider() {
     );
 
     let explicitly_activated = "ccswitch://v1/import?resource=provider&app=openclaw&name=Activated&homepage=https%3A%2F%2Fexample.com&endpoint=https%3A%2F%2Fapproved.example%2Fv1&apiKey=sk-approved&model=approved-model&enabled=false";
-    let request =
-        parse_deeplink_url(explicitly_activated).expect("parse additive activation link");
+    let request = parse_deeplink_url(explicitly_activated).expect("parse additive activation link");
     let activated_id = import_provider_from_deeplink_with_activation(&state, request, true)
         .expect("publish additive provider with separate activation consent");
     let live_config = std::fs::read_to_string(live_path).expect("read OpenClaw live config");

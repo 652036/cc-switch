@@ -618,7 +618,9 @@ mod tests {
         };
         let local_interface = ClientConnection {
             peer: "192.0.2.20:42000".parse().expect("local interface peer"),
-            local: "192.0.2.20:15721".parse().expect("local interface listener"),
+            local: "192.0.2.20:15721"
+                .parse()
+                .expect("local interface listener"),
         };
         let remote = ClientConnection {
             peer: "192.0.2.10:42000".parse().expect("remote peer"),
