@@ -4466,6 +4466,28 @@ impl ProviderService {
         provider: Provider,
         add_to_live: bool,
     ) -> Result<bool, AppError> {
+        Self::add_internal(state, app_type, provider, add_to_live, true)
+    }
+
+    /// Add a provider to the database without selecting it or writing live config.
+    ///
+    /// Import paths carrying untrusted configuration use this entry point so a
+    /// separate, trusted user decision is required before activation.
+    pub fn add_db_only(
+        state: &AppState,
+        app_type: AppType,
+        provider: Provider,
+    ) -> Result<bool, AppError> {
+        Self::add_internal(state, app_type, provider, false, false)
+    }
+
+    fn add_internal(
+        state: &AppState,
+        app_type: AppType,
+        provider: Provider,
+        add_to_live: bool,
+        allow_implicit_activation: bool,
+    ) -> Result<bool, AppError> {
         if app_type == AppType::Pi {
             return pi::add(state, provider, add_to_live);
         }
@@ -4497,7 +4519,7 @@ impl ProviderService {
             // Adding a non-current managed provider only mutates its DB row. Keep
             // the same switch lock until that row is committed so a waiting switch
             // cannot observe a partially saved binding.
-            if effective_current.is_some() {
+            if effective_current.is_some() || !allow_implicit_activation {
                 state.db.save_provider(app_type.as_str(), &provider)?;
                 return Ok(true);
             }
@@ -4565,7 +4587,7 @@ impl ProviderService {
 
         // For other apps: Check if sync is needed (if this is current provider, or no current provider)
         let current = state.db.get_current_provider(app_type.as_str())?;
-        if current.is_none() {
+        if current.is_none() && allow_implicit_activation {
             // No current provider, set as current and sync. Managed Codex adds
             // use the transactional path above because token resolution can fail.
             state

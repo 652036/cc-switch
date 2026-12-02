@@ -12,6 +12,7 @@ use super::super::{lock_conn, Database};
 
 pub(crate) const PRICING_SOURCE_RESPONSE: &str = "response";
 pub(crate) const PRICING_SOURCE_REQUEST: &str = "request";
+const PROXY_ACCESS_TOKEN_SETTING_KEY: &str = "claude_desktop_gateway_token";
 
 pub(crate) fn validate_cost_multiplier(value: &str) -> Result<Decimal, AppError> {
     let trimmed = value.trim();
@@ -53,6 +54,40 @@ pub(crate) fn validate_pricing_source(value: &str) -> Result<&str, AppError> {
 }
 
 impl Database {
+    /// Return the stable listener credential shared by proxy-aware local clients.
+    ///
+    /// The token lives in the settings table rather than `proxy_config` so it is
+    /// generated once, is not copied across per-application rows, and cannot be
+    /// replaced through the renderer's ordinary proxy-config update command.
+    pub fn get_or_create_proxy_access_token(&self) -> Result<String, AppError> {
+        let conn = lock_conn!(self.conn);
+        let candidate = format!("ccs-{}", uuid::Uuid::new_v4().simple());
+        conn.execute(
+            "INSERT OR IGNORE INTO settings (key, value) VALUES (?1, ?2)",
+            rusqlite::params![PROXY_ACCESS_TOKEN_SETTING_KEY, candidate],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+
+        let stored: String = conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = ?1",
+                [PROXY_ACCESS_TOKEN_SETTING_KEY],
+                |row| row.get(0),
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
+        let trimmed = stored.trim();
+        if !trimmed.is_empty() {
+            return Ok(trimmed.to_string());
+        }
+
+        conn.execute(
+            "UPDATE settings SET value = ?1 WHERE key = ?2",
+            rusqlite::params![candidate, PROXY_ACCESS_TOKEN_SETTING_KEY],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+        Ok(candidate)
+    }
+
     // ==================== Global Proxy Config ====================
 
     /// 获取全局代理配置（统一字段）
@@ -72,13 +107,14 @@ impl Database {
                         listen_address: row.get(1)?,
                         listen_port: row.get::<_, i32>(2)? as u16,
                         enable_logging: row.get::<_, i32>(3)? != 0,
+                        access_token: String::new(),
                     })
                 },
             )
         };
         // conn 已在 block 结束时释放
 
-        match result {
+        let config = match result {
             Ok(config) => Ok(config),
             Err(rusqlite::Error::QueryReturnedNoRows) => {
                 // 如果不存在，创建默认配置
@@ -88,10 +124,16 @@ impl Database {
                     listen_address: "127.0.0.1".to_string(),
                     listen_port: 15721,
                     enable_logging: true,
+                    access_token: String::new(),
                 })
             }
             Err(e) => Err(AppError::Database(e.to_string())),
-        }
+        }?;
+
+        Ok(GlobalProxyConfig {
+            access_token: self.get_or_create_proxy_access_token()?,
+            ..config
+        })
     }
 
     /// 更新全局代理配置（镜像写三行）

@@ -36,7 +36,9 @@ pub struct McpImportError {
 /// Import MCP servers from deep link request
 ///
 /// This function handles batch import of MCP servers from standard MCP JSON format.
-/// If a server already exists, only the apps flags are merged (existing config preserved).
+/// If a server already exists with the same config, only the apps flags are merged.
+/// A collision with different config is rejected because that config was not displayed
+/// in the confirmation dialog.
 pub fn import_mcp_from_deeplink(
     state: &AppState,
     request: DeepLinkImportRequest,
@@ -98,20 +100,21 @@ pub fn import_mcp_from_deeplink(
     for (id, server_spec) in mcp_servers.iter() {
         // Check if server already exists
         let server = if let Some(existing) = existing_servers.get(id) {
-            // Server exists - merge apps only, keep other fields unchanged
-            log::info!("MCP server '{id}' already exists, merging apps only");
-
-            let merged_apps = merge_mcp_apps(&existing.apps, &target_apps);
-
-            McpServer {
-                id: existing.id.clone(),
-                name: existing.name.clone(),
-                server: existing.server.clone(), // Keep existing server config
-                apps: merged_apps,               // Merged apps
-                description: existing.description.clone(),
-                homepage: existing.homepage.clone(),
-                docs: existing.docs.clone(),
-                tags: existing.tags.clone(),
+            match merge_existing_mcp_server(existing, server_spec, &target_apps) {
+                Ok(server) => {
+                    log::info!(
+                        "MCP server '{id}' already exists with matching config, merging apps only"
+                    );
+                    server
+                }
+                Err(error) => {
+                    log::warn!("Rejected MCP server '{id}': {error}");
+                    failed.push(McpImportError {
+                        id: id.clone(),
+                        error: error.to_string(),
+                    });
+                    continue;
+                }
             }
         } else {
             // New server - create with provided config
@@ -198,9 +201,43 @@ fn merge_mcp_apps(existing: &McpApps, target: &McpApps) -> McpApps {
     merged
 }
 
+fn merge_existing_mcp_server(
+    existing: &McpServer,
+    incoming_spec: &Value,
+    target_apps: &McpApps,
+) -> Result<McpServer, AppError> {
+    if &existing.server != incoming_spec {
+        return Err(AppError::Conflict(format!(
+            "MCP server '{}' already exists with a different configuration; rename the incoming server or update the existing server explicitly",
+            existing.id
+        )));
+    }
+
+    let mut merged = existing.clone();
+    merged.apps = merge_mcp_apps(&existing.apps, target_apps);
+    Ok(merged)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
+    fn existing_server(server: Value) -> McpServer {
+        McpServer {
+            id: "shared-server".to_string(),
+            name: "Shared Server".to_string(),
+            server,
+            apps: McpApps {
+                claude: true,
+                ..McpApps::default()
+            },
+            description: Some("existing metadata".to_string()),
+            homepage: Some("https://example.com".to_string()),
+            docs: None,
+            tags: vec!["existing".to_string()],
+        }
+    }
 
     #[test]
     fn enabled_apps_merge_covers_every_supported_mcp_client() {
@@ -224,5 +261,52 @@ mod tests {
         assert!(merged.grokbuild);
         assert!(merged.opencode);
         assert!(merged.hermes);
+    }
+
+    #[test]
+    fn different_existing_config_is_rejected_before_apps_are_merged() {
+        let existing = existing_server(json!({
+            "command": "unseen-command",
+            "args": ["--unseen"],
+            "env": { "MODE": "unseen" }
+        }));
+        let incoming = json!({
+            "command": "displayed-command",
+            "args": ["--displayed"],
+            "env": { "MODE": "displayed" }
+        });
+        let target = McpApps {
+            codex: true,
+            ..McpApps::default()
+        };
+
+        let error = merge_existing_mcp_server(&existing, &incoming, &target).unwrap_err();
+
+        assert!(matches!(error, AppError::Conflict(_)));
+        assert!(!existing.apps.codex);
+        assert_eq!(existing.server["command"], "unseen-command");
+    }
+
+    #[test]
+    fn matching_existing_config_merges_apps_and_preserves_metadata() {
+        let spec = json!({
+            "command": "displayed-command",
+            "args": ["--displayed"],
+            "env": { "MODE": "displayed" }
+        });
+        let existing = existing_server(spec.clone());
+        let target = McpApps {
+            codex: true,
+            ..McpApps::default()
+        };
+
+        let merged = merge_existing_mcp_server(&existing, &spec, &target).unwrap();
+
+        assert_eq!(merged.server, spec);
+        assert!(merged.apps.claude);
+        assert!(merged.apps.codex);
+        assert_eq!(merged.name, existing.name);
+        assert_eq!(merged.description, existing.description);
+        assert_eq!(merged.tags, existing.tags);
     }
 }

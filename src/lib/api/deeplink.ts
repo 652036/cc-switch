@@ -102,11 +102,22 @@ export const deeplinkApi = {
   /**
    * Import a resource from a deep link request (unified handler)
    * @param request The deep link import request
+   * @param activatePromptAfterImport Separate user confirmation for prompt activation
+   * @param activateProvider Separate user consent to publish or select a provider
    * @returns Import result based on resource type
    */
   importFromDeeplink: async (
     request: DeepLinkImportRequest,
+    activatePromptAfterImport = false,
+    activateProvider = false,
   ): Promise<ImportResult> => {
-    return invoke("import_from_deeplink_unified", { request });
+    const confirmedRequest =
+      request.resource === "prompt"
+        ? { ...request, enabled: activatePromptAfterImport }
+        : request;
+    return invoke("import_from_deeplink_unified", {
+      request: confirmedRequest,
+      activateProvider,
+    });
   },
 };

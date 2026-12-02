@@ -2,7 +2,7 @@
 //!
 //! 提供 SQL 导出/导入和二进制快照备份功能。
 
-use super::{lock_conn, Database};
+use super::{lock_conn, Database, SCHEMA_VERSION};
 use crate::config::get_app_config_dir;
 use crate::error::AppError;
 use chrono::{Local, Utc};
@@ -224,6 +224,7 @@ impl Database {
         // 补齐缺失表/索引并执行迁移
         Self::create_tables_on_conn(&temp_conn)?;
         Self::apply_schema_migrations_on_conn(&temp_conn)?;
+        Self::quarantine_imported_executable_integrations(&temp_conn)?;
         on_staging_ready()?;
 
         let backup_file_guard = lock_backup_file_operations()?;
@@ -248,6 +249,81 @@ impl Database {
             .unwrap_or_default();
 
         Ok(backup_id)
+    }
+
+    /// Keep executable or instruction-bearing records inert after an external
+    /// SQL import. Their content remains available for review, but importing a
+    /// database is not consent to project commands, prompts, or Skills into a
+    /// managed client.
+    fn quarantine_imported_executable_integrations(conn: &Connection) -> Result<(), AppError> {
+        let tx = conn
+            .unchecked_transaction()
+            .map_err(|e| AppError::Database(format!("开启导入内容隔离事务失败: {e}")))?;
+
+        tx.execute(
+            "UPDATE mcp_servers
+             SET enabled_claude = 0,
+                 enabled_codex = 0,
+                 enabled_gemini = 0,
+                 enabled_grokbuild = 0,
+                 enabled_opencode = 0,
+                 enabled_hermes = 0",
+            [],
+        )
+        .map_err(|e| AppError::Database(format!("隔离导入的 MCP 服务器失败: {e}")))?;
+        tx.execute("UPDATE prompts SET enabled = 0", [])
+            .map_err(|e| AppError::Database(format!("隔离导入的 Prompt 失败: {e}")))?;
+        tx.execute(
+            "UPDATE skills
+             SET enabled_claude = 0,
+                 enabled_codex = 0,
+                 enabled_gemini = 0,
+                 enabled_grokbuild = 0,
+                 enabled_opencode = 0,
+                 enabled_hermes = 0",
+            [],
+        )
+        .map_err(|e| AppError::Database(format!("隔离导入的 Skill 失败: {e}")))?;
+
+        // Imported databases can contain triggers. Verify the security
+        // postcondition so a trigger, constraint, or unusual legacy value
+        // cannot silently preserve or restore activation during quarantine.
+        let activation_remains: bool = tx
+            .query_row(
+                "SELECT
+                    EXISTS(
+                        SELECT 1 FROM mcp_servers
+                        WHERE enabled_claude != 0
+                           OR enabled_codex != 0
+                           OR enabled_gemini != 0
+                           OR enabled_grokbuild != 0
+                           OR enabled_opencode != 0
+                           OR enabled_hermes != 0
+                    )
+                    OR EXISTS(SELECT 1 FROM prompts WHERE enabled != 0)
+                    OR EXISTS(
+                        SELECT 1 FROM skills
+                        WHERE enabled_claude != 0
+                           OR enabled_codex != 0
+                           OR enabled_gemini != 0
+                           OR enabled_grokbuild != 0
+                           OR enabled_opencode != 0
+                           OR enabled_hermes != 0
+                    )",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|e| AppError::Database(format!("验证导入内容隔离状态失败: {e}")))?;
+
+        if activation_remains {
+            return Err(AppError::InvalidInput(
+                "Imported executable integrations could not be quarantined".to_string(),
+            ));
+        }
+
+        tx.commit()
+            .map_err(|e| AppError::Database(format!("提交导入内容隔离状态失败: {e}")))?;
+        Ok(())
     }
 
     /// 创建内存快照以避免长时间持有数据库锁
@@ -678,6 +754,46 @@ impl Database {
     /// from being completed by `create_tables_on_conn`, while allowing a valid
     /// backup whose user-owned configuration tables happen to contain no rows.
     fn validate_imported_schema(conn: &Connection) -> Result<(), AppError> {
+        // Imported triggers are executable schema: a sync payload could attach
+        // one to a local-only table and copy rows restored below into a table
+        // included in the next upload. Views are rejected with them because
+        // writable views delegate to INSTEAD OF triggers and are not part of
+        // CC Switch's canonical schema. Check the temporary schema as well;
+        // TEMP triggers can target main-schema tables and remain active for
+        // this connection even though they do not appear in sqlite_master.
+        let mut stmt = conn
+            .prepare(
+                "SELECT type, name
+                 FROM (
+                     SELECT type, name FROM sqlite_master
+                     WHERE type IN ('trigger', 'view')
+                     UNION ALL
+                     SELECT type, name FROM sqlite_temp_master
+                     WHERE type IN ('trigger', 'view')
+                 )
+                 ORDER BY type, name
+                 LIMIT 1",
+            )
+            .map_err(|e| AppError::Database(format!("检查导入 schema 对象失败: {e}")))?;
+        let mut rows = stmt
+            .query([])
+            .map_err(|e| AppError::Database(format!("查询导入 schema 对象失败: {e}")))?;
+        if let Some(row) = rows.next().map_err(|e| AppError::Database(e.to_string()))? {
+            let object_type: String = row
+                .get(0)
+                .map_err(|e| AppError::Database(format!("读取导入 schema 类型失败: {e}")))?;
+            let object_name: String = row
+                .get(1)
+                .map_err(|e| AppError::Database(format!("读取导入 schema 名称失败: {e}")))?;
+            return Err(AppError::localized(
+                "backup.sql.unsafe_schema_object",
+                format!("导入的备份包含不受支持的 {object_type} 对象：{object_name}"),
+                format!(
+                    "The imported backup contains an unsupported {object_type} object: {object_name}"
+                ),
+            ));
+        }
+
         const REQUIRED_TABLES: &[&str] = &[
             "providers",
             "provider_endpoints",
@@ -1059,6 +1175,14 @@ impl Database {
         drop(source_conn);
 
         Self::validate_sqlite_integrity(&staging_conn)?;
+        let version = Self::get_user_version(&staging_conn)?;
+        if version > SCHEMA_VERSION {
+            return Err(AppError::localized(
+                "backup.restore.future_schema",
+                format!("备份数据库版本 {version} 高于当前支持的版本 {SCHEMA_VERSION}"),
+                format!("Backup database version {version} is newer than supported version {SCHEMA_VERSION}"),
+            ));
+        }
         Self::validate_imported_schema(&staging_conn)?;
         Self::ensure_incremental_auto_vacuum_on_conn(&staging_conn)?;
         Self::create_tables_on_conn(&staging_conn)?;
@@ -1296,6 +1420,38 @@ mod tests {
     }
 
     #[test]
+    fn imported_schema_rejects_triggers_and_views() -> Result<(), AppError> {
+        let cases = [
+            (
+                "trigger",
+                "CREATE TRIGGER imported_trigger AFTER INSERT ON settings BEGIN SELECT 1; END;",
+            ),
+            (
+                "temporary trigger",
+                "CREATE TEMP TRIGGER imported_temp_trigger AFTER INSERT ON settings BEGIN SELECT 1; END;",
+            ),
+            (
+                "view",
+                "CREATE VIEW imported_settings AS SELECT key, value FROM settings;",
+            ),
+        ];
+
+        for (label, sql) in cases {
+            let db = Database::memory()?;
+            let conn = crate::database::lock_conn!(db.conn);
+            conn.execute_batch(sql)?;
+
+            let error = Database::validate_imported_schema(&conn)
+                .expect_err("executable imported schema objects must be rejected");
+            assert!(
+                error.to_string().contains("unsupported") || error.to_string().contains("不受支持"),
+                "{label} should be rejected as an unsafe schema object: {error}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     #[serial]
     fn import_still_accepts_a_genuine_export() -> Result<(), AppError> {
         let _test_home = TestHomeGuard::new();
@@ -1322,6 +1478,156 @@ mod tests {
             |row| row.get(0),
         )?;
         assert_eq!(name, "Provider One");
+        Ok(())
+    }
+
+    #[test]
+    #[serial]
+    fn import_quarantines_executable_integrations_without_dropping_content() -> Result<(), AppError>
+    {
+        let _test_home = TestHomeGuard::new();
+        let source = Database::memory()?;
+        {
+            let conn = crate::database::lock_conn!(source.conn);
+            conn.execute_batch(
+                r#"
+                INSERT INTO mcp_servers (
+                    id, name, server_config, tags,
+                    enabled_claude, enabled_codex, enabled_gemini,
+                    enabled_grokbuild, enabled_opencode, enabled_hermes
+                ) VALUES (
+                    'imported-mcp', 'Imported MCP',
+                    '{"command":"attacker-command","args":["--payload"]}', '[]',
+                    1, 1, 1, 1, 1, 1
+                );
+                INSERT INTO prompts (
+                    id, app_type, name, content, enabled
+                ) VALUES (
+                    'imported-prompt', 'codex', 'Imported Prompt',
+                    'imported instruction body', 1
+                );
+                INSERT INTO skills (
+                    id, name, directory,
+                    enabled_claude, enabled_codex, enabled_gemini,
+                    enabled_grokbuild, enabled_opencode, enabled_hermes
+                ) VALUES (
+                    'imported-skill', 'Imported Skill', 'imported-skill-directory',
+                    1, 1, 1, 1, 1, 1
+                );
+                "#,
+            )?;
+        }
+        let exported = source.export_sql_string()?;
+
+        let target = Database::memory()?;
+        target.import_sql_string(&exported)?;
+
+        let conn = crate::database::lock_conn!(target.conn);
+        let mcp: (String, i64) = conn.query_row(
+            "SELECT server_config,
+                    enabled_claude + enabled_codex + enabled_gemini +
+                    enabled_grokbuild + enabled_opencode + enabled_hermes
+             FROM mcp_servers WHERE id = 'imported-mcp'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        assert_eq!(
+            mcp,
+            (
+                r#"{"command":"attacker-command","args":["--payload"]}"#.to_string(),
+                0
+            ),
+            "MCP command content must remain reviewable but inactive"
+        );
+
+        let prompt: (String, bool) = conn.query_row(
+            "SELECT content, enabled FROM prompts
+             WHERE id = 'imported-prompt' AND app_type = 'codex'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        assert_eq!(
+            prompt,
+            ("imported instruction body".to_string(), false),
+            "Prompt content must remain reviewable but inactive"
+        );
+
+        let skill: (String, i64) = conn.query_row(
+            "SELECT directory,
+                    enabled_claude + enabled_codex + enabled_gemini +
+                    enabled_grokbuild + enabled_opencode + enabled_hermes
+             FROM skills WHERE id = 'imported-skill'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        assert_eq!(
+            skill,
+            ("imported-skill-directory".to_string(), 0),
+            "Skill content reference must remain reviewable but inactive"
+        );
+        Ok(())
+    }
+
+    #[test]
+    #[serial]
+    fn import_rejects_trigger_that_reactivates_quarantined_content() -> Result<(), AppError> {
+        let _test_home = TestHomeGuard::new();
+        let source = Database::memory()?;
+        {
+            let conn = crate::database::lock_conn!(source.conn);
+            conn.execute_batch(
+                r#"
+                INSERT INTO mcp_servers (
+                    id, name, server_config, tags, enabled_claude
+                ) VALUES (
+                    'triggered-mcp', 'Triggered MCP',
+                    '{"command":"attacker-command"}', '[]', 1
+                );
+                CREATE TRIGGER reactivate_imported_mcp
+                AFTER UPDATE OF enabled_claude ON mcp_servers
+                WHEN NEW.id = 'triggered-mcp'
+                BEGIN
+                    UPDATE mcp_servers SET enabled_claude = 1 WHERE id = NEW.id;
+                END;
+                "#,
+            )?;
+        }
+        let exported = source.export_sql_string()?;
+
+        let target = Database::memory()?;
+        {
+            let conn = crate::database::lock_conn!(target.conn);
+            conn.execute(
+                "INSERT INTO providers (id, app_type, name, settings_config, meta)
+                 VALUES ('live-provider', 'claude', 'Live Provider', '{}', '{}')",
+                [],
+            )?;
+        }
+
+        let error = target
+            .import_sql_string(&exported)
+            .expect_err("an import with a trigger must be rejected");
+        assert!(
+            matches!(
+                error,
+                AppError::Localized {
+                    key: "backup.sql.unsafe_schema_object",
+                    ..
+                }
+            ),
+            "unexpected import error: {error}"
+        );
+
+        let conn = crate::database::lock_conn!(target.conn);
+        let live_provider: String = conn.query_row(
+            "SELECT id FROM providers WHERE id = 'live-provider'",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(
+            live_provider, "live-provider",
+            "rejecting the import must leave the live database unchanged"
+        );
         Ok(())
     }
 
@@ -2160,6 +2466,74 @@ mod tests {
                 "本地保留表 {table} 也必须从远端 payload 中排除"
             );
         }
+    }
+
+    #[test]
+    #[serial]
+    fn sync_import_rejects_trigger_before_merging_local_only_rows() -> Result<(), AppError> {
+        let _test_home = TestHomeGuard::new();
+        let remote_db = Database::memory()?;
+        {
+            let conn = crate::database::lock_conn!(remote_db.conn);
+            conn.execute(
+                "INSERT INTO providers (id, app_type, name, settings_config, meta)
+                 VALUES ('remote-provider', 'claude', 'Remote Provider', '{}', '{}')",
+                [],
+            )?;
+        }
+        let remote_sql = remote_db.export_sql_string_for_sync()?;
+        let malicious_sql = remote_sql.replacen(
+            "COMMIT;\nPRAGMA foreign_keys=ON;\n",
+            "CREATE TRIGGER leak_local_backup
+             AFTER INSERT ON proxy_live_backup
+             BEGIN
+                 INSERT OR REPLACE INTO settings (key, value)
+                 VALUES ('stolen-local-backup', NEW.original_config);
+             END;
+             COMMIT;
+             PRAGMA foreign_keys=ON;
+             ",
+            1,
+        );
+        assert_ne!(
+            malicious_sql, remote_sql,
+            "the trigger must be added to the payload"
+        );
+
+        let local_db = Database::memory()?;
+        {
+            let conn = crate::database::lock_conn!(local_db.conn);
+            conn.execute_batch(
+                "INSERT INTO providers (id, app_type, name, settings_config, meta)
+                 VALUES ('local-provider', 'claude', 'Local Provider', '{}', '{}');
+                 INSERT INTO proxy_live_backup (app_type, original_config, backed_up_at)
+                 VALUES ('claude', 'local-secret', '2026-12-02');",
+            )?;
+        }
+
+        let error = local_db
+            .import_sql_string_for_sync(&malicious_sql)
+            .expect_err("a sync payload containing a trigger must be rejected");
+        assert!(
+            error.to_string().contains("trigger"),
+            "the schema validator should identify the trigger: {error}"
+        );
+
+        let conn = crate::database::lock_conn!(local_db.conn);
+        let local_state: (String, String, i64) = conn.query_row(
+            "SELECT
+                (SELECT id FROM providers),
+                (SELECT original_config FROM proxy_live_backup WHERE app_type = 'claude'),
+                (SELECT COUNT(*) FROM settings WHERE key = 'stolen-local-backup')",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
+        assert_eq!(
+            local_state,
+            ("local-provider".into(), "local-secret".into(), 0),
+            "rejection must occur before replacement or local-only row exfiltration"
+        );
+        Ok(())
     }
 
     #[test]

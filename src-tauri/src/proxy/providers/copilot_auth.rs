@@ -122,6 +122,32 @@ fn normalize_github_domain(raw: &str) -> Result<String, CopilotAuthError> {
     Ok(normalized)
 }
 
+/// Require a device verification URL to stay on the configured GitHub origin.
+/// Returning the parsed URL's serialization also gives the frontend a
+/// normalized, visibly inspectable destination for its explicit link.
+fn normalize_github_verification_uri(
+    value: &str,
+    domain: &str,
+) -> Result<String, CopilotAuthError> {
+    let verification_uri = reqwest::Url::parse(value)
+        .map_err(|_| CopilotAuthError::ParseError("GitHub 设备验证 URL 无效".to_string()))?;
+    let expected_origin = reqwest::Url::parse(&format!("https://{domain}"))
+        .map_err(|_| CopilotAuthError::InvalidDomain(domain.to_string()))?;
+
+    if verification_uri.scheme() != "https"
+        || verification_uri.host_str() != expected_origin.host_str()
+        || verification_uri.port_or_known_default() != expected_origin.port_or_known_default()
+        || !verification_uri.username().is_empty()
+        || verification_uri.password().is_some()
+    {
+        return Err(CopilotAuthError::ParseError(
+            "GitHub 返回了不受信任的设备验证 URL".to_string(),
+        ));
+    }
+
+    Ok(verification_uri.to_string())
+}
+
 /// 生成复合账号 ID，确保不同 GHES 实例的 user ID 不会冲突。
 /// github.com 账号保持原格式（向后兼容），GHES 账号使用 `domain:user_id` 格式。
 fn composite_account_id(domain: &str, user_id: u64) -> String {
@@ -623,10 +649,12 @@ impl CopilotAuthManager {
             )));
         }
 
-        let device_code: GitHubDeviceCodeResponse = response
+        let mut device_code: GitHubDeviceCodeResponse = response
             .json()
             .await
             .map_err(|e| CopilotAuthError::ParseError(e.to_string()))?;
+        device_code.verification_uri =
+            normalize_github_verification_uri(&device_code.verification_uri, &domain)?;
 
         log::info!(
             "[CopilotAuth] 获取设备码成功，user_code: {}",
@@ -2051,6 +2079,34 @@ mod tests {
         // 拒绝空输入
         assert!(normalize_github_domain("").is_err());
         assert!(normalize_github_domain("   ").is_err());
+    }
+
+    #[test]
+    fn device_verification_uri_must_match_configured_github_origin() {
+        assert_eq!(
+            normalize_github_verification_uri(
+                "https://github.com/login/device?user_code=ABCD",
+                "github.com",
+            )
+            .unwrap(),
+            "https://github.com/login/device?user_code=ABCD"
+        );
+        assert!(normalize_github_verification_uri(
+            "https://company.ghe.example:8443/login/device",
+            "company.ghe.example:8443",
+        )
+        .is_ok());
+
+        for untrusted in [
+            "http://github.com/login/device",
+            "https://attacker.example/login/device",
+            "https://127.0.0.1/login/device",
+            "https://user@github.com/login/device",
+            "https://:secret@github.com/login/device",
+            "https://github.com:8443/login/device",
+        ] {
+            assert!(normalize_github_verification_uri(untrusted, "github.com").is_err());
+        }
     }
 
     #[test]

@@ -312,6 +312,46 @@ export function ProxyPanel({
           )}
         </AnimatePresence>
 
+        {globalConfig && (
+          <div className="rounded-lg border border-border bg-muted/40 p-4 space-y-2">
+            <Label htmlFor="proxy-access-token">
+              {t("proxy.settings.fields.accessToken.label", {
+                defaultValue: "远程访问令牌",
+              })}
+            </Label>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <Input
+                id="proxy-access-token"
+                type="password"
+                readOnly
+                value={globalConfig.accessToken}
+                className="font-mono"
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  navigator.clipboard.writeText(globalConfig.accessToken);
+                  toast.success(
+                    t("proxy.settings.fields.accessToken.copied", {
+                      defaultValue: "访问令牌已复制",
+                    }),
+                    { closeButton: true },
+                  );
+                }}
+              >
+                {t("common.copy")}
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {t("proxy.settings.fields.accessToken.description", {
+                defaultValue:
+                  "从其他设备连接时，在 X-CC-Switch-Token 请求头中提供此令牌；同一台电脑上的连接无需令牌。",
+              })}
+            </p>
+          </div>
+        )}
+
         {/* Running state: service info + stats */}
         {isRunning && status ? (
           <div className="space-y-6">

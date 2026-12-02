@@ -14,7 +14,9 @@ use sha2::{Digest, Sha256};
 use tempfile::tempdir;
 
 use crate::error::AppError;
-use crate::services::skill::{skill_state_read_guard, skill_state_write_guard};
+use crate::services::skill::{
+    skill_state_read_guard, skill_state_write_guard, SkillService, SkillStorageLocation,
+};
 
 // Re-export archive functions for use by transport layers.
 pub(crate) use super::webdav_sync::archive::{
@@ -354,6 +356,19 @@ pub(crate) fn verify_artifact(
 
 // ─── Snapshot application ────────────────────────────────────
 
+fn require_managed_skill_storage_for_restore(
+    location: SkillStorageLocation,
+) -> Result<(), AppError> {
+    if matches!(location, SkillStorageLocation::Unified) {
+        return Err(localized(
+            "sync.restore_unified_skills_not_quarantined",
+            "恢复前请将 Skill 存储位置切换为 CC Switch 管理目录；~/.agents/skills 会被客户端直接发现，无法隔离未审核的快照内容。",
+            "Switch Skill storage to the CC Switch managed directory before restoring; clients discover ~/.agents/skills directly, so unreviewed snapshot content cannot be quarantined there.",
+        ));
+    }
+    Ok(())
+}
+
 pub(crate) fn apply_snapshot(
     db: &crate::database::Database,
     db_sql: &[u8],
@@ -364,6 +379,17 @@ pub(crate) fn apply_snapshot(
             "sync.sql_not_utf8",
             format!("SQL 非 UTF-8: {e}"),
             format!("SQL is not valid UTF-8: {e}"),
+        )
+    })?;
+    // Unified storage is itself a live discovery root. Reject before backing
+    // up or replacing any files because disabled database flags cannot make a
+    // restored Skill inert while its body is present under ~/.agents/skills.
+    require_managed_skill_storage_for_restore(crate::settings::get_skill_storage_location())?;
+    SkillService::validate_import_quarantine_storage().map_err(|e| {
+        localized(
+            "sync.restore_skill_storage_overlaps_client",
+            format!("Skill 存储目录与客户端发现目录重叠，无法安全恢复: {e}"),
+            format!("Skill storage overlaps a client discovery directory; restore is unsafe: {e}"),
         )
     })?;
     // Exclude installs, uninstalls, updates, and local projection while Skills
@@ -535,6 +561,14 @@ mod tests {
         let id1 = compute_snapshot_id(&artifacts);
         let id2 = compute_snapshot_id(&artifacts);
         assert_eq!(id1, id2);
+    }
+
+    #[test]
+    fn snapshot_restore_requires_quarantinable_skill_storage() {
+        assert!(require_managed_skill_storage_for_restore(SkillStorageLocation::CcSwitch).is_ok());
+        let error = require_managed_skill_storage_for_restore(SkillStorageLocation::Unified)
+            .expect_err("native Skill discovery root must not receive unreviewed snapshots");
+        assert!(error.to_string().contains("~/.agents/skills"));
     }
 
     #[test]
