@@ -154,6 +154,9 @@ pub struct GlobalProxyConfig {
     pub listen_port: u16,
     /// 是否启用日志
     pub enable_logging: bool,
+    /// 非回环客户端访问敏感代理路由时必须提供的凭据
+    #[serde(default, skip_deserializing)]
+    pub access_token: String,
 }
 
 /// 应用级代理配置（每个 app 独立）

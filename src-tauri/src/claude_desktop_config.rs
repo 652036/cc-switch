@@ -276,16 +276,7 @@ fn inference_model_json(spec: &InferenceModelSpec) -> Value {
 }
 
 pub fn get_or_create_gateway_token(db: &Database) -> Result<String, AppError> {
-    if let Some(token) = db.get_setting(GATEWAY_TOKEN_SETTING_KEY)? {
-        let trimmed = token.trim();
-        if !trimmed.is_empty() {
-            return Ok(trimmed.to_string());
-        }
-    }
-
-    let token = format!("ccs-{}", uuid::Uuid::new_v4().simple());
-    db.set_setting(GATEWAY_TOKEN_SETTING_KEY, &token)?;
-    Ok(token)
+    db.get_or_create_proxy_access_token()
 }
 
 pub fn direct_gateway_credentials(
