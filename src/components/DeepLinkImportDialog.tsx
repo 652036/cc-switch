@@ -38,6 +38,8 @@ export function DeepLinkImportDialog() {
   const [request, setRequest] = useState<DeepLinkImportRequest | null>(null);
   const [isImporting, setIsImporting] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
+  const [activatePromptAfterImport, setActivatePromptAfterImport] =
+    useState(false);
 
   // 容错判断：MCP 导入结果可能缺少 type 字段
   const isMcpImportResult = (
@@ -62,6 +64,10 @@ export function DeepLinkImportDialog() {
     const unlistenImport = listen<DeepLinkImportRequest>(
       "deeplink-import",
       async (event) => {
+        // Activation is a user decision, never an instruction inherited from
+        // the untrusted deep link. Reset it before every confirmation.
+        setActivatePromptAfterImport(false);
+
         // If config is present, merge it to get the complete configuration
         if (event.payload.config || event.payload.configUrl) {
           try {
@@ -106,7 +112,10 @@ export function DeepLinkImportDialog() {
     setIsImporting(true);
 
     try {
-      const result = await deeplinkApi.importFromDeeplink(request);
+      const result = await deeplinkApi.importFromDeeplink(
+        request,
+        activatePromptAfterImport,
+      );
       const refreshMcp = async (summary: {
         importedCount: number;
         importedIds: string[];
@@ -201,6 +210,7 @@ export function DeepLinkImportDialog() {
 
       // Close dialog after all refreshes complete
       setIsOpen(false);
+      setActivatePromptAfterImport(false);
     } catch (error) {
       console.error("Failed to import from deep link:", error);
       toast.error(t("deeplink.importError"), {
@@ -213,6 +223,7 @@ export function DeepLinkImportDialog() {
 
   const handleCancel = () => {
     setIsOpen(false);
+    setActivatePromptAfterImport(false);
   };
 
   // Mask API key for display (show first 4 chars + ***)
@@ -300,7 +311,11 @@ export function DeepLinkImportDialog() {
             {/* 主体内容整体右移，略大于标题内边距，让内容看起来不贴边 */}
             <div className="space-y-4 px-8 py-4 max-h-[60vh] overflow-y-auto [scrollbar-width:thin] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar]:block [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-200 dark:[&::-webkit-scrollbar-thumb]:bg-gray-700">
               {request.resource === "prompt" && (
-                <PromptConfirmation request={request} />
+                <PromptConfirmation
+                  request={request}
+                  activateAfterImport={activatePromptAfterImport}
+                  onActivateAfterImportChange={setActivatePromptAfterImport}
+                />
               )}
               {request.resource === "mcp" && (
                 <McpConfirmation request={request} />

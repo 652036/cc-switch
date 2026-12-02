@@ -2741,6 +2741,8 @@
       "name": "名稱",
       "description": "描述",
       "contentPreview": "內容預覽",
+      "activateAfterImport": "匯入後啟用此提示詞",
+      "activationDescription": "預設關閉。請完整檢查上方內容後再選擇啟用。",
       "enabledWarning": "匯入後將立即啟用此提示詞，其他提示詞將被停用"
     },
     "skill": {

@@ -2740,6 +2740,8 @@
       "name": "Name",
       "description": "Description",
       "contentPreview": "Content Preview",
+      "activateAfterImport": "Enable this prompt after import",
+      "activationDescription": "Off by default. Enable only after reviewing the complete content above.",
       "enabledWarning": "After import, this prompt will be enabled immediately and other prompts will be disabled"
     },
     "skill": {

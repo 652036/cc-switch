@@ -2740,6 +2740,8 @@
       "name": "名称",
       "description": "描述",
       "contentPreview": "内容预览",
+      "activateAfterImport": "导入后启用此提示词",
+      "activationDescription": "默认关闭。请完整检查上方内容后再选择启用。",
       "enabledWarning": "导入后将立即启用此提示词，其他提示词将被禁用"
     },
     "skill": {
