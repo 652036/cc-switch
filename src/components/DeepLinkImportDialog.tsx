@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
@@ -40,6 +41,7 @@ export function DeepLinkImportDialog() {
   const [isOpen, setIsOpen] = useState(false);
   const [activatePromptAfterImport, setActivatePromptAfterImport] =
     useState(false);
+  const [activateProvider, setActivateProvider] = useState(false);
 
   // 容错判断：MCP 导入结果可能缺少 type 字段
   const isMcpImportResult = (
@@ -64,9 +66,9 @@ export function DeepLinkImportDialog() {
     const unlistenImport = listen<DeepLinkImportRequest>(
       "deeplink-import",
       async (event) => {
-        // Activation is a user decision, never an instruction inherited from
-        // the untrusted deep link. Reset it before every confirmation.
+        // Activation is always a separate decision in this dialog.
         setActivatePromptAfterImport(false);
+        setActivateProvider(false);
 
         // If config is present, merge it to get the complete configuration
         if (event.payload.config || event.payload.configUrl) {
@@ -115,6 +117,7 @@ export function DeepLinkImportDialog() {
       const result = await deeplinkApi.importFromDeeplink(
         request,
         activatePromptAfterImport,
+        request.resource === "provider" && activateProvider,
       );
       const refreshMcp = async (summary: {
         importedCount: number;
@@ -224,6 +227,7 @@ export function DeepLinkImportDialog() {
   const handleCancel = () => {
     setIsOpen(false);
     setActivatePromptAfterImport(false);
+    setActivateProvider(false);
   };
 
   // Mask API key for display (show first 4 chars + ***)
@@ -770,6 +774,23 @@ export function DeepLinkImportDialog() {
                   <div className="rounded-lg bg-yellow-50 dark:bg-yellow-900/20 p-3 text-sm text-yellow-800 dark:text-yellow-200">
                     {t("deeplink.warning")}
                   </div>
+
+                  <label className="flex cursor-pointer select-none items-start gap-3 rounded-lg border p-3">
+                    <Checkbox
+                      checked={activateProvider}
+                      disabled={isImporting}
+                      onCheckedChange={setActivateProvider}
+                      className="mt-0.5"
+                    />
+                    <span className="space-y-1">
+                      <span className="block text-sm font-medium">
+                        {t("deeplink.activateProvider")}
+                      </span>
+                      <span className="block text-xs text-muted-foreground">
+                        {t("deeplink.activateProviderDescription")}
+                      </span>
+                    </span>
+                  </label>
                 </>
               )}
             </div>

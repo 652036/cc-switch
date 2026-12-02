@@ -2712,6 +2712,8 @@
     "notes": "Notes",
     "import": "Import",
     "importing": "Importing...",
+    "activateProvider": "Activate this provider after import",
+    "activateProviderDescription": "Write it to the app's live configuration or make it the current provider. Leave unchecked to save it only in CC Switch.",
     "warning": "Please confirm the information above is correct before importing. You can edit or delete it later in the provider list.",
     "parseError": "Failed to parse deep link",
     "importSuccess": "Import successful",
