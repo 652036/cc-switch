@@ -131,10 +131,15 @@ export function useManagedAuth(
       }
       if (request.generation !== flowGenerationRef.current) return;
 
-      try {
-        await settingsApi.openExternal(response.verification_uri);
-      } catch (e) {
-        console.debug("[ManagedAuth] Failed to open browser:", e);
+      // Codex returns a backend-pinned verification URL. GitHub/GHES and xAI
+      // URLs come from remote device responses, so leave navigation to the
+      // explicit, visible link rendered by the provider section.
+      if (authProvider === "codex_oauth") {
+        try {
+          await settingsApi.openExternal(response.verification_uri);
+        } catch (e) {
+          console.debug("[ManagedAuth] Failed to open browser:", e);
+        }
       }
       if (request.generation !== flowGenerationRef.current) return;
 
