@@ -18,11 +18,22 @@ use std::str::FromStr;
 /// 1. Validates the request
 /// 2. Merges config file if provided (v3.8+)
 /// 3. Converts it to a Provider structure
-/// 4. Delegates to ProviderService for actual import
-/// 5. Optionally sets as current provider if enabled=true
+/// 4. Stores it without changing current/live provider state
 pub fn import_provider_from_deeplink(
     state: &AppState,
     request: DeepLinkImportRequest,
+) -> Result<String, AppError> {
+    import_provider_from_deeplink_with_activation(state, request, false)
+}
+
+/// Import a provider and optionally activate it from a separate user decision.
+///
+/// `activate_provider` must come from trusted UI state, never from fields in the
+/// deep link request such as `enabled`.
+pub fn import_provider_from_deeplink_with_activation(
+    state: &AppState,
+    request: DeepLinkImportRequest,
+    activate_provider: bool,
 ) -> Result<String, AppError> {
     // Verify this is a provider request
     if request.resource != "provider" {
@@ -109,8 +120,8 @@ pub fn import_provider_from_deeplink(
 
     let provider_id = provider.id.clone();
 
-    // Use ProviderService to add the provider
-    ProviderService::add(state, app_type.clone(), provider, true)?;
+    // Deep-link data is stored database-only until the user separately opts in.
+    ProviderService::add_db_only(state, app_type.clone(), provider)?;
 
     // Add extra endpoints as custom endpoints (skip first one as it's the primary)
     for ep in all_endpoints.iter().skip(1) {
@@ -130,8 +141,8 @@ pub fn import_provider_from_deeplink(
         }
     }
 
-    // If enabled=true, set as current provider
-    if merged_request.enabled.unwrap_or(false) {
+    // Activation is controlled only by the separate UI-owned consent value.
+    if activate_provider {
         ProviderService::switch(state, app_type.clone(), &provider_id)?;
         log::info!("Provider '{provider_id}' set as current for {app_type:?}");
     }

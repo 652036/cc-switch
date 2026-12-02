@@ -10,6 +10,7 @@ import {
   riskI18nKey,
   type RiskKind,
 } from "@/utils/deeplinkRisk";
+import { formatMcpServerSpec } from "@/utils/mcpConfigPreview";
 
 export function McpConfirmation({
   request,
@@ -143,6 +144,17 @@ export function McpConfirmation({
                         risk={classifyEnvKey(key)}
                       />
                     ))}
+                    <div className="mt-2 border-t pt-2">
+                      <div className="mb-1 text-xs text-muted-foreground">
+                        {t("deeplink.configDetails")}
+                      </div>
+                      {/* This is the exact object passed back for import. Keep every
+                          field and value visible: client-specific and unknown fields
+                          can affect execution even when the summary above omits them. */}
+                      <pre className="whitespace-pre-wrap break-all rounded bg-muted/50 p-2 text-xs font-mono">
+                        {formatMcpServerSpec(spec)}
+                      </pre>
+                    </div>
                   </div>
                 </div>
               );

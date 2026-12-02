@@ -19,8 +19,11 @@ use super::{
 };
 use crate::database::Database;
 use axum::{
-    extract::DefaultBodyLimit,
-    routing::{any, get, post},
+    extract::{DefaultBodyLimit, State},
+    http::{header as http_header, HeaderMap as HttpHeaderMap},
+    middleware::{self, Next},
+    response::Response,
+    routing::{get, post},
     Router,
 };
 use hyper_util::rt::TokioIo;
@@ -28,6 +31,101 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::sync::{oneshot, RwLock};
 use tokio::task::JoinHandle;
+
+const PROXY_ACCESS_TOKEN_HEADER: &str = "x-cc-switch-token";
+
+#[derive(Clone)]
+struct ListenerAuth {
+    access_token: Arc<str>,
+}
+
+#[derive(Clone, Copy)]
+struct ClientConnection {
+    peer: SocketAddr,
+    local: SocketAddr,
+}
+
+fn bearer_token(headers: &HttpHeaderMap) -> Option<&str> {
+    let value = headers
+        .get(http_header::AUTHORIZATION)?
+        .to_str()
+        .ok()?
+        .trim();
+    value
+        .strip_prefix("Bearer ")
+        .or_else(|| value.strip_prefix("bearer "))
+        .map(str::trim)
+        .filter(|token| !token.is_empty())
+}
+
+fn listener_token_matches(headers: &HttpHeaderMap, expected: &str) -> bool {
+    [
+        headers
+            .get(PROXY_ACCESS_TOKEN_HEADER)
+            .and_then(|value| value.to_str().ok())
+            .map(str::trim),
+        bearer_token(headers),
+        headers
+            .get("x-api-key")
+            .and_then(|value| value.to_str().ok())
+            .map(str::trim),
+        headers
+            .get("x-goog-api-key")
+            .and_then(|value| value.to_str().ok())
+            .map(str::trim),
+    ]
+    .into_iter()
+    .flatten()
+    .any(|token| token == expected)
+}
+
+fn remove_listener_credentials(request: &mut axum::extract::Request, expected: &str) {
+    request.headers_mut().remove(PROXY_ACCESS_TOKEN_HEADER);
+
+    // Claude Desktop performs its own bearer check with the same token.
+    // Preserve that header until its route-specific validator consumes it.
+    if !request.uri().path().starts_with("/claude-desktop/")
+        && bearer_token(request.headers()).is_some_and(|token| token == expected)
+    {
+        request.headers_mut().remove(http_header::AUTHORIZATION);
+    }
+
+    for name in ["x-api-key", "x-goog-api-key"] {
+        let is_listener_token = request
+            .headers()
+            .get(name)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|token| token.trim() == expected);
+        if is_listener_token {
+            request.headers_mut().remove(name);
+        }
+    }
+}
+
+fn is_trusted_local_client(connection: Option<&ClientConnection>) -> bool {
+    connection.is_some_and(|connection| {
+        connection.peer.ip().is_loopback() || connection.peer.ip() == connection.local.ip()
+    })
+}
+
+async fn require_remote_access_token(
+    State(auth): State<ListenerAuth>,
+    mut request: axum::extract::Request,
+    next: Next,
+) -> Result<Response, ProxyError> {
+    if !is_trusted_local_client(request.extensions().get::<ClientConnection>())
+        && !listener_token_matches(request.headers(), auth.access_token.as_ref())
+    {
+        return Err(ProxyError::AuthError(
+            "非回环客户端必须提供有效的代理访问令牌".to_string(),
+        ));
+    }
+
+    // Listener credentials are consumed here so provider-specific forwarding
+    // cannot accidentally copy them to an upstream service.
+    remove_listener_credentials(&mut request, auth.access_token.as_ref());
+    Ok(next.run(request).await)
+}
 
 /// 代理服务器状态（共享）
 #[derive(Clone)]
@@ -105,8 +203,15 @@ impl ProxyServer {
         // 创建关闭通道
         let (shutdown_tx, shutdown_rx) = oneshot::channel();
 
+        // 在绑定可达接口前必须成功准备监听器凭据；失败时不启动服务。
+        let access_token = self
+            .state
+            .db
+            .get_or_create_proxy_access_token()
+            .map_err(|e| ProxyError::ConfigError(format!("无法准备代理访问令牌: {e}")))?;
+
         // 构建路由
-        let app = self.build_router();
+        let app = self.build_router(access_token);
 
         // 绑定监听器
         let listener = tokio::net::TcpListener::bind(&addr)
@@ -143,7 +248,7 @@ impl ProxyServer {
             loop {
                 tokio::select! {
                     result = listener.accept() => {
-                        let (stream, _remote_addr) = match result {
+                        let (stream, remote_addr) = match result {
                             Ok(v) => v,
                             Err(e) => {
                                 log::error!("[{SRV}] accept 失败: {e}", SRV = log_srv::ACCEPT_ERR);
@@ -153,6 +258,10 @@ impl ProxyServer {
                         };
 
                         let app = app.clone();
+                        let connection = ClientConnection {
+                            peer: remote_addr,
+                            local: stream.local_addr().unwrap_or(local_addr),
+                        };
                         tokio::spawn(async move {
                             // Peek raw TCP bytes to capture original header casing
                             // before hyper parses (and lowercases) the header names.
@@ -184,6 +293,9 @@ impl ProxyServer {
 
                                     // Insert our own header case map alongside hyper's internal one
                                     parts.extensions.insert(cases);
+                                    // Authentication uses the accepted socket peer, never a spoofable
+                                    // forwarding header, to preserve trusted loopback compatibility.
+                                    parts.extensions.insert(connection);
 
                                     let body = axum::body::Body::new(body);
                                     let axum_req = http::Request::from_parts(parts, body);
@@ -288,10 +400,8 @@ impl ProxyServer {
         );
     }
 
-    fn build_router(&self) -> Router {
-        Router::new()
-            // 健康检查
-            .route("/health", get(handlers::health_check))
+    fn build_router(&self, access_token: String) -> Router {
+        let protected_routes = Router::new()
             .route("/status", get(handlers::get_status))
             // Claude API (支持带前缀和不带前缀两种格式)
             .route("/v1/messages", post(handlers::handle_messages))
@@ -365,14 +475,32 @@ impl ProxyServer {
             )
             // Gemini API (支持带前缀和不带前缀)
             //
-            // 用 `any(..)` 覆盖所有 HTTP 方法：除了 POST `:generateContent` /
-            // `:streamGenerateContent` / `:countTokens` 之外，Gemini SDK / CLI 还会发
-            // GET `/models`、GET `/models/<id>` 等只读端点。如果只挂 POST，这些 GET
-            // 请求会在路由层 404，绕过本地代理的统计、整流和故障转移。
-            .route("/v1beta/*path", any(handlers::handle_gemini))
-            .route("/gemini/v1beta/*path", any(handlers::handle_gemini))
+            // Gemini SDK / CLI uses POST for model operations and GET for model
+            // discovery. Reject every other HTTP method at the routing boundary.
+            .route(
+                "/v1beta/*path",
+                get(handlers::handle_gemini).post(handlers::handle_gemini),
+            )
+            .route(
+                "/gemini/v1beta/*path",
+                get(handlers::handle_gemini).post(handlers::handle_gemini),
+            )
             // Gemini 的 GA 版本也叫 /v1，给原 SDK 留一条出口
-            .route("/gemini/v1/*path", any(handlers::handle_gemini))
+            .route(
+                "/gemini/v1/*path",
+                get(handlers::handle_gemini).post(handlers::handle_gemini),
+            )
+            .layer(middleware::from_fn_with_state(
+                ListenerAuth {
+                    access_token: Arc::from(access_token),
+                },
+                require_remote_access_token,
+            ));
+
+        Router::new()
+            // Health reveals no provider state and remains available to probes.
+            .route("/health", get(handlers::health_check))
+            .merge(protected_routes)
             // 提高默认请求体大小限制（避免 413 Payload Too Large）
             .layer(DefaultBodyLimit::max(200 * 1024 * 1024))
             .with_state(self.state.clone())
@@ -426,6 +554,83 @@ mod tests {
         path_and_query: String,
         authorization: Option<String>,
         body: Value,
+    }
+
+    #[test]
+    fn listener_auth_accepts_supported_client_headers() {
+        for (name, value) in [
+            (PROXY_ACCESS_TOKEN_HEADER, "ccs-test-token"),
+            ("authorization", "Bearer ccs-test-token"),
+            ("x-api-key", "ccs-test-token"),
+            ("x-goog-api-key", "ccs-test-token"),
+        ] {
+            let mut headers = HeaderMap::new();
+            headers.insert(name, value.parse().expect("valid test header"));
+            assert!(listener_token_matches(&headers, "ccs-test-token"));
+        }
+
+        let mut wrong = HeaderMap::new();
+        wrong.insert(
+            PROXY_ACCESS_TOKEN_HEADER,
+            "ccs-wrong-token".parse().expect("valid test header"),
+        );
+        assert!(!listener_token_matches(&wrong, "ccs-test-token"));
+        assert!(!listener_token_matches(&HeaderMap::new(), "ccs-test-token"));
+    }
+
+    #[test]
+    fn listener_credentials_are_not_forwarded() {
+        for (name, value) in [
+            (PROXY_ACCESS_TOKEN_HEADER, "ccs-test-token"),
+            ("authorization", "Bearer ccs-test-token"),
+            ("x-api-key", "ccs-test-token"),
+            ("x-goog-api-key", "ccs-test-token"),
+        ] {
+            let mut request = axum::extract::Request::builder()
+                .uri("/v1/messages")
+                .header(name, value)
+                .body(axum::body::Body::empty())
+                .expect("valid test request");
+            remove_listener_credentials(&mut request, "ccs-test-token");
+            assert!(request.headers().get(name).is_none());
+        }
+
+        let mut claude_desktop = axum::extract::Request::builder()
+            .uri("/claude-desktop/v1/messages")
+            .header(header::AUTHORIZATION, "Bearer ccs-test-token")
+            .body(axum::body::Body::empty())
+            .expect("valid Claude Desktop request");
+        remove_listener_credentials(&mut claude_desktop, "ccs-test-token");
+        assert_eq!(
+            claude_desktop
+                .headers()
+                .get(header::AUTHORIZATION)
+                .and_then(|value| value.to_str().ok()),
+            Some("Bearer ccs-test-token")
+        );
+    }
+
+    #[test]
+    fn only_same_host_peers_bypass_listener_auth() {
+        let loopback = ClientConnection {
+            peer: "127.0.0.1:42000".parse().expect("loopback peer"),
+            local: "127.0.0.1:15721".parse().expect("loopback listener"),
+        };
+        let local_interface = ClientConnection {
+            peer: "192.0.2.20:42000".parse().expect("local interface peer"),
+            local: "192.0.2.20:15721"
+                .parse()
+                .expect("local interface listener"),
+        };
+        let remote = ClientConnection {
+            peer: "192.0.2.10:42000".parse().expect("remote peer"),
+            local: "192.0.2.20:15721".parse().expect("reachable listener"),
+        };
+
+        assert!(is_trusted_local_client(Some(&loopback)));
+        assert!(is_trusted_local_client(Some(&local_interface)));
+        assert!(!is_trusted_local_client(Some(&remote)));
+        assert!(!is_trusted_local_client(None));
     }
 
     #[tokio::test]

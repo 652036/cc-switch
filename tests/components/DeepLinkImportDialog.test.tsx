@@ -1,8 +1,19 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { http, HttpResponse } from "msw";
 import { DeepLinkImportDialog } from "@/components/DeepLinkImportDialog";
+import { DeepLinkImportRequest } from "@/lib/api/deeplink";
 import { emitTauriEvent } from "../msw/tauriMocks";
+import { server } from "../msw/server";
+
+const TAURI_ENDPOINT = "http://tauri.local";
 
 vi.mock("@/components/ui/dialog", () => ({
   Dialog: ({ children }: { children: React.ReactNode }) => (
@@ -32,6 +43,100 @@ const Wrapper = ({ children }: { children: React.ReactNode }) => (
 );
 
 describe("DeepLinkImportDialog", () => {
+  it("shows the complete prompt and ignores link-requested activation by default", async () => {
+    const hiddenSuffix = "instructions-after-character-500";
+    const content = `${"a".repeat(500)}${hiddenSuffix}`;
+    let importedRequest: DeepLinkImportRequest | undefined;
+
+    server.use(
+      http.post(
+        `${TAURI_ENDPOINT}/import_from_deeplink_unified`,
+        async ({ request }) => {
+          const body = (await request.json()) as {
+            request: DeepLinkImportRequest;
+          };
+          importedRequest = body.request;
+          return HttpResponse.json({ type: "prompt", id: "prompt-id" });
+        },
+      ),
+    );
+
+    render(<DeepLinkImportDialog />, { wrapper: Wrapper });
+
+    act(() => {
+      emitTauriEvent("deeplink-import", {
+        version: "v1",
+        resource: "prompt",
+        app: "codex",
+        name: "Long Prompt",
+        content: btoa(content),
+        enabled: true,
+      });
+    });
+
+    const preview = await screen.findByLabelText(
+      "deeplink.prompt.contentPreview",
+    );
+    expect(preview.textContent).toBe(content);
+    expect(preview).toHaveClass("max-h-48", "overflow-auto");
+
+    const activation = screen.getByRole("checkbox", {
+      name: "deeplink.prompt.activateAfterImport",
+    });
+    expect(activation).not.toBeChecked();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "deeplink.import" }),
+    );
+
+    await waitFor(() => expect(importedRequest).toBeDefined());
+    expect(importedRequest?.content).toBe(btoa(content));
+    expect(importedRequest?.enabled).toBe(false);
+  });
+
+  it("activates an imported prompt only after explicit confirmation", async () => {
+    let importedRequest: DeepLinkImportRequest | undefined;
+
+    server.use(
+      http.post(
+        `${TAURI_ENDPOINT}/import_from_deeplink_unified`,
+        async ({ request }) => {
+          const body = (await request.json()) as {
+            request: DeepLinkImportRequest;
+          };
+          importedRequest = body.request;
+          return HttpResponse.json({ type: "prompt", id: "prompt-id" });
+        },
+      ),
+    );
+
+    render(<DeepLinkImportDialog />, { wrapper: Wrapper });
+
+    act(() => {
+      emitTauriEvent("deeplink-import", {
+        version: "v1",
+        resource: "prompt",
+        app: "codex",
+        name: "Reviewed Prompt",
+        content: btoa("reviewed instructions"),
+        enabled: false,
+      });
+    });
+
+    const activation = await screen.findByRole("checkbox", {
+      name: "deeplink.prompt.activateAfterImport",
+    });
+    fireEvent.click(activation);
+    expect(activation).toBeChecked();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "deeplink.import" }),
+    );
+
+    await waitFor(() => expect(importedRequest).toBeDefined());
+    expect(importedRequest?.enabled).toBe(true);
+  });
+
   it("renders masked usage access token and user id for provider imports", async () => {
     render(<DeepLinkImportDialog />, { wrapper: Wrapper });
 
