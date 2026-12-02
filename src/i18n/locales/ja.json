@@ -2740,6 +2740,8 @@
       "name": "名前",
       "description": "説明",
       "contentPreview": "内容プレビュー",
+      "activateAfterImport": "インポート後にこのプロンプトを有効にする",
+      "activationDescription": "デフォルトはオフです。上の内容をすべて確認してから有効にしてください。",
       "enabledWarning": "インポート後すぐにこのプロンプトが有効になり、他は無効になります"
     },
     "skill": {

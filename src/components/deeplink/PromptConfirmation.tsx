@@ -1,14 +1,22 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { Checkbox } from "@/components/ui/checkbox";
 import { DeepLinkImportRequest } from "../../lib/api/deeplink";
 import { decodeBase64Utf8 } from "../../lib/utils/base64";
 
 export function PromptConfirmation({
   request,
+  activateAfterImport,
+  onActivateAfterImportChange,
 }: {
   request: DeepLinkImportRequest;
+  activateAfterImport: boolean;
+  onActivateAfterImportChange: (checked: boolean) => void;
 }) {
   const { t } = useTranslation();
+  const contentPreviewLabelId = "deeplink-prompt-content-preview-label";
+  const activationId = "deeplink-prompt-activate-after-import";
+  const activationDescriptionId = `${activationId}-description`;
 
   const decodedContent = useMemo(() => {
     if (!request.content) return "";
@@ -43,16 +51,42 @@ export function PromptConfirmation({
       )}
 
       <div>
-        <label className="block text-sm font-medium text-muted-foreground">
+        <div
+          id={contentPreviewLabelId}
+          className="block text-sm font-medium text-muted-foreground"
+        >
           {t("deeplink.prompt.contentPreview")}
-        </label>
-        <pre className="mt-1 max-h-48 overflow-auto bg-muted/50 p-2 rounded text-xs whitespace-pre-wrap border">
-          {decodedContent.substring(0, 500)}
-          {decodedContent.length > 500 && "..."}
+        </div>
+        <pre
+          aria-labelledby={contentPreviewLabelId}
+          className="mt-1 max-h-48 overflow-auto bg-muted/50 p-2 rounded text-xs whitespace-pre-wrap break-all border"
+        >
+          {decodedContent}
         </pre>
       </div>
 
-      {request.enabled && (
+      <div className="space-y-1 border-t border-border-default pt-3">
+        <label
+          htmlFor={activationId}
+          className="flex items-start gap-2 text-sm font-medium"
+        >
+          <Checkbox
+            id={activationId}
+            checked={activateAfterImport}
+            onCheckedChange={onActivateAfterImportChange}
+            aria-describedby={activationDescriptionId}
+          />
+          <span>{t("deeplink.prompt.activateAfterImport")}</span>
+        </label>
+        <p
+          id={activationDescriptionId}
+          className="pl-6 text-xs text-muted-foreground"
+        >
+          {t("deeplink.prompt.activationDescription")}
+        </p>
+      </div>
+
+      {activateAfterImport && (
         <div className="text-yellow-600 dark:text-yellow-500 text-sm flex items-center gap-2">
           <span>⚠️</span>
           <span>{t("deeplink.prompt.enabledWarning")}</span>
