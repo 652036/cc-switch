@@ -2,7 +2,7 @@
 //!
 //! 提供 SQL 导出/导入和二进制快照备份功能。
 
-use super::{lock_conn, Database};
+use super::{lock_conn, Database, SCHEMA_VERSION};
 use crate::config::get_app_config_dir;
 use crate::error::AppError;
 use chrono::{Local, Utc};
@@ -1175,6 +1175,14 @@ impl Database {
         drop(source_conn);
 
         Self::validate_sqlite_integrity(&staging_conn)?;
+        let version = Self::get_user_version(&staging_conn)?;
+        if version > SCHEMA_VERSION {
+            return Err(AppError::localized(
+                "backup.restore.future_schema",
+                format!("备份数据库版本 {version} 高于当前支持的版本 {SCHEMA_VERSION}"),
+                format!("Backup database version {version} is newer than supported version {SCHEMA_VERSION}"),
+            ));
+        }
         Self::validate_imported_schema(&staging_conn)?;
         Self::ensure_incremental_auto_vacuum_on_conn(&staging_conn)?;
         Self::create_tables_on_conn(&staging_conn)?;
@@ -1598,10 +1606,16 @@ mod tests {
 
         let error = target
             .import_sql_string(&exported)
-            .expect_err("an import that defeats quarantine must be rejected");
+            .expect_err("an import with a trigger must be rejected");
         assert!(
-            error.to_string().contains("could not be quarantined"),
-            "unexpected quarantine error: {error}"
+            matches!(
+                error,
+                AppError::Localized {
+                    key: "backup.sql.unsafe_schema_object",
+                    ..
+                }
+            ),
+            "unexpected import error: {error}"
         );
 
         let conn = crate::database::lock_conn!(target.conn);
@@ -1612,7 +1626,7 @@ mod tests {
         )?;
         assert_eq!(
             live_provider, "live-provider",
-            "failed quarantine must leave the live database unchanged"
+            "rejecting the import must leave the live database unchanged"
         );
         Ok(())
     }
