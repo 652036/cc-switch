@@ -691,6 +691,27 @@ impl SkillService {
         Ok(())
     }
 
+    /// Snapshot quarantine requires the managed SSOT to be disjoint from every
+    /// client discovery root. An override nested on either side could otherwise
+    /// make restored, disabled content directly visible without projection.
+    pub(crate) fn validate_import_quarantine_storage() -> Result<()> {
+        let ssot_dir = Self::get_ssot_dir()?;
+        for app in AppType::all() {
+            if matches!(app, AppType::ClaudeDesktop) {
+                continue;
+            }
+            let app_dir = Self::get_app_skills_dir(&app)?;
+            if Self::paths_overlap(&ssot_dir, &app_dir) {
+                return Err(anyhow!(
+                    "Skill storage overlaps the {app:?} discovery root: {} and {}",
+                    ssot_dir.display(),
+                    app_dir.display()
+                ));
+            }
+        }
+        Ok(())
+    }
+
     // ========== 统一管理方法 ==========
 
     /// 获取所有已安装的 Skills

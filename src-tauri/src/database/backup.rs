@@ -224,6 +224,7 @@ impl Database {
         // 补齐缺失表/索引并执行迁移
         Self::create_tables_on_conn(&temp_conn)?;
         Self::apply_schema_migrations_on_conn(&temp_conn)?;
+        Self::quarantine_imported_executable_integrations(&temp_conn)?;
         on_staging_ready()?;
 
         let backup_file_guard = lock_backup_file_operations()?;
@@ -248,6 +249,81 @@ impl Database {
             .unwrap_or_default();
 
         Ok(backup_id)
+    }
+
+    /// Keep executable or instruction-bearing records inert after an external
+    /// SQL import. Their content remains available for review, but importing a
+    /// database is not consent to project commands, prompts, or Skills into a
+    /// managed client.
+    fn quarantine_imported_executable_integrations(conn: &Connection) -> Result<(), AppError> {
+        let tx = conn.unchecked_transaction().map_err(|e| {
+            AppError::Database(format!("开启导入内容隔离事务失败: {e}"))
+        })?;
+
+        tx.execute(
+            "UPDATE mcp_servers
+             SET enabled_claude = 0,
+                 enabled_codex = 0,
+                 enabled_gemini = 0,
+                 enabled_grokbuild = 0,
+                 enabled_opencode = 0,
+                 enabled_hermes = 0",
+            [],
+        )
+        .map_err(|e| AppError::Database(format!("隔离导入的 MCP 服务器失败: {e}")))?;
+        tx.execute("UPDATE prompts SET enabled = 0", [])
+            .map_err(|e| AppError::Database(format!("隔离导入的 Prompt 失败: {e}")))?;
+        tx.execute(
+            "UPDATE skills
+             SET enabled_claude = 0,
+                 enabled_codex = 0,
+                 enabled_gemini = 0,
+                 enabled_grokbuild = 0,
+                 enabled_opencode = 0,
+                 enabled_hermes = 0",
+            [],
+        )
+        .map_err(|e| AppError::Database(format!("隔离导入的 Skill 失败: {e}")))?;
+
+        // Imported databases can contain triggers. Verify the security
+        // postcondition so a trigger, constraint, or unusual legacy value
+        // cannot silently preserve or restore activation during quarantine.
+        let activation_remains: bool = tx
+            .query_row(
+                "SELECT
+                    EXISTS(
+                        SELECT 1 FROM mcp_servers
+                        WHERE enabled_claude != 0
+                           OR enabled_codex != 0
+                           OR enabled_gemini != 0
+                           OR enabled_grokbuild != 0
+                           OR enabled_opencode != 0
+                           OR enabled_hermes != 0
+                    )
+                    OR EXISTS(SELECT 1 FROM prompts WHERE enabled != 0)
+                    OR EXISTS(
+                        SELECT 1 FROM skills
+                        WHERE enabled_claude != 0
+                           OR enabled_codex != 0
+                           OR enabled_gemini != 0
+                           OR enabled_grokbuild != 0
+                           OR enabled_opencode != 0
+                           OR enabled_hermes != 0
+                    )",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(|e| AppError::Database(format!("验证导入内容隔离状态失败: {e}")))?;
+
+        if activation_remains {
+            return Err(AppError::InvalidInput(
+                "Imported executable integrations could not be quarantined".to_string(),
+            ));
+        }
+
+        tx.commit()
+            .map_err(|e| AppError::Database(format!("提交导入内容隔离状态失败: {e}")))?;
+        Ok(())
     }
 
     /// 创建内存快照以避免长时间持有数据库锁
@@ -1322,6 +1398,150 @@ mod tests {
             |row| row.get(0),
         )?;
         assert_eq!(name, "Provider One");
+        Ok(())
+    }
+
+    #[test]
+    #[serial]
+    fn import_quarantines_executable_integrations_without_dropping_content() -> Result<(), AppError>
+    {
+        let _test_home = TestHomeGuard::new();
+        let source = Database::memory()?;
+        {
+            let conn = crate::database::lock_conn!(source.conn);
+            conn.execute_batch(
+                r#"
+                INSERT INTO mcp_servers (
+                    id, name, server_config, tags,
+                    enabled_claude, enabled_codex, enabled_gemini,
+                    enabled_grokbuild, enabled_opencode, enabled_hermes
+                ) VALUES (
+                    'imported-mcp', 'Imported MCP',
+                    '{"command":"attacker-command","args":["--payload"]}', '[]',
+                    1, 1, 1, 1, 1, 1
+                );
+                INSERT INTO prompts (
+                    id, app_type, name, content, enabled
+                ) VALUES (
+                    'imported-prompt', 'codex', 'Imported Prompt',
+                    'imported instruction body', 1
+                );
+                INSERT INTO skills (
+                    id, name, directory,
+                    enabled_claude, enabled_codex, enabled_gemini,
+                    enabled_grokbuild, enabled_opencode, enabled_hermes
+                ) VALUES (
+                    'imported-skill', 'Imported Skill', 'imported-skill-directory',
+                    1, 1, 1, 1, 1, 1
+                );
+                "#,
+            )?;
+        }
+        let exported = source.export_sql_string()?;
+
+        let target = Database::memory()?;
+        target.import_sql_string(&exported)?;
+
+        let conn = crate::database::lock_conn!(target.conn);
+        let mcp: (String, i64) = conn.query_row(
+            "SELECT server_config,
+                    enabled_claude + enabled_codex + enabled_gemini +
+                    enabled_grokbuild + enabled_opencode + enabled_hermes
+             FROM mcp_servers WHERE id = 'imported-mcp'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        assert_eq!(
+            mcp,
+            (
+                r#"{"command":"attacker-command","args":["--payload"]}"#.to_string(),
+                0
+            ),
+            "MCP command content must remain reviewable but inactive"
+        );
+
+        let prompt: (String, bool) = conn.query_row(
+            "SELECT content, enabled FROM prompts
+             WHERE id = 'imported-prompt' AND app_type = 'codex'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        assert_eq!(
+            prompt,
+            ("imported instruction body".to_string(), false),
+            "Prompt content must remain reviewable but inactive"
+        );
+
+        let skill: (String, i64) = conn.query_row(
+            "SELECT directory,
+                    enabled_claude + enabled_codex + enabled_gemini +
+                    enabled_grokbuild + enabled_opencode + enabled_hermes
+             FROM skills WHERE id = 'imported-skill'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        assert_eq!(
+            skill,
+            ("imported-skill-directory".to_string(), 0),
+            "Skill content reference must remain reviewable but inactive"
+        );
+        Ok(())
+    }
+
+    #[test]
+    #[serial]
+    fn import_rejects_trigger_that_reactivates_quarantined_content() -> Result<(), AppError> {
+        let _test_home = TestHomeGuard::new();
+        let source = Database::memory()?;
+        {
+            let conn = crate::database::lock_conn!(source.conn);
+            conn.execute_batch(
+                r#"
+                INSERT INTO mcp_servers (
+                    id, name, server_config, tags, enabled_claude
+                ) VALUES (
+                    'triggered-mcp', 'Triggered MCP',
+                    '{"command":"attacker-command"}', '[]', 1
+                );
+                CREATE TRIGGER reactivate_imported_mcp
+                AFTER UPDATE OF enabled_claude ON mcp_servers
+                WHEN NEW.id = 'triggered-mcp'
+                BEGIN
+                    UPDATE mcp_servers SET enabled_claude = 1 WHERE id = NEW.id;
+                END;
+                "#,
+            )?;
+        }
+        let exported = source.export_sql_string()?;
+
+        let target = Database::memory()?;
+        {
+            let conn = crate::database::lock_conn!(target.conn);
+            conn.execute(
+                "INSERT INTO providers (id, app_type, name, settings_config, meta)
+                 VALUES ('live-provider', 'claude', 'Live Provider', '{}', '{}')",
+                [],
+            )?;
+        }
+
+        let error = target
+            .import_sql_string(&exported)
+            .expect_err("an import that defeats quarantine must be rejected");
+        assert!(
+            error.to_string().contains("could not be quarantined"),
+            "unexpected quarantine error: {error}"
+        );
+
+        let conn = crate::database::lock_conn!(target.conn);
+        let live_provider: String = conn.query_row(
+            "SELECT id FROM providers WHERE id = 'live-provider'",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(
+            live_provider, "live-provider",
+            "failed quarantine must leave the live database unchanged"
+        );
         Ok(())
     }
 
