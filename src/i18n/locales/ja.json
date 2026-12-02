@@ -2712,6 +2712,8 @@
     "notes": "メモ",
     "import": "インポート",
     "importing": "インポート中...",
+    "activateProvider": "インポート後にこのプロバイダーを有効化",
+    "activateProviderDescription": "アプリのライブ設定へ書き込むか、現在のプロバイダーに設定します。未選択の場合は CC Switch にのみ保存します。",
     "warning": "インポート前に内容を確認してください。後から一覧で編集・削除できます。",
     "parseError": "ディープリンクの解析に失敗しました",
     "importSuccess": "インポート成功",

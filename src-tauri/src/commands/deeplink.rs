@@ -1,6 +1,7 @@
 use crate::deeplink::{
-    import_mcp_from_deeplink, import_prompt_from_deeplink, import_provider_from_deeplink,
-    import_skill_from_deeplink, parse_deeplink_url, DeepLinkImportRequest,
+    import_mcp_from_deeplink, import_prompt_from_deeplink,
+    import_provider_from_deeplink_with_activation, import_skill_from_deeplink,
+    parse_deeplink_url, DeepLinkImportRequest,
 };
 use crate::store::AppState;
 use tauri::State;
@@ -27,6 +28,7 @@ pub fn merge_deeplink_config(
 pub fn import_from_deeplink(
     state: State<AppState>,
     request: DeepLinkImportRequest,
+    #[allow(non_snake_case)] activateProvider: Option<bool>,
 ) -> Result<String, String> {
     log::info!(
         "Importing provider from deep link: {:?} for app {:?}",
@@ -34,7 +36,12 @@ pub fn import_from_deeplink(
         request.app
     );
 
-    let provider_id = import_provider_from_deeplink(&state, request).map_err(|e| e.to_string())?;
+    let provider_id = import_provider_from_deeplink_with_activation(
+        &state,
+        request,
+        activateProvider.unwrap_or(false),
+    )
+    .map_err(|e| e.to_string())?;
 
     log::info!("Successfully imported provider with ID: {provider_id}");
 
@@ -46,13 +53,18 @@ pub fn import_from_deeplink(
 pub async fn import_from_deeplink_unified(
     state: State<'_, AppState>,
     request: DeepLinkImportRequest,
+    #[allow(non_snake_case)] activateProvider: Option<bool>,
 ) -> Result<serde_json::Value, String> {
     log::info!("Importing {} resource from deep link", request.resource);
 
     match request.resource.as_str() {
         "provider" => {
-            let provider_id =
-                import_provider_from_deeplink(&state, request).map_err(|e| e.to_string())?;
+            let provider_id = import_provider_from_deeplink_with_activation(
+                &state,
+                request,
+                activateProvider.unwrap_or(false),
+            )
+            .map_err(|e| e.to_string())?;
             Ok(serde_json::json!({
                 "type": "provider",
                 "id": provider_id
