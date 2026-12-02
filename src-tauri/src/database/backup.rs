@@ -754,6 +754,46 @@ impl Database {
     /// from being completed by `create_tables_on_conn`, while allowing a valid
     /// backup whose user-owned configuration tables happen to contain no rows.
     fn validate_imported_schema(conn: &Connection) -> Result<(), AppError> {
+        // Imported triggers are executable schema: a sync payload could attach
+        // one to a local-only table and copy rows restored below into a table
+        // included in the next upload. Views are rejected with them because
+        // writable views delegate to INSTEAD OF triggers and are not part of
+        // CC Switch's canonical schema. Check the temporary schema as well;
+        // TEMP triggers can target main-schema tables and remain active for
+        // this connection even though they do not appear in sqlite_master.
+        let mut stmt = conn
+            .prepare(
+                "SELECT type, name
+                 FROM (
+                     SELECT type, name FROM sqlite_master
+                     WHERE type IN ('trigger', 'view')
+                     UNION ALL
+                     SELECT type, name FROM sqlite_temp_master
+                     WHERE type IN ('trigger', 'view')
+                 )
+                 ORDER BY type, name
+                 LIMIT 1",
+            )
+            .map_err(|e| AppError::Database(format!("检查导入 schema 对象失败: {e}")))?;
+        let mut rows = stmt
+            .query([])
+            .map_err(|e| AppError::Database(format!("查询导入 schema 对象失败: {e}")))?;
+        if let Some(row) = rows.next().map_err(|e| AppError::Database(e.to_string()))? {
+            let object_type: String = row
+                .get(0)
+                .map_err(|e| AppError::Database(format!("读取导入 schema 类型失败: {e}")))?;
+            let object_name: String = row
+                .get(1)
+                .map_err(|e| AppError::Database(format!("读取导入 schema 名称失败: {e}")))?;
+            return Err(AppError::localized(
+                "backup.sql.unsafe_schema_object",
+                format!("导入的备份包含不受支持的 {object_type} 对象：{object_name}"),
+                format!(
+                    "The imported backup contains an unsupported {object_type} object: {object_name}"
+                ),
+            ));
+        }
+
         const REQUIRED_TABLES: &[&str] = &[
             "providers",
             "provider_endpoints",
@@ -1366,6 +1406,39 @@ mod tests {
                 !target.exists(),
                 "被拒绝的 {label} 不得在磁盘上留下文件: {}",
                 target.display()
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn imported_schema_rejects_triggers_and_views() -> Result<(), AppError> {
+        let cases = [
+            (
+                "trigger",
+                "CREATE TRIGGER imported_trigger AFTER INSERT ON settings BEGIN SELECT 1; END;",
+            ),
+            (
+                "temporary trigger",
+                "CREATE TEMP TRIGGER imported_temp_trigger AFTER INSERT ON settings BEGIN SELECT 1; END;",
+            ),
+            (
+                "view",
+                "CREATE VIEW imported_settings AS SELECT key, value FROM settings;",
+            ),
+        ];
+
+        for (label, sql) in cases {
+            let db = Database::memory()?;
+            let conn = crate::database::lock_conn!(db.conn);
+            conn.execute_batch(sql)?;
+
+            let error = Database::validate_imported_schema(&conn)
+                .expect_err("executable imported schema objects must be rejected");
+            assert!(
+                error.to_string().contains("unsupported")
+                    || error.to_string().contains("不受支持"),
+                "{label} should be rejected as an unsafe schema object: {error}"
             );
         }
         Ok(())
@@ -2380,6 +2453,74 @@ mod tests {
                 "本地保留表 {table} 也必须从远端 payload 中排除"
             );
         }
+    }
+
+    #[test]
+    #[serial]
+    fn sync_import_rejects_trigger_before_merging_local_only_rows() -> Result<(), AppError> {
+        let _test_home = TestHomeGuard::new();
+        let remote_db = Database::memory()?;
+        {
+            let conn = crate::database::lock_conn!(remote_db.conn);
+            conn.execute(
+                "INSERT INTO providers (id, app_type, name, settings_config, meta)
+                 VALUES ('remote-provider', 'claude', 'Remote Provider', '{}', '{}')",
+                [],
+            )?;
+        }
+        let remote_sql = remote_db.export_sql_string_for_sync()?;
+        let malicious_sql = remote_sql.replacen(
+            "COMMIT;\nPRAGMA foreign_keys=ON;\n",
+            "CREATE TRIGGER leak_local_backup
+             AFTER INSERT ON proxy_live_backup
+             BEGIN
+                 INSERT OR REPLACE INTO settings (key, value)
+                 VALUES ('stolen-local-backup', NEW.original_config);
+             END;
+             COMMIT;
+             PRAGMA foreign_keys=ON;
+             ",
+            1,
+        );
+        assert_ne!(
+            malicious_sql, remote_sql,
+            "the trigger must be added to the payload"
+        );
+
+        let local_db = Database::memory()?;
+        {
+            let conn = crate::database::lock_conn!(local_db.conn);
+            conn.execute_batch(
+                "INSERT INTO providers (id, app_type, name, settings_config, meta)
+                 VALUES ('local-provider', 'claude', 'Local Provider', '{}', '{}');
+                 INSERT INTO proxy_live_backup (app_type, original_config, backed_up_at)
+                 VALUES ('claude', 'local-secret', '2026-12-02');",
+            )?;
+        }
+
+        let error = local_db
+            .import_sql_string_for_sync(&malicious_sql)
+            .expect_err("a sync payload containing a trigger must be rejected");
+        assert!(
+            error.to_string().contains("trigger"),
+            "the schema validator should identify the trigger: {error}"
+        );
+
+        let conn = crate::database::lock_conn!(local_db.conn);
+        let local_state: (String, String, i64) = conn.query_row(
+            "SELECT
+                (SELECT id FROM providers),
+                (SELECT original_config FROM proxy_live_backup WHERE app_type = 'claude'),
+                (SELECT COUNT(*) FROM settings WHERE key = 'stolen-local-backup')",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
+        assert_eq!(
+            local_state,
+            ("local-provider".into(), "local-secret".into(), 0),
+            "rejection must occur before replacement or local-only row exfiltration"
+        );
+        Ok(())
     }
 
     #[test]
