@@ -5125,3 +5125,182 @@ fn test_latency_does_not_inherit_the_start_of_an_aborted_request() {
 
     assert_eq!(parsed_latencies(&lines), vec![Some(30_090), Some(10_100)]);
 }
+
+#[test]
+#[serial_test::serial]
+fn test_ephemeral_parent_subagent_with_self_owned_provenance_imports_immediately(
+) -> Result<(), AppError> {
+    clear_codex_replay_caches();
+    let db = Database::memory()?;
+    let temp = tempdir().unwrap();
+    let child = rollout_path(temp.path(), CHILD_A_ID);
+    let usage_rec = |ts: &str, resp_id: &str, owner: &str, input: u64, cached: u64, output: u64| {
+        serde_json::json!({
+            "timestamp": ts,
+            "type": "token_usage_record",
+            "payload": {
+                "response_id": resp_id,
+                "thread_id": owner,
+                "usage": {
+                    "input_tokens": input,
+                    "cached_input_tokens": cached,
+                    "output_tokens": output
+                }
+            }
+        })
+    };
+    let tok = |ts: &str,
+               tot_in: u64,
+               tot_cache: u64,
+               tot_out: u64,
+               last_in: u64,
+               last_cache: u64,
+               last_out: u64| {
+        serde_json::json!({
+            "timestamp": ts,
+            "type": "event_msg",
+            "payload": {
+                "type": "token_count",
+                "info": {
+                    "total_token_usage": {
+                        "input_tokens": tot_in,
+                        "cached_input_tokens": tot_cache,
+                        "output_tokens": tot_out,
+                        "total_tokens": tot_in + tot_out
+                    },
+                    "last_token_usage": {
+                        "input_tokens": last_in,
+                        "cached_input_tokens": last_cache,
+                        "output_tokens": last_out,
+                        "total_tokens": last_in + last_out
+                    }
+                }
+            }
+        })
+    };
+
+    // 1) Parent PARENT_ID was ephemeral (no rollout file on disk), while every
+    //    billable request in CHILD_A_ID has explicit token_usage_record ownership
+    //    and starts from zero inherited baseline -> imports immediately.
+    write_jsonl(
+        &child,
+        &[
+            session_meta_at(CHILD_A_ID, None, Some(PARENT_ID), "2026-07-10T03:00:05Z"),
+            turn_context(),
+            usage_rec(
+                "2026-07-10T03:00:06Z",
+                "resp_child_1",
+                CHILD_A_ID,
+                500,
+                100,
+                80,
+            ),
+            tok("2026-07-10T03:00:06Z", 500, 100, 80, 500, 100, 80),
+            usage_rec(
+                "2026-07-10T03:00:08Z",
+                "resp_child_2",
+                CHILD_A_ID,
+                700,
+                200,
+                120,
+            ),
+            tok("2026-07-10T03:00:08Z", 1200, 300, 200, 700, 200, 120),
+        ],
+    );
+
+    let result = sync_test_file(&db, &child, &[&child])?;
+    assert_eq!(
+        (result.imported, result.skipped, result.deferred),
+        (2, 0, false)
+    );
+
+    // 2) Without self-owned provenance, a missing-parent child stays deferred.
+    let child_no_prov = rollout_path(temp.path(), CHILD_B_ID);
+    write_jsonl(
+        &child_no_prov,
+        &[
+            session_meta_at(CHILD_B_ID, None, Some(PARENT_ID), "2026-07-10T03:00:05Z"),
+            turn_context(),
+            tok("2026-07-10T03:00:06Z", 500, 100, 80, 500, 100, 80),
+        ],
+    );
+    let deferred_no_prov = sync_test_file(&db, &child_no_prov, &[&child, &child_no_prov])?;
+    assert_eq!(
+        (
+            deferred_no_prov.imported,
+            deferred_no_prov.skipped,
+            deferred_no_prov.deferred
+        ),
+        (0, 0, true)
+    );
+
+    // 3) Copied parent-owned provenance (thread_id == PARENT_ID) stays deferred.
+    let child_parent_owned_id = "00000000-0000-4000-8000-000000000010";
+    let child_parent_owned = rollout_path(temp.path(), child_parent_owned_id);
+    write_jsonl(
+        &child_parent_owned,
+        &[
+            session_meta_at(
+                child_parent_owned_id,
+                None,
+                Some(PARENT_ID),
+                "2026-07-10T03:00:05Z",
+            ),
+            turn_context(),
+            usage_rec(
+                "2026-07-10T03:00:06Z",
+                "resp_parent_1",
+                PARENT_ID,
+                500,
+                100,
+                80,
+            ),
+            tok("2026-07-10T03:00:06Z", 500, 100, 80, 500, 100, 80),
+        ],
+    );
+    let deferred_parent_owned = sync_test_file(&db, &child_parent_owned, &[&child_parent_owned])?;
+    assert_eq!(
+        (
+            deferred_parent_owned.imported,
+            deferred_parent_owned.skipped,
+            deferred_parent_owned.deferred
+        ),
+        (0, 0, true)
+    );
+
+    // 4) Non-zero inherited cumulative baseline (total > last on first event)
+    //    stays deferred even with child-owned provenance.
+    let child_nonzero_base_id = "00000000-0000-4000-8000-000000000011";
+    let child_nonzero_base = rollout_path(temp.path(), child_nonzero_base_id);
+    write_jsonl(
+        &child_nonzero_base,
+        &[
+            session_meta_at(
+                child_nonzero_base_id,
+                None,
+                Some(PARENT_ID),
+                "2026-07-10T03:00:05Z",
+            ),
+            turn_context(),
+            usage_rec(
+                "2026-07-10T03:00:06Z",
+                "resp_child_nonzero",
+                child_nonzero_base_id,
+                500,
+                100,
+                80,
+            ),
+            tok("2026-07-10T03:00:06Z", 1500, 100, 180, 500, 100, 80),
+        ],
+    );
+    let deferred_nonzero = sync_test_file(&db, &child_nonzero_base, &[&child_nonzero_base])?;
+    assert_eq!(
+        (
+            deferred_nonzero.imported,
+            deferred_nonzero.skipped,
+            deferred_nonzero.deferred
+        ),
+        (0, 0, true)
+    );
+    Ok(())
+}
