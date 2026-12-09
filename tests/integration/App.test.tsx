@@ -9,6 +9,7 @@ import {
   setCurrentProviderId,
   setLiveProviderIds,
   setProviders,
+  setSettings,
 } from "../msw/state";
 import { emitTauriEvent } from "../msw/tauriMocks";
 import { server } from "../msw/server";
@@ -476,5 +477,76 @@ describe("App integration with MSW", () => {
 
     expect(skillsPanelMocks.openDiscovery).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("unified-skills-panel")).toBeInTheDocument();
+  });
+
+  it("renders a skip link targeting #main-content and moves focus to <main> on activation", async () => {
+    setSettings({ firstRunNoticeConfirmed: true });
+    const { default: App } = await import("@/App");
+    const { container } = renderApp(App);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("provider-list").textContent).toContain(
+        "claude-1",
+      ),
+    );
+
+    const skipLink = screen.getByRole("link", {
+      name: /skip to main content|common\.skipToMainContent/i,
+    });
+    expect(skipLink).toHaveAttribute("href", "#main-content");
+    expect(skipLink.className).toContain("sr-only");
+    expect(skipLink.className).toContain("focus:not-sr-only");
+    expect(skipLink.className).toContain("z-[80]");
+    expect(container.firstElementChild?.firstElementChild).toBe(skipLink);
+
+    const main = screen.getByRole("main");
+    expect(main).toHaveAttribute("id", "main-content");
+    expect(main).toHaveAttribute("tabindex", "-1");
+
+    fireEvent.click(skipLink);
+    expect(document.activeElement).toBe(main);
+  });
+
+  it("renders exactly one sr-only h1 on the providers view and exactly one h1 on secondary views", async () => {
+    setSettings({ firstRunNoticeConfirmed: true });
+    const { default: App } = await import("@/App");
+    const { unmount } = renderApp(App);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("provider-list").textContent).toContain(
+        "claude-1",
+      ),
+    );
+
+    const main = screen.getByRole("main");
+    const providerHeadings = screen.getAllByRole("heading", { level: 1 });
+    expect(providerHeadings).toHaveLength(1);
+    expect(providerHeadings[0]).toHaveClass("sr-only");
+    expect(main).toContainElement(providerHeadings[0]);
+    expect(providerHeadings[0].textContent).toMatch(/claude/i);
+
+    fireEvent.click(screen.getByText("switch-codex"));
+    await waitFor(() =>
+      expect(screen.getByTestId("provider-list").textContent).toContain(
+        "codex-1",
+      ),
+    );
+
+    const codexHeadings = screen.getAllByRole("heading", { level: 1 });
+    expect(codexHeadings).toHaveLength(1);
+    expect(codexHeadings[0].textContent).toMatch(/codex/i);
+
+    unmount();
+
+    localStorage.setItem("cc-switch-last-view", "skills");
+    renderApp(App);
+
+    expect(
+      await screen.findByTestId("unified-skills-panel"),
+    ).toBeInTheDocument();
+
+    const secondaryHeadings = screen.getAllByRole("heading", { level: 1 });
+    expect(secondaryHeadings).toHaveLength(1);
+    expect(secondaryHeadings[0]).not.toHaveClass("sr-only");
   });
 });
