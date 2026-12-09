@@ -40,8 +40,8 @@ module.exports = {
         ring: "hsl(var(--ring))",
         blue: {
           400: "#409CFF",
-          500: "#0A84FF",
-          600: "#0060DF",
+          500: "#0061E0",
+          600: "#0052BF",
         },
         gray: {
           50: "#fafafa",
@@ -58,11 +58,11 @@ module.exports = {
         },
         green: {
           100: "#d1fae5",
-          500: "#10b981",
+          500: "#047857",
         },
         red: {
           100: "#fee2e2",
-          500: "#ef4444",
+          500: "#CA2121",
         },
         amber: {
           100: "#fef3c7",
