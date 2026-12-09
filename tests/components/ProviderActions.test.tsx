@@ -148,3 +148,67 @@ describe("ProviderActions Pi provider switching", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+describe("ProviderActions reorder controls", () => {
+  it("renders Move Up and Move Down buttons with accessible names and invokes callbacks", async () => {
+    const user = userEvent.setup();
+    const onMoveUp = vi.fn();
+    const onMoveDown = vi.fn();
+
+    render(
+      <ProviderActions
+        appId="claude"
+        isCurrent={false}
+        onSwitch={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onMoveUp={onMoveUp}
+        onMoveDown={onMoveDown}
+        canMoveUp={true}
+        canMoveDown={true}
+      />,
+    );
+
+    const moveUpButton = screen.getByRole("button", { name: "Move up" });
+    const moveDownButton = screen.getByRole("button", { name: "Move down" });
+    expect(moveUpButton).toBeEnabled();
+    expect(moveDownButton).toBeEnabled();
+
+    await user.click(moveUpButton);
+    await user.click(moveDownButton);
+
+    expect(onMoveUp).toHaveBeenCalledTimes(1);
+    expect(onMoveDown).toHaveBeenCalledTimes(1);
+  });
+
+  it("disables Move Up and Move Down buttons at boundaries and prevents clicks", async () => {
+    const user = userEvent.setup();
+    const onMoveUp = vi.fn();
+    const onMoveDown = vi.fn();
+
+    render(
+      <ProviderActions
+        appId="claude"
+        isCurrent={false}
+        onSwitch={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onMoveUp={onMoveUp}
+        onMoveDown={onMoveDown}
+        canMoveUp={false}
+        canMoveDown={false}
+      />,
+    );
+
+    const moveUpButton = screen.getByRole("button", { name: "Move up" });
+    const moveDownButton = screen.getByRole("button", { name: "Move down" });
+    expect(moveUpButton).toBeDisabled();
+    expect(moveDownButton).toBeDisabled();
+
+    await user.click(moveUpButton);
+    await user.click(moveDownButton);
+
+    expect(onMoveUp).not.toHaveBeenCalled();
+    expect(onMoveDown).not.toHaveBeenCalled();
+  });
+});

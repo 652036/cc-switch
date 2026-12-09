@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import {
   KeyboardSensor,
   PointerSensor,
@@ -17,6 +17,7 @@ import { isProxyAppId } from "@/config/appConfig";
 export function useDragSort(providers: Record<string, Provider>, appId: AppId) {
   const queryClient = useQueryClient();
   const { t, i18n } = useTranslation();
+  const isSortingRef = useRef(false);
 
   const sortedProviders = useMemo(() => {
     const locale =
@@ -51,21 +52,16 @@ export function useDragSort(providers: Record<string, Provider>, appId: AppId) {
     }),
   );
 
-  const handleDragEnd = useCallback(
-    async (event: DragEndEvent) => {
-      const { active, over } = event;
-      if (!over || active.id === over.id) {
-        return;
-      }
-
-      const oldIndex = sortedProviders.findIndex(
-        (provider) => provider.id === active.id,
-      );
-      const newIndex = sortedProviders.findIndex(
-        (provider) => provider.id === over.id,
-      );
-
-      if (oldIndex === -1 || newIndex === -1) {
+  const persistSortOrder = useCallback(
+    async (oldIndex: number, newIndex: number) => {
+      if (
+        isSortingRef.current ||
+        oldIndex === newIndex ||
+        oldIndex < 0 ||
+        newIndex < 0 ||
+        oldIndex >= sortedProviders.length ||
+        newIndex >= sortedProviders.length
+      ) {
         return;
       }
 
@@ -75,6 +71,7 @@ export function useDragSort(providers: Record<string, Provider>, appId: AppId) {
         sortIndex: index,
       }));
 
+      isSortingRef.current = true;
       try {
         await providersApi.updateSortOrder(updates, appId);
         await queryClient.invalidateQueries({
@@ -109,14 +106,60 @@ export function useDragSort(providers: Record<string, Provider>, appId: AppId) {
             defaultValue: "排序更新失败",
           }),
         );
+      } finally {
+        isSortingRef.current = false;
       }
     },
     [sortedProviders, appId, queryClient, t],
+  );
+
+  const handleDragEnd = useCallback(
+    async (event: DragEndEvent) => {
+      const { active, over } = event;
+      if (!over || active.id === over.id) {
+        return;
+      }
+
+      const oldIndex = sortedProviders.findIndex(
+        (provider) => provider.id === active.id,
+      );
+      const newIndex = sortedProviders.findIndex(
+        (provider) => provider.id === over.id,
+      );
+
+      if (oldIndex === -1 || newIndex === -1) {
+        return;
+      }
+
+      await persistSortOrder(oldIndex, newIndex);
+    },
+    [sortedProviders, persistSortOrder],
+  );
+
+  const moveProvider = useCallback(
+    async (id: string, direction: "up" | "down") => {
+      const currentIndex = sortedProviders.findIndex(
+        (provider) => provider.id === id,
+      );
+      if (currentIndex === -1) {
+        return;
+      }
+
+      const targetIndex =
+        direction === "up" ? currentIndex - 1 : currentIndex + 1;
+      if (targetIndex < 0 || targetIndex >= sortedProviders.length) {
+        return;
+      }
+
+      await persistSortOrder(currentIndex, targetIndex);
+    },
+    [sortedProviders, persistSortOrder],
   );
 
   return {
     sortedProviders,
     sensors,
     handleDragEnd,
+    moveProvider,
   };
 }
