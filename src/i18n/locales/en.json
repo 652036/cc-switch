@@ -42,7 +42,8 @@
     "deleting": "Deleting...",
     "auto": "Auto",
     "enabled": "Enabled",
-    "notSet": "Not Set"
+    "notSet": "Not Set",
+    "skipToMainContent": "Skip to main content"
   },
   "firstRunNotice": {
     "title": "Welcome to CC Switch",
@@ -115,6 +116,7 @@
     "windowClose": "Close window"
   },
   "provider": {
+    "pageHeading": "{{appName}} Providers",
     "connectivityCheck": "Connectivity check",
     "tabProvider": "Provider",
     "tabUniversal": "Universal",

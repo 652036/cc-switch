@@ -42,7 +42,8 @@
     "deleting": "削除中...",
     "auto": "自動",
     "enabled": "有効",
-    "notSet": "未設定"
+    "notSet": "未設定",
+    "skipToMainContent": "メインコンテンツへスキップ"
   },
   "firstRunNotice": {
     "title": "CC Switch へようこそ",
@@ -115,6 +116,7 @@
     "windowClose": "ウィンドウを閉じる"
   },
   "provider": {
+    "pageHeading": "{{appName}} プロバイダー",
     "connectivityCheck": "接続チェック",
     "tabProvider": "プロバイダー",
     "tabUniversal": "統一プロバイダー",
