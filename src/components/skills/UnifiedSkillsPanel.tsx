@@ -815,7 +815,7 @@ const InstalledSkillListItem: React.FC<InstalledSkillListItemProps> = ({
               <ExternalLink size={12} />
             </button>
           )}
-          <span className="text-xs text-muted-foreground/50 flex-shrink-0">
+          <span className="text-xs text-muted-foreground flex-shrink-0">
             {sourceLabel}
           </span>
           {hasUpdate && (
