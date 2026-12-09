@@ -1,5 +1,7 @@
 import {
   Activity,
+  ArrowDown,
+  ArrowUp,
   BarChart3,
   Check,
   ChevronDown,
@@ -59,6 +61,10 @@ interface ProviderActionsProps {
   isStateChangeProtected?: boolean;
   defaultModelOptions?: OpenClawDefaultModelOption[];
   onSetAsDefault?: (modelId?: string) => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+  canMoveUp?: boolean;
+  canMoveDown?: boolean;
 }
 
 // 主按钮的呈现状态。title 用于 disabled 态向用户解释为何不可点击；
@@ -100,6 +106,10 @@ export function ProviderActions({
   isStateChangeProtected = false,
   defaultModelOptions = [],
   onSetAsDefault,
+  onMoveUp,
+  onMoveDown,
+  canMoveUp = false,
+  canMoveDown = false,
 }: ProviderActionsProps) {
   const { t } = useTranslation();
   const iconButtonClass = "h-8 w-8 p-1";
@@ -385,6 +395,50 @@ export function ProviderActions({
       </span>
 
       <div className="flex items-center gap-1">
+        {onMoveUp && (
+          <span
+            title={t("provider.moveUp", { defaultValue: "Move up" })}
+            className={cn("inline-flex", !canMoveUp && "cursor-not-allowed")}
+          >
+            <Button
+              size="icon"
+              variant="ghost"
+              onClick={canMoveUp ? onMoveUp : undefined}
+              disabled={!canMoveUp}
+              aria-label={t("provider.moveUp", { defaultValue: "Move up" })}
+              title={t("provider.moveUp", { defaultValue: "Move up" })}
+              className={cn(
+                iconButtonClass,
+                !canMoveUp && "opacity-40 text-muted-foreground",
+              )}
+            >
+              <ArrowUp className="h-4 w-4" />
+            </Button>
+          </span>
+        )}
+
+        {onMoveDown && (
+          <span
+            title={t("provider.moveDown", { defaultValue: "Move down" })}
+            className={cn("inline-flex", !canMoveDown && "cursor-not-allowed")}
+          >
+            <Button
+              size="icon"
+              variant="ghost"
+              onClick={canMoveDown ? onMoveDown : undefined}
+              disabled={!canMoveDown}
+              aria-label={t("provider.moveDown", { defaultValue: "Move down" })}
+              title={t("provider.moveDown", { defaultValue: "Move down" })}
+              className={cn(
+                iconButtonClass,
+                !canMoveDown && "opacity-40 text-muted-foreground",
+              )}
+            >
+              <ArrowDown className="h-4 w-4" />
+            </Button>
+          </span>
+        )}
+
         <Button
           size="icon"
           variant="ghost"

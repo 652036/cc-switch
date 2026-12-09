@@ -27,10 +27,28 @@ vi.mock("@/components/providers/ProviderCard", () => ({
       onDelete,
       onDuplicate,
       onConfigureUsage,
+      onMoveUp,
+      onMoveDown,
+      canMoveUp,
+      canMoveDown,
     } = props;
 
     return (
       <div data-testid={`provider-card-${provider.id}`}>
+        <button
+          data-testid={`move-up-${provider.id}`}
+          disabled={!canMoveUp}
+          onClick={() => onMoveUp?.()}
+        >
+          move up
+        </button>
+        <button
+          data-testid={`move-down-${provider.id}`}
+          disabled={!canMoveDown}
+          onClick={() => onMoveDown?.()}
+        >
+          move down
+        </button>
         <button
           data-testid={`switch-${provider.id}`}
           onClick={() => onSwitch(provider)}
@@ -142,6 +160,7 @@ beforeEach(() => {
     sortedProviders: [],
     sensors: [],
     handleDragEnd: vi.fn(),
+    moveProvider: vi.fn(),
   });
 });
 
@@ -576,5 +595,83 @@ describe("ProviderList Component", () => {
     expect(
       screen.queryByRole("button", { name: "provider.addProvider" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("passes boundary move flags and invokes moveProvider on click", () => {
+    const providerA = createProvider({ id: "a", name: "Alpha" });
+    const providerB = createProvider({ id: "b", name: "Beta" });
+    const providerC = createProvider({ id: "c", name: "Gamma" });
+    const moveProvider = vi.fn();
+
+    useDragSortMock.mockReturnValue({
+      sortedProviders: [providerA, providerB, providerC],
+      sensors: [],
+      handleDragEnd: vi.fn(),
+      moveProvider,
+    });
+
+    renderWithQueryClient(
+      <ProviderList
+        providers={{ a: providerA, b: providerB, c: providerC }}
+        currentProviderId="a"
+        appId="claude"
+        onSwitch={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onDuplicate={vi.fn()}
+        onOpenWebsite={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("move-up-a")).toBeDisabled();
+    expect(screen.getByTestId("move-down-a")).toBeEnabled();
+    expect(screen.getByTestId("move-up-b")).toBeEnabled();
+    expect(screen.getByTestId("move-down-b")).toBeEnabled();
+    expect(screen.getByTestId("move-up-c")).toBeEnabled();
+    expect(screen.getByTestId("move-down-c")).toBeDisabled();
+
+    fireEvent.click(screen.getByTestId("move-up-b"));
+    fireEvent.click(screen.getByTestId("move-down-b"));
+
+    expect(moveProvider).toHaveBeenNthCalledWith(1, "b", "up");
+    expect(moveProvider).toHaveBeenNthCalledWith(2, "b", "down");
+  });
+
+  it("disables move up and down controls while search filter is active", () => {
+    const providerA = createProvider({ id: "a", name: "Alpha" });
+    const providerB = createProvider({ id: "b", name: "Beta" });
+    const providerC = createProvider({ id: "c", name: "Gamma" });
+
+    useDragSortMock.mockReturnValue({
+      sortedProviders: [providerA, providerB, providerC],
+      sensors: [],
+      handleDragEnd: vi.fn(),
+      moveProvider: vi.fn(),
+    });
+
+    renderWithQueryClient(
+      <ProviderList
+        providers={{ a: providerA, b: providerB, c: providerC }}
+        currentProviderId="a"
+        appId="claude"
+        onSwitch={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onDuplicate={vi.fn()}
+        onOpenWebsite={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("move-up-b")).toBeEnabled();
+    expect(screen.getByTestId("move-down-b")).toBeEnabled();
+
+    fireEvent.keyDown(window, { key: "f", metaKey: true });
+    const searchInput = screen.getByPlaceholderText(
+      "Search name, notes, or URL...",
+    );
+    fireEvent.change(searchInput, { target: { value: "beta" } });
+
+    expect(screen.getByTestId("move-up-b")).toBeDisabled();
+    expect(screen.getByTestId("move-down-b")).toBeDisabled();
   });
 });

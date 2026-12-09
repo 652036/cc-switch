@@ -95,7 +95,7 @@ export function ProviderList({
 }: ProviderListProps) {
   const { t } = useTranslation();
   const { checkProvider, isChecking } = useStreamCheck(appId);
-  const { sortedProviders, sensors, handleDragEnd } = useDragSort(
+  const { sortedProviders, sensors, handleDragEnd, moveProvider } = useDragSort(
     providers,
     appId,
   );
@@ -306,6 +306,16 @@ export function ProviderList({
     }
   }, [isSearchOpen]);
 
+  const isSearchActive = searchTerm.trim().length > 0;
+
+  const sortedIndexById = useMemo(() => {
+    const map = new Map<string, number>();
+    sortedProviders.forEach((provider, index) => {
+      map.set(provider.id, index);
+    });
+    return map;
+  }, [sortedProviders]);
+
   const filteredProviders = useMemo(() => {
     const keyword = searchTerm.trim().toLowerCase();
     if (!keyword) return sortedProviders;
@@ -453,6 +463,12 @@ export function ProviderList({
                     : appId === "hermes"
                       ? isHermesCurrent
                       : provider.id === currentProviderId;
+            const sortIndex = sortedIndexById.get(provider.id) ?? -1;
+            const canMoveUp = !isSearchActive && sortIndex > 0;
+            const canMoveDown =
+              !isSearchActive &&
+              sortIndex >= 0 &&
+              sortIndex < sortedProviders.length - 1;
             return (
               <SortableProviderCard
                 key={provider.id}
@@ -513,6 +529,10 @@ export function ProviderList({
                     ? (modelId) => onSetAsDefault(provider, modelId)
                     : undefined
                 }
+                onMoveUp={() => void moveProvider?.(provider.id, "up")}
+                onMoveDown={() => void moveProvider?.(provider.id, "down")}
+                canMoveUp={canMoveUp}
+                canMoveDown={canMoveDown}
               />
             );
           })}
@@ -647,6 +667,10 @@ interface SortableProviderCardProps {
   isRemovalProtected?: boolean;
   isStateChangeProtected?: boolean;
   onSetAsDefault?: (modelId?: string) => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+  canMoveUp?: boolean;
+  canMoveDown?: boolean;
 }
 
 function SortableProviderCard({
@@ -679,6 +703,10 @@ function SortableProviderCard({
   isRemovalProtected,
   isStateChangeProtected,
   onSetAsDefault,
+  onMoveUp,
+  onMoveDown,
+  canMoveUp,
+  canMoveDown,
 }: SortableProviderCardProps) {
   const {
     setNodeRef,
@@ -734,6 +762,10 @@ function SortableProviderCard({
         isRemovalProtected={isRemovalProtected}
         isStateChangeProtected={isStateChangeProtected}
         onSetAsDefault={onSetAsDefault}
+        onMoveUp={onMoveUp}
+        onMoveDown={onMoveDown}
+        canMoveUp={canMoveUp}
+        canMoveDown={canMoveDown}
       />
     </div>
   );

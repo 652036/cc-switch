@@ -153,6 +153,8 @@
     "removeFromClaudePlugin": "從 Claude 外掛程式移除",
     "dragToReorder": "拖曳以重新排序",
     "dragHandle": "拖曳排序",
+    "moveUp": "上移",
+    "moveDown": "下移",
     "searchPlaceholder": "依名稱/備註/網址搜尋供應商...",
     "searchAriaLabel": "搜尋供應商",
     "searchScopeHint": "根據名稱、備註和官網連結比對結果。",
