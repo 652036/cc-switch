@@ -477,4 +477,53 @@ describe("App integration with MSW", () => {
     expect(skillsPanelMocks.openDiscovery).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("unified-skills-panel")).toBeInTheDocument();
   });
+
+  it("unmounts unsupported header buttons and avoids overflow-hidden focus clipping", async () => {
+    const { default: App } = await import("@/App");
+    const { container } = renderApp(App);
+
+    await screen.findByTestId("provider-list");
+
+    const header = container.querySelector("header");
+    expect(header).toBeTruthy();
+
+    // Middle header wrapper must clip horizontally only so outer focus rings are not clipped vertically
+    const appSwitcherWrapper = screen
+      .getByTestId("app-switcher")
+      .closest("div.flex-1");
+    expect(appSwitcherWrapper).toHaveClass(
+      "overflow-x-clip",
+      "overflow-y-visible",
+    );
+    expect(appSwitcherWrapper).not.toHaveClass("overflow-hidden");
+
+    // No header button should use overflow-hidden or CSS-only hiding (w-0 / opacity-0 / pointer-events-none)
+    const assertHeaderButtonsVisibleAndUnclipped = () => {
+      const buttons = Array.from(header!.querySelectorAll("button"));
+      expect(buttons.length).toBeGreaterThan(0);
+      for (const button of buttons) {
+        expect(button).not.toHaveClass("overflow-hidden");
+        expect(button).not.toHaveClass("w-0");
+        expect(button).not.toHaveClass("opacity-0");
+        expect(button).not.toHaveClass("pointer-events-none");
+      }
+    };
+
+    // Default app (claude) supports skills, prompts, sessions, and mcp
+    expect(header!.querySelector('button[title="skills.manage"]')).toBeTruthy();
+    expect(
+      header!.querySelector('button[title="sessionManager.title"]'),
+    ).toBeTruthy();
+    expect(header!.querySelector('button[title="mcp.title"]')).toBeTruthy();
+    assertHeaderButtonsVisibleAndUnclipped();
+
+    // Switching to OpenClaw unmounts unsupported skills button cleanly
+    fireEvent.click(screen.getByText("switch-openclaw"));
+    await waitFor(() => {
+      expect(
+        header!.querySelector('button[title="skills.manage"]'),
+      ).not.toBeInTheDocument();
+    });
+    assertHeaderButtonsVisibleAndUnclipped();
+  });
 });
