@@ -815,7 +815,13 @@ export function ClaudeFormFields({
                   {t("providerForm.apiFormat", { defaultValue: "上游格式" })}
                 </FormLabel>
                 <Select value={apiFormat} onValueChange={onApiFormatChange}>
-                  <SelectTrigger id="apiFormat" className="w-full">
+                  <SelectTrigger
+                    id="apiFormat"
+                    className="w-full"
+                    aria-label={t("providerForm.apiFormat", {
+                      defaultValue: "上游格式",
+                    })}
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -861,7 +867,11 @@ export function ClaudeFormFields({
                   onApiKeyFieldChange(v as ClaudeApiKeyField)
                 }
               >
-                <SelectTrigger>
+                <SelectTrigger
+                  aria-label={t("providerForm.authField", {
+                    defaultValue: "认证字段",
+                  })}
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

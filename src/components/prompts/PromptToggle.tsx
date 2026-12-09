@@ -1,10 +1,16 @@
 import React from "react";
 
-interface PromptToggleProps {
+type PromptToggleBaseProps = {
   enabled: boolean;
   onChange: (enabled: boolean) => void;
   disabled?: boolean;
-}
+};
+
+export type PromptToggleProps = PromptToggleBaseProps &
+  (
+    | { "aria-label": string; "aria-labelledby"?: string }
+    | { "aria-label"?: string; "aria-labelledby": string }
+  );
 
 /**
  * Toggle 开关组件（提示词专用）
@@ -14,12 +20,16 @@ const PromptToggle: React.FC<PromptToggleProps> = ({
   enabled,
   onChange,
   disabled = false,
+  "aria-label": ariaLabel,
+  "aria-labelledby": ariaLabelledBy,
 }) => {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={enabled}
+      aria-label={ariaLabel}
+      aria-labelledby={ariaLabelledBy}
       disabled={disabled}
       onClick={() => onChange(!enabled)}
       className={`
@@ -29,6 +39,7 @@ const PromptToggle: React.FC<PromptToggleProps> = ({
       `}
     >
       <span
+        aria-hidden="true"
         className={`
           inline-block h-4 w-4 transform rounded-full bg-white transition-transform
           ${enabled ? "translate-x-6" : "translate-x-1"}

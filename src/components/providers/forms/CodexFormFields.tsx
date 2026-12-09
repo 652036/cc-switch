@@ -333,7 +333,12 @@ function ReasoningLevelsEditor({
                 )
               }
             >
-              <SelectTrigger className="mt-1 h-8 w-full">
+              <SelectTrigger
+                className="mt-1 h-8 w-full"
+                aria-label={t("codexConfig.defaultReasoningLevelLabel", {
+                  defaultValue: "Default level",
+                })}
+              >
                 <SelectValue
                   placeholder={t(
                     "codexConfig.defaultReasoningLevelPlaceholder",
@@ -927,6 +932,9 @@ export function CodexFormFields({
                     <SelectTrigger
                       id="codex-upstream-format"
                       className="w-full"
+                      aria-label={t("codexConfig.upstreamFormatLabel", {
+                        defaultValue: "上游格式",
+                      })}
                     >
                       <SelectValue />
                     </SelectTrigger>
@@ -972,6 +980,9 @@ export function CodexFormFields({
                       <SelectTrigger
                         id="codex-anthropic-auth-field"
                         className="w-full"
+                        aria-label={t("codexConfig.anthropicAuthFieldLabel", {
+                          defaultValue: "认证字段",
+                        })}
                       >
                         <SelectValue />
                       </SelectTrigger>
@@ -1082,7 +1093,11 @@ export function CodexFormFields({
                       )
                     }
                   >
-                    <SelectTrigger>
+                    <SelectTrigger
+                      aria-label={t("codexConfig.promptCacheRoutingLabel", {
+                        defaultValue: "提示词缓存路由",
+                      })}
+                    >
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>

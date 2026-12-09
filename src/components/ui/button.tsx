@@ -62,4 +62,29 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
 );
 Button.displayName = "Button";
 
-export { Button, buttonVariants };
+export interface IconButtonProps extends Omit<ButtonProps, "aria-label"> {
+  label: string;
+}
+
+const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
+  ({ label, size = "icon", type = "button", children, ...props }, ref) => {
+    const decorativeChildren = React.Children.map(children, (child) => {
+      if (React.isValidElement(child) && child.type !== React.Fragment) {
+        return React.cloneElement(
+          child as React.ReactElement<Record<string, unknown>>,
+          { "aria-hidden": true },
+        );
+      }
+      return child;
+    });
+
+    return (
+      <Button ref={ref} type={type} size={size} aria-label={label} {...props}>
+        {decorativeChildren}
+      </Button>
+    );
+  },
+);
+IconButton.displayName = "IconButton";
+
+export { Button, IconButton, buttonVariants };

@@ -94,7 +94,7 @@ import { FirstRunNoticeDialog } from "@/components/FirstRunNoticeDialog";
 import { AgentsPanel } from "@/components/agents/AgentsPanel";
 import { UniversalProviderPanel } from "@/components/universal";
 import { McpIcon } from "@/components/BrandIcons";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { SessionManagerPage } from "@/components/sessions/SessionManagerPage";
 import {
   useDisableCurrentOmo,
@@ -1193,19 +1193,23 @@ function App() {
               className="flex items-center gap-1"
               style={{ WebkitAppRegion: "no-drag" } as any}
             >
-              <Button
+              <IconButton
                 variant="ghost"
-                size="icon"
                 onClick={() => void handleWindowMinimize()}
+                label={t("header.windowMinimize")}
                 title={t("header.windowMinimize")}
                 className="h-7 w-7"
               >
                 <Minus className="w-4 h-4" />
-              </Button>
-              <Button
+              </IconButton>
+              <IconButton
                 variant="ghost"
-                size="icon"
                 onClick={() => void handleWindowToggleMaximize()}
+                label={
+                  isWindowMaximized
+                    ? t("header.windowRestore")
+                    : t("header.windowMaximize")
+                }
                 title={
                   isWindowMaximized
                     ? t("header.windowRestore")
@@ -1218,16 +1222,16 @@ function App() {
                 ) : (
                   <Maximize2 className="w-4 h-4" />
                 )}
-              </Button>
-              <Button
+              </IconButton>
+              <IconButton
                 variant="ghost"
-                size="icon"
                 onClick={() => void handleWindowClose()}
+                label={t("header.windowClose")}
                 title={t("header.windowClose")}
                 className="h-7 w-7 hover:bg-red-500/15 hover:text-red-500"
               >
                 <X className="w-4 h-4" />
-              </Button>
+              </IconButton>
             </div>
           )}
         </div>
@@ -1279,11 +1283,10 @@ function App() {
           >
             {currentView !== "providers" ? (
               <div className="flex items-center gap-2">
-                <Button
+                <IconButton
                   variant="outline"
-                  size="icon"
                   disabled={managementBusy}
-                  aria-label={t("common.back")}
+                  label={t("common.back")}
                   onClick={() =>
                     setCurrentView(
                       currentView === "skillsDiscovery"
@@ -1297,7 +1300,7 @@ function App() {
                   )}
                 >
                   <ArrowLeft className="w-4 h-4" />
-                </Button>
+                </IconButton>
                 <h1 className="text-lg font-semibold">
                   {currentView === "settings" && t("settings.title")}
                   {currentView === "prompts" &&
@@ -1330,18 +1333,18 @@ function App() {
                     proxyStatus !== undefined && takeoverStatus !== undefined
                   }
                 />
-                <Button
+                <IconButton
                   variant="ghost"
-                  size="icon"
                   onClick={() => {
                     setSettingsDefaultTab("general");
                     setCurrentView("settings");
                   }}
+                  label={t("common.settings")}
                   title={t("common.settings")}
                   className="hover:bg-black/5 dark:hover:bg-white/5"
                 >
                   <Settings className="w-4 h-4" />
-                </Button>
+                </IconButton>
                 <UpdateBadge
                   onClick={() => {
                     setSettingsDefaultTab("about");
@@ -1349,20 +1352,22 @@ function App() {
                   }}
                 />
                 {isCurrentAppTakeoverActive && (
-                  <Button
+                  <IconButton
                     variant="ghost"
-                    size="icon"
                     onClick={() => {
                       setSettingsDefaultTab("usage");
                       setCurrentView("settings");
                     }}
+                    label={t("usage.title", {
+                      defaultValue: "使用统计",
+                    })}
                     title={t("usage.title", {
                       defaultValue: "使用统计",
                     })}
                     className="hover:bg-black/5 dark:hover:bg-white/5"
                   >
                     <BarChart2 className="w-4 h-4" />
-                  </Button>
+                  </IconButton>
                 )}
               </div>
             )}
@@ -1583,96 +1588,105 @@ function App() {
                         >
                           {activeApp === "hermes" ? (
                             <>
-                              <Button
+                              <IconButton
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => setCurrentView("skills")}
                                 className="text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 w-8 px-2"
+                                label={t("skills.manage")}
                                 title={t("skills.manage")}
                               >
                                 <Wrench className="w-4 h-4" />
-                              </Button>
-                              <Button
+                              </IconButton>
+                              <IconButton
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => setCurrentView("hermesMemory")}
                                 className="text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 w-8 px-2"
+                                label={t("hermes.memory.title")}
                                 title={t("hermes.memory.title")}
                               >
                                 <Brain className="w-4 h-4" />
-                              </Button>
-                              <Button
+                              </IconButton>
+                              <IconButton
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => void openHermesWebUI()}
                                 className="text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 w-8 px-2"
+                                label={t("hermes.webui.open")}
                                 title={t("hermes.webui.open")}
                               >
                                 <LayoutDashboard className="w-4 h-4" />
-                              </Button>
+                              </IconButton>
                               {hasMcpSupport && (
-                                <Button
+                                <IconButton
                                   variant="ghost"
                                   size="sm"
                                   onClick={() => setCurrentView("mcp")}
                                   className="text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 w-8 px-2"
+                                  label={t("mcp.title")}
                                   title={t("mcp.title")}
                                 >
                                   <McpIcon size={16} />
-                                </Button>
+                                </IconButton>
                               )}
                             </>
                           ) : activeApp === "openclaw" ? (
                             <>
-                              <Button
+                              <IconButton
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => setCurrentView("workspace")}
                                 className="text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 w-8 px-2"
+                                label={t("workspace.manage")}
                                 title={t("workspace.manage")}
                               >
                                 <FolderOpen className="w-4 h-4" />
-                              </Button>
-                              <Button
+                              </IconButton>
+                              <IconButton
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => setCurrentView("openclawEnv")}
                                 className="text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 w-8 px-2"
+                                label={t("openclaw.env.title")}
                                 title={t("openclaw.env.title")}
                               >
                                 <KeyRound className="w-4 h-4" />
-                              </Button>
-                              <Button
+                              </IconButton>
+                              <IconButton
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => setCurrentView("openclawTools")}
                                 className="text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 w-8 px-2"
+                                label={t("openclaw.tools.title")}
                                 title={t("openclaw.tools.title")}
                               >
                                 <Shield className="w-4 h-4" />
-                              </Button>
-                              <Button
+                              </IconButton>
+                              <IconButton
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => setCurrentView("openclawAgents")}
                                 className="text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 w-8 px-2"
+                                label={t("openclaw.agents.title")}
                                 title={t("openclaw.agents.title")}
                               >
                                 <Cpu className="w-4 h-4" />
-                              </Button>
-                              <Button
+                              </IconButton>
+                              <IconButton
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => setCurrentView("sessions")}
                                 className="text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 w-8 px-2"
+                                label={t("sessionManager.title")}
                                 title={t("sessionManager.title")}
                               >
                                 <History className="w-4 h-4" />
-                              </Button>
+                              </IconButton>
                             </>
                           ) : (
                             <>
-                              <Button
+                              <IconButton
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => setCurrentView("skills")}
@@ -1683,20 +1697,22 @@ function App() {
                                     ? "opacity-100 w-8 scale-100 px-2"
                                     : "opacity-0 w-0 scale-75 pointer-events-none px-0 -ml-1",
                                 )}
+                                label={t("skills.manage")}
                                 title={t("skills.manage")}
                               >
                                 <Wrench className="flex-shrink-0 w-4 h-4" />
-                              </Button>
-                              <Button
+                              </IconButton>
+                              <IconButton
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => setCurrentView("prompts")}
                                 className="text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 w-8 px-2"
+                                label={t("prompts.manage")}
                                 title={t("prompts.manage")}
                               >
                                 <Book className="w-4 h-4" />
-                              </Button>
-                              <Button
+                              </IconButton>
+                              <IconButton
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => setCurrentView("sessions")}
@@ -1707,20 +1723,22 @@ function App() {
                                     ? "opacity-100 w-8 scale-100 px-2"
                                     : "opacity-0 w-0 scale-75 pointer-events-none px-0 -ml-1",
                                 )}
+                                label={t("sessionManager.title")}
                                 title={t("sessionManager.title")}
                               >
                                 <History className="flex-shrink-0 w-4 h-4" />
-                              </Button>
+                              </IconButton>
                               {hasMcpSupport && (
-                                <Button
+                                <IconButton
                                   variant="ghost"
                                   size="sm"
                                   onClick={() => setCurrentView("mcp")}
                                   className="text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 w-8 px-2"
+                                  label={t("mcp.title")}
                                   title={t("mcp.title")}
                                 >
                                   <McpIcon size={16} />
-                                </Button>
+                                </IconButton>
                               )}
                             </>
                           )}

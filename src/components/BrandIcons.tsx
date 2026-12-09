@@ -62,7 +62,11 @@ export function OpenClawIcon({ size = 16, className = "" }: IconProps) {
 }
 
 // MCP icon uses inline SVG to support currentColor for hover effects
-export function McpIcon({ size = 16, className = "" }: IconProps) {
+export function McpIcon({
+  size = 16,
+  className = "",
+  "aria-hidden": ariaHidden,
+}: IconProps & { "aria-hidden"?: React.AriaAttributes["aria-hidden"] }) {
   return (
     <svg
       fill="currentColor"
@@ -70,6 +74,7 @@ export function McpIcon({ size = 16, className = "" }: IconProps) {
       height={size}
       width={size}
       className={className}
+      aria-hidden={ariaHidden}
       viewBox="0 0 24 24"
       xmlns="http://www.w3.org/2000/svg"
     >

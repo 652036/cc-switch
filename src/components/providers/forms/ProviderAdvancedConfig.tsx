@@ -146,7 +146,12 @@ export function ProviderAdvancedConfig({
                   }
                   disabled={!pricingConfig.enabled}
                 >
-                  <SelectTrigger id="pricing-model-source">
+                  <SelectTrigger
+                    id="pricing-model-source"
+                    aria-label={t("providerAdvanced.pricingModelSourceLabel", {
+                      defaultValue: "计费模式",
+                    })}
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
