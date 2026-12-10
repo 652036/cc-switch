@@ -278,11 +278,24 @@ async fn validate_claude_desktop_gateway_auth(
         .run_blocking(crate::claude_desktop_config::get_or_create_gateway_token)
         .await
         .map_err(|e| ProxyError::AuthError(e.to_string()))?;
-    let Some(value) = headers.get(axum::http::header::AUTHORIZATION) else {
+    validate_claude_desktop_gateway_auth_against_token(&expected, headers)
+}
+
+fn validate_claude_desktop_gateway_auth_against_token(
+    expected: &str,
+    headers: &axum::http::HeaderMap,
+) -> Result<(), ProxyError> {
+    let mut auth_values = headers.get_all(axum::http::header::AUTHORIZATION).iter();
+    let Some(value) = auth_values.next() else {
         return Err(ProxyError::AuthError(
             "Claude Desktop gateway 缺少 Authorization 头".to_string(),
         ));
     };
+    if auth_values.next().is_some() {
+        return Err(ProxyError::AuthError(
+            "Claude Desktop gateway 不允许重复的 Authorization 头".to_string(),
+        ));
+    }
     let value = value
         .to_str()
         .map_err(|_| ProxyError::AuthError("Authorization 头格式无效".to_string()))?;
@@ -291,7 +304,7 @@ async fn validate_claude_desktop_gateway_auth(
         .or_else(|| value.strip_prefix("bearer "))
         .unwrap_or("")
         .trim();
-    if token != expected {
+    if !super::server::constant_time_eq(token, expected) {
         return Err(ProxyError::AuthError(
             "Claude Desktop gateway token 无效".to_string(),
         ));
@@ -3736,5 +3749,51 @@ data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"message\"}}\n
         assert_eq!(body["error"]["provider"], "HCAI");
         assert_eq!(body["error"]["model"], "gpt-5.5");
         assert_eq!(body["error"]["endpoint"], "/responses");
+    }
+
+    #[test]
+    fn claude_desktop_gateway_auth_validates_single_bearer_token() {
+        let mut valid = axum::http::HeaderMap::new();
+        valid.insert(
+            axum::http::header::AUTHORIZATION,
+            "Bearer ccs-gateway-secret".parse().expect("valid header"),
+        );
+        assert!(super::validate_claude_desktop_gateway_auth_against_token(
+            "ccs-gateway-secret",
+            &valid
+        )
+        .is_ok());
+
+        let mut wrong = axum::http::HeaderMap::new();
+        wrong.insert(
+            axum::http::header::AUTHORIZATION,
+            "Bearer ccs-wrong-secret".parse().expect("valid header"),
+        );
+        assert!(super::validate_claude_desktop_gateway_auth_against_token(
+            "ccs-gateway-secret",
+            &wrong
+        )
+        .is_err());
+
+        assert!(super::validate_claude_desktop_gateway_auth_against_token(
+            "ccs-gateway-secret",
+            &axum::http::HeaderMap::new()
+        )
+        .is_err());
+
+        let mut duplicate = axum::http::HeaderMap::new();
+        duplicate.append(
+            axum::http::header::AUTHORIZATION,
+            "Bearer ccs-gateway-secret".parse().expect("valid header"),
+        );
+        duplicate.append(
+            axum::http::header::AUTHORIZATION,
+            "Bearer extra-token".parse().expect("valid header"),
+        );
+        assert!(super::validate_claude_desktop_gateway_auth_against_token(
+            "ccs-gateway-secret",
+            &duplicate
+        )
+        .is_err());
     }
 }
