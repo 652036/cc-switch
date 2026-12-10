@@ -182,7 +182,7 @@ pub(crate) fn configure_file_write_connection(conn: &Connection) -> Result<(), A
         "PRAGMA foreign_keys = ON;
          PRAGMA busy_timeout = {SQLITE_BUSY_TIMEOUT_MS};
          PRAGMA journal_mode = WAL;
-         PRAGMA synchronous = NORMAL;"
+         PRAGMA synchronous = FULL;"
     ))
     .map_err(|e| AppError::Database(format!("Failed to configure SQLite WAL mode: {e}")))
 }

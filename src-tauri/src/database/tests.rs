@@ -1164,7 +1164,7 @@ fn file_backed_database_enables_wal_and_read_only_pool() {
             .expect("query busy_timeout");
 
         assert_eq!(journal_mode.to_lowercase(), "wal");
-        assert_eq!(synchronous, 1, "PRAGMA synchronous should be NORMAL (1)");
+        assert_eq!(synchronous, 2, "PRAGMA synchronous should be FULL (2)");
         assert_eq!(busy_timeout, SQLITE_BUSY_TIMEOUT_MS as i64);
     }
 

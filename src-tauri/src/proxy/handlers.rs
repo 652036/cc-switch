@@ -220,7 +220,7 @@ async fn handle_messages_for_app(
             if let Some(provider) = err.provider.take() {
                 ctx.provider = provider;
             }
-            log_forward_error(&state, &ctx, is_stream, &err.error);
+            log_forward_error(&state, &ctx, is_stream, &err.error).await;
             return Err(err.error);
         }
     };
@@ -814,7 +814,7 @@ pub async fn handle_chat_completions(
             if let Some(provider) = err.provider.take() {
                 ctx.provider = provider;
             }
-            log_forward_error(&state, &ctx, is_stream, &err.error);
+            log_forward_error(&state, &ctx, is_stream, &err.error).await;
             return build_codex_proxy_error_response(&ctx, &endpoint, &err.error);
         }
     };
@@ -909,7 +909,7 @@ async fn handle_responses_for_app(
             if let Some(provider) = err.provider.take() {
                 ctx.provider = provider;
             }
-            log_forward_error(&state, &ctx, is_stream, &err.error);
+            log_forward_error(&state, &ctx, is_stream, &err.error).await;
             return build_codex_proxy_error_response(&ctx, &endpoint, &err.error);
         }
     };
@@ -1021,7 +1021,7 @@ pub async fn handle_alpha_search(
             if let Some(provider) = err.provider.take() {
                 ctx.provider = provider;
             }
-            log_forward_error(&state, &ctx, false, &err.error);
+            log_forward_error(&state, &ctx, false, &err.error).await;
             return build_codex_proxy_error_response(&ctx, &endpoint, &err.error);
         }
     };
@@ -1104,7 +1104,7 @@ async fn handle_responses_compact_for_app(
             if let Some(provider) = err.provider.take() {
                 ctx.provider = provider;
             }
-            log_forward_error(&state, &ctx, is_stream, &err.error);
+            log_forward_error(&state, &ctx, is_stream, &err.error).await;
             return build_codex_proxy_error_response(&ctx, &endpoint, &err.error);
         }
     };
@@ -2128,7 +2128,7 @@ pub async fn handle_gemini(
             if let Some(provider) = err.provider.take() {
                 ctx.provider = provider;
             }
-            log_forward_error(&state, &ctx, is_stream, &err.error);
+            log_forward_error(&state, &ctx, is_stream, &err.error).await;
             return Err(err.error);
         }
     };
@@ -2763,7 +2763,7 @@ fn merge_tool_call_delta(
 // 使用量记录（保留用于 Claude 转换逻辑）
 // ============================================================================
 
-fn log_forward_error(
+async fn log_forward_error(
     state: &ProxyState,
     ctx: &RequestContext,
     is_streaming: bool,
@@ -2771,7 +2771,6 @@ fn log_forward_error(
 ) {
     use super::usage::logger::UsageLogger;
 
-    let db = state.db.clone();
     let metadata = ctx.usage_metadata.clone();
     let status_code = map_proxy_error_to_status(error);
     let error_message = get_error_message(error);
@@ -2782,23 +2781,28 @@ fn log_forward_error(
     let latency_ms = ctx.latency_ms();
     let session_id = Some(ctx.session_id.clone());
 
-    tokio::task::spawn_blocking(move || {
-        let logger = UsageLogger::new(&db).with_metadata(metadata);
-        if let Err(e) = logger.log_error_with_context(
-            request_id,
-            provider_id,
-            app_type,
-            request_model,
-            status_code,
-            error_message,
-            latency_ms,
-            is_streaming,
-            session_id,
-            None,
-        ) {
-            log::warn!("记录失败请求日志失败: {e}");
-        }
-    });
+    if let Err(e) = state
+        .db
+        .run_blocking(move |db| {
+            UsageLogger::new(db)
+                .with_metadata(metadata)
+                .log_error_with_context(
+                    request_id,
+                    provider_id,
+                    app_type,
+                    request_model,
+                    status_code,
+                    error_message,
+                    latency_ms,
+                    is_streaming,
+                    session_id,
+                    None,
+                )
+        })
+        .await
+    {
+        log::warn!("记录失败请求日志失败: {e}");
+    }
 }
 
 /// 记录请求使用量
@@ -2877,9 +2881,9 @@ async fn log_usage(
 mod tests {
     use super::{
         body_looks_like_sse, chat_sse_to_response_value, classify_body_for_diagnostics,
-        codex_proxy_error_json, responses_sse_stream_to_anthropic_message,
+        codex_proxy_error_json, log_forward_error, responses_sse_stream_to_anthropic_message,
         responses_sse_to_response_value, should_use_claude_transform_streaming, transform,
-        upstream_body_parse_error,
+        upstream_body_parse_error, AppType, ProxyState, RequestContext,
     };
     use crate::proxy::ProxyError;
     use bytes::Bytes;
@@ -2887,6 +2891,116 @@ mod tests {
         atomic::{AtomicUsize, Ordering},
         Arc,
     };
+
+    struct UsageLogTestHome {
+        previous: Option<std::ffi::OsString>,
+        directory: tempfile::TempDir,
+    }
+
+    impl UsageLogTestHome {
+        fn new() -> Self {
+            let home = Self {
+                previous: std::env::var_os("CC_SWITCH_TEST_HOME"),
+                directory: tempfile::tempdir().expect("create test home"),
+            };
+            std::env::set_var("CC_SWITCH_TEST_HOME", home.directory.path());
+            crate::settings::reload_settings().expect("load isolated settings");
+            home
+        }
+    }
+
+    impl Drop for UsageLogTestHome {
+        fn drop(&mut self) {
+            match &self.previous {
+                Some(previous) => std::env::set_var("CC_SWITCH_TEST_HOME", previous),
+                None => std::env::remove_var("CC_SWITCH_TEST_HOME"),
+            }
+            crate::settings::reload_settings().expect("restore settings");
+        }
+    }
+
+    #[tokio::test]
+    #[serial_test::serial]
+    async fn forward_error_waits_for_usage_log_write() {
+        use crate::database::Database;
+        use crate::provider::Provider;
+        use crate::proxy::failover_switch::FailoverSwitchManager;
+        use crate::proxy::provider_router::ProviderRouter;
+        use std::{future::Future, sync::mpsc, task::Context, time::Duration};
+
+        let _home = UsageLogTestHome::new();
+        let db = Arc::new(Database::memory().expect("open test database"));
+        let provider = Provider::with_id(
+            "error-log-provider".into(),
+            "Test Provider".into(),
+            serde_json::json!({}),
+            None,
+        );
+        db.save_provider("codex", &provider).expect("save provider");
+        db.set_current_provider("codex", &provider.id)
+            .expect("select provider");
+        let state = ProxyState {
+            db: db.clone(),
+            config: Default::default(),
+            status: Default::default(),
+            start_time: Default::default(),
+            current_providers: Default::default(),
+            provider_router: Arc::new(ProviderRouter::new(db.clone())),
+            gemini_shadow: Default::default(),
+            codex_chat_history: Default::default(),
+            app_handle: None,
+            failover_manager: Arc::new(FailoverSwitchManager::new(db.clone())),
+        };
+        let ctx = RequestContext::new(
+            &state,
+            &serde_json::json!({"model": "test-model"}),
+            &axum::http::HeaderMap::new(),
+            AppType::Codex,
+            "Codex",
+            "codex",
+        )
+        .await
+        .expect("create request context");
+        let error = ProxyError::UpstreamError {
+            status: 429,
+            body: Some("rate limited".into()),
+        };
+        let started_at = chrono::Utc::now().timestamp();
+        let mut record = std::pin::pin!(log_forward_error(&state, &ctx, true, &error));
+        std::thread::scope(|scope| {
+            let (locked_tx, locked_rx) = mpsc::channel();
+            let (release_tx, release_rx) = mpsc::channel();
+            let writer_db = &db;
+            scope.spawn(move || {
+                let _conn = writer_db.conn.lock().expect("hold database writer");
+                locked_tx.send(()).expect("notify writer is locked");
+                let _ = release_rx.recv_timeout(Duration::from_secs(10));
+            });
+            locked_rx.recv().expect("wait for database writer lock");
+            let mut cx = Context::from_waker(futures::task::noop_waker_ref());
+            let pending = record.as_mut().poll(&mut cx).is_pending();
+            let _ = release_tx.send(());
+            assert!(pending, "logging must await the offloaded write");
+        });
+        record.await;
+        let completed_at = chrono::Utc::now().timestamp();
+
+        let (status, message, created_at): (u16, String, i64) = db
+            .conn
+            .lock()
+            .expect("open database reader")
+            .query_row(
+                "SELECT status_code, error_message, created_at FROM proxy_request_logs
+                 WHERE provider_id = ?1 AND request_model = ?2 AND session_id = ?3
+                   AND is_streaming = 1",
+                rusqlite::params![provider.id, "test-model", ctx.session_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("usage log is available when logging returns");
+        assert_eq!(status, 429);
+        assert!(message.contains("rate limited"));
+        assert!((started_at..=completed_at).contains(&created_at));
+    }
 
     #[test]
     fn body_looks_like_sse_detects_unlabeled_sse_prefixes() {

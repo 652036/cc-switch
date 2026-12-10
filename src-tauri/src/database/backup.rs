@@ -3834,11 +3834,15 @@ mod tests {
 
         db.restore_from_backup(&source_filename)?;
 
-        let journal_mode: String = {
+        let (journal_mode, synchronous): (String, u32) = {
             let conn = crate::database::lock_conn!(db.conn);
-            conn.query_row("PRAGMA journal_mode;", [], |row| row.get(0))?
+            (
+                conn.pragma_query_value(None, "journal_mode", |row| row.get(0))?,
+                conn.pragma_query_value(None, "synchronous", |row| row.get(0))?,
+            )
         };
         assert_eq!(journal_mode.to_lowercase(), "wal");
+        assert_eq!(synchronous, 2);
         assert_eq!(
             db.with_write_conn(|conn| {
                 Ok(conn.pragma_query_value(None, "page_size", |row| row.get::<_, u32>(0))?)
@@ -3878,11 +3882,15 @@ mod tests {
 
         db.import_sql_string(&exported_sql)?;
 
-        let journal_mode: String = {
+        let (journal_mode, synchronous): (String, u32) = {
             let conn = crate::database::lock_conn!(db.conn);
-            conn.query_row("PRAGMA journal_mode;", [], |row| row.get(0))?
+            (
+                conn.pragma_query_value(None, "journal_mode", |row| row.get(0))?,
+                conn.pragma_query_value(None, "synchronous", |row| row.get(0))?,
+            )
         };
         assert_eq!(journal_mode.to_lowercase(), "wal");
+        assert_eq!(synchronous, 2);
         assert_eq!(
             db.with_write_conn(|conn| {
                 Ok(conn.pragma_query_value(None, "page_size", |row| row.get::<_, u32>(0))?)
