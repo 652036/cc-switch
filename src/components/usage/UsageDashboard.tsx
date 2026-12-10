@@ -329,6 +329,7 @@ export function UsageDashboard({
             <SelectTrigger
               className="h-9 w-[100px] bg-background text-xs focus:border-border-default [&>span]:min-w-0 [&>span]:truncate"
               title={providerName ?? t("usage.filterBySource")}
+              aria-label={t("usage.filterBySource")}
             >
               <SelectValue />
             </SelectTrigger>
@@ -354,6 +355,7 @@ export function UsageDashboard({
             <SelectTrigger
               className="h-9 w-[100px] bg-background text-xs focus:border-border-default [&>span]:min-w-0 [&>span]:truncate"
               title={model ?? t("usage.filterByModel")}
+              aria-label={t("usage.filterByModel")}
             >
               <SelectValue />
             </SelectTrigger>

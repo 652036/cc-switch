@@ -1166,7 +1166,10 @@ export function AboutSection({ isPortable }: AboutSectionProps) {
                       onValueChange={(v) => handleToolShellChange(toolName, v)}
                       disabled={isToolVersionLoading || isAnyBusy}
                     >
-                      <SelectTrigger className="h-7 w-[82px] text-xs">
+                      <SelectTrigger
+                        className="h-7 w-[82px] text-xs"
+                        aria-label={`${displayName} ${t("settings.wslShell")}`}
+                      >
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -1185,7 +1188,10 @@ export function AboutSection({ isPortable }: AboutSectionProps) {
                       }
                       disabled={isToolVersionLoading || isAnyBusy}
                     >
-                      <SelectTrigger className="h-7 w-[82px] text-xs">
+                      <SelectTrigger
+                        className="h-7 w-[82px] text-xs"
+                        aria-label={`${displayName} ${t("settings.wslShellFlag")}`}
+                      >
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>

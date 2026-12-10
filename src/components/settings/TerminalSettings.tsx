@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Select,
@@ -81,6 +82,7 @@ export interface TerminalSettingsProps {
 
 export function TerminalSettings({ value, onChange }: TerminalSettingsProps) {
   const { t } = useTranslation();
+  const headingId = useId();
   const terminals = getTerminalOptions();
   const defaultTerminal = getDefaultTerminal();
 
@@ -90,13 +92,15 @@ export function TerminalSettings({ value, onChange }: TerminalSettingsProps) {
   return (
     <section className="space-y-2">
       <header className="space-y-1">
-        <h3 className="text-sm font-medium">{t("settings.terminal.title")}</h3>
+        <h3 id={headingId} className="text-sm font-medium">
+          {t("settings.terminal.title")}
+        </h3>
         <p className="text-xs text-muted-foreground">
           {t("settings.terminal.description")}
         </p>
       </header>
       <Select value={currentValue} onValueChange={onChange}>
-        <SelectTrigger className="w-[200px]">
+        <SelectTrigger className="w-[200px]" aria-labelledby={headingId}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

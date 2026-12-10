@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { ComboboxTrigger } from "@/components/ui/combobox-trigger";
 import { FormLabel } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -262,12 +263,7 @@ function ReasoningLevelsEditor({
   return (
     <Popover modal open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button
-          type="button"
-          role="combobox"
-          aria-expanded={open}
-          className="flex h-9 w-full items-center justify-between gap-1 rounded-md border border-border-default bg-background px-3 py-1 text-sm shadow-sm focus:outline-none focus-visible:outline-none focus:border-border-default focus-visible:border-border-default focus:ring-0 focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-50"
-        >
+        <ComboboxTrigger aria-expanded={open} className="gap-1">
           <span
             className={cn(
               "truncate",
@@ -277,7 +273,7 @@ function ReasoningLevelsEditor({
             {triggerLabel}
           </span>
           <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 opacity-50" />
-        </button>
+        </ComboboxTrigger>
       </PopoverTrigger>
       <PopoverContent
         side="bottom"
@@ -333,7 +329,12 @@ function ReasoningLevelsEditor({
                 )
               }
             >
-              <SelectTrigger className="mt-1 h-8 w-full">
+              <SelectTrigger
+                className="mt-1 h-8 w-full"
+                aria-label={t("codexConfig.defaultReasoningLevelLabel", {
+                  defaultValue: "Default level",
+                })}
+              >
                 <SelectValue
                   placeholder={t(
                     "codexConfig.defaultReasoningLevelPlaceholder",
@@ -927,6 +928,9 @@ export function CodexFormFields({
                     <SelectTrigger
                       id="codex-upstream-format"
                       className="w-full"
+                      aria-label={t("codexConfig.upstreamFormatLabel", {
+                        defaultValue: "上游格式",
+                      })}
                     >
                       <SelectValue />
                     </SelectTrigger>
@@ -972,6 +976,9 @@ export function CodexFormFields({
                       <SelectTrigger
                         id="codex-anthropic-auth-field"
                         className="w-full"
+                        aria-label={t("codexConfig.anthropicAuthFieldLabel", {
+                          defaultValue: "认证字段",
+                        })}
                       >
                         <SelectValue />
                       </SelectTrigger>
@@ -1082,7 +1089,11 @@ export function CodexFormFields({
                       )
                     }
                   >
-                    <SelectTrigger>
+                    <SelectTrigger
+                      aria-label={t("codexConfig.promptCacheRoutingLabel", {
+                        defaultValue: "提示词缓存路由",
+                      })}
+                    >
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>

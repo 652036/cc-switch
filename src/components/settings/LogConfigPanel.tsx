@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
@@ -16,6 +16,7 @@ const LOG_LEVELS = ["error", "warn", "info", "debug", "trace"] as const;
 
 export function LogConfigPanel() {
   const { t } = useTranslation();
+  const levelLabelId = useId();
   const [config, setConfig] = useState<LogConfig>({
     enabled: true,
     level: "info",
@@ -61,7 +62,9 @@ export function LogConfigPanel() {
 
       <div className="flex items-center justify-between">
         <div className="space-y-0.5">
-          <Label>{t("settings.advanced.logConfig.level")}</Label>
+          <Label id={levelLabelId}>
+            {t("settings.advanced.logConfig.level")}
+          </Label>
           <p className="text-xs text-muted-foreground">
             {t("settings.advanced.logConfig.levelDescription")}
           </p>
@@ -73,7 +76,7 @@ export function LogConfigPanel() {
             handleChange({ level: value as LogConfig["level"] })
           }
         >
-          <SelectTrigger className="w-[120px]">
+          <SelectTrigger className="w-[120px]" aria-labelledby={levelLabelId}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

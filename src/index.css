@@ -260,6 +260,10 @@ html[data-window-active="false"] .status-heartbeat {
 }
 
 @layer utilities {
+  .focus-ring {
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:forced-colors:outline focus-visible:forced-colors:outline-2 focus-visible:forced-colors:outline-offset-2 focus-visible:forced-colors:outline-[Highlight];
+  }
+
   .scroll-overlay {
     scrollbar-gutter: stable both-edges;
     padding-right: 0.5rem;

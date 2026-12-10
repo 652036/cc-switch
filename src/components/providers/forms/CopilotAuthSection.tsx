@@ -152,7 +152,13 @@ export const CopilotAuthSection: React.FC<CopilotAuthSectionProps> = ({
           value={selectedAccountId || "none"}
           onValueChange={handleAccountSelect}
         >
-          <SelectTrigger>
+          <SelectTrigger
+            aria-label={
+              mode === "select"
+                ? t("copilot.githubAccount", "GitHub 账号")
+                : t("copilot.selectAccount", "选择账号")
+            }
+          >
             <SelectValue
               placeholder={t(
                 "copilot.selectAccountPlaceholder",
@@ -257,7 +263,9 @@ export const CopilotAuthSection: React.FC<CopilotAuthSectionProps> = ({
               setDeploymentType(v as "github.com" | "enterprise")
             }
           >
-            <SelectTrigger>
+            <SelectTrigger
+              aria-label={t("copilot.deploymentType", "GitHub 部署类型")}
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

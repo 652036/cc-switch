@@ -419,7 +419,10 @@ export const SkillsPage = forwardRef<SkillsPageHandle, SkillsPageProps>(
                   {/* 仓库筛选 */}
                   <div className="w-full md:w-56">
                     <Select value={filterRepo} onValueChange={setFilterRepo}>
-                      <SelectTrigger className="bg-card border shadow-sm text-foreground">
+                      <SelectTrigger
+                        className="bg-card border shadow-sm text-foreground"
+                        aria-label={t("skills.filter.repo")}
+                      >
                         <SelectValue
                           placeholder={t("skills.filter.repo")}
                           className="text-left truncate"
@@ -457,7 +460,10 @@ export const SkillsPage = forwardRef<SkillsPageHandle, SkillsPageProps>(
                         )
                       }
                     >
-                      <SelectTrigger className="bg-card border shadow-sm text-foreground">
+                      <SelectTrigger
+                        className="bg-card border shadow-sm text-foreground"
+                        aria-label={t("skills.filter.placeholder")}
+                      >
                         <SelectValue
                           placeholder={t("skills.filter.placeholder")}
                           className="text-left"

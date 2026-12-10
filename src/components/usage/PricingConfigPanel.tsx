@@ -312,7 +312,10 @@ export function PricingConfigPanel() {
                         }
                         disabled={isSaving}
                       >
-                        <SelectTrigger className="h-7 w-28">
+                        <SelectTrigger
+                          className="h-7 w-28"
+                          aria-label={`${t(`apps.${app}`)} ${t("settings.globalProxy.pricingModelSourceLabel")}`}
+                        >
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>

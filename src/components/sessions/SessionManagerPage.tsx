@@ -31,7 +31,7 @@ import {
 } from "@/lib/query";
 import { piApi, sessionsApi } from "@/lib/api";
 import type { SessionMeta } from "@/types";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -866,9 +866,9 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                           }
                         }}
                       />
-                      <Button
+                      <IconButton
                         variant="ghost"
-                        size="icon"
+                        label={t("common.close")}
                         className="absolute right-1 top-1/2 -translate-y-1/2 size-6"
                         onClick={() => {
                           setIsSearchOpen(false);
@@ -876,25 +876,21 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                         }}
                       >
                         <X className="size-3" />
-                      </Button>
+                      </IconButton>
                     </div>
                     {selectionMode && (
                       <Tooltip>
                         <TooltipTrigger asChild>
-                          <Button
+                          <IconButton
                             variant="secondary"
-                            size="icon"
                             className="size-7 bg-blue-50 text-blue-600 hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-950/60"
-                            aria-label={t(
-                              "sessionManager.exitBatchModeTooltip",
-                              {
-                                defaultValue: "退出批量管理",
-                              },
-                            )}
+                            label={t("sessionManager.exitBatchModeTooltip", {
+                              defaultValue: "退出批量管理",
+                            })}
                             onClick={exitSelectionMode}
                           >
                             <CheckSquare className="size-3.5" />
-                          </Button>
+                          </IconButton>
                         </TooltipTrigger>
                         <TooltipContent>
                           {t("sessionManager.exitBatchModeTooltip", {
@@ -920,15 +916,14 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                           deletableFilteredSessions.length > 0) && (
                           <Tooltip>
                             <TooltipTrigger asChild>
-                              <Button
+                              <IconButton
                                 variant={selectionMode ? "secondary" : "ghost"}
-                                size="icon"
                                 className={
                                   selectionMode
                                     ? "size-7 bg-blue-50 text-blue-600 hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-300 dark:hover:bg-blue-950/60"
                                     : "size-7"
                                 }
-                                aria-label={
+                                label={
                                   selectionMode
                                     ? t("sessionManager.exitBatchModeTooltip", {
                                         defaultValue: "退出批量管理",
@@ -946,7 +941,7 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                                 }}
                               >
                                 <CheckSquare className="size-3.5" />
-                              </Button>
+                              </IconButton>
                             </TooltipTrigger>
                             <TooltipContent>
                               {selectionMode
@@ -1016,20 +1011,16 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                         {listViewMode === "grouped" && (
                           <Tooltip>
                             <TooltipTrigger asChild>
-                              <Button
+                              <IconButton
                                 variant="ghost"
-                                size="icon"
                                 className="size-7"
-                                aria-label={t(
-                                  "sessionManager.collapseAllGroups",
-                                  {
-                                    defaultValue: "全部收起",
-                                  },
-                                )}
+                                label={t("sessionManager.collapseAllGroups", {
+                                  defaultValue: "全部收起",
+                                })}
                                 onClick={handleCollapseAllGroups}
                               >
                                 <ChevronsDownUp className="size-3.5" />
-                              </Button>
+                              </IconButton>
                             </TooltipTrigger>
                             <TooltipContent>
                               {t("sessionManager.collapseAllGroups", {
@@ -1040,10 +1031,10 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                         )}
                         <Tooltip>
                           <TooltipTrigger asChild>
-                            <Button
+                            <IconButton
                               variant="ghost"
-                              size="icon"
                               className="size-7"
+                              label={t("sessionManager.searchSessions")}
                               onClick={() => {
                                 setIsSearchOpen(true);
                                 setTimeout(
@@ -1053,7 +1044,7 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                               }}
                             >
                               <Search className="size-3.5" />
-                            </Button>
+                            </IconButton>
                           </TooltipTrigger>
                           <TooltipContent>
                             {t("sessionManager.searchSessions")}
@@ -1183,14 +1174,14 @@ export function SessionManagerPage({ appId }: { appId: string }) {
 
                         <Tooltip>
                           <TooltipTrigger asChild>
-                            <Button
+                            <IconButton
                               variant="ghost"
-                              size="icon"
                               className="size-7"
+                              label={t("common.refresh")}
                               onClick={() => void refetch()}
                             >
                               <RefreshCw className="size-3.5" />
-                            </Button>
+                            </IconButton>
                           </TooltipTrigger>
                           <TooltipContent>{t("common.refresh")}</TooltipContent>
                         </Tooltip>
@@ -1638,10 +1629,12 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                         </div>
                         <Tooltip>
                           <TooltipTrigger asChild>
-                            <Button
+                            <IconButton
                               variant="ghost"
-                              size="icon"
                               className="size-7 shrink-0"
+                              label={t("sessionManager.copyCommand", {
+                                defaultValue: "复制命令",
+                              })}
                               onClick={() =>
                                 void handleCopy(
                                   selectedSession.resumeCommand!,
@@ -1650,7 +1643,7 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                               }
                             >
                               <Copy className="size-3.5" />
-                            </Button>
+                            </IconButton>
                           </TooltipTrigger>
                           <TooltipContent>
                             {t("sessionManager.copyCommand", {
