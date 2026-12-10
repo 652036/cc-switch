@@ -9,6 +9,7 @@ use crate::proxy::types::*;
 use rust_decimal::Decimal;
 
 use super::super::{lock_conn, Database};
+use rusqlite::{Connection, OptionalExtension};
 
 pub(crate) const PRICING_SOURCE_RESPONSE: &str = "response";
 pub(crate) const PRICING_SOURCE_REQUEST: &str = "request";
@@ -54,13 +55,7 @@ pub(crate) fn validate_pricing_source(value: &str) -> Result<&str, AppError> {
 }
 
 impl Database {
-    /// Return the stable listener credential shared by proxy-aware local clients.
-    ///
-    /// The token lives in the settings table rather than `proxy_config` so it is
-    /// generated once, is not copied across per-application rows, and cannot be
-    /// replaced through the renderer's ordinary proxy-config update command.
-    pub fn get_or_create_proxy_access_token(&self) -> Result<String, AppError> {
-        let conn = lock_conn!(self.conn);
+    fn get_or_create_proxy_access_token_on_conn(conn: &Connection) -> Result<String, AppError> {
         let candidate = format!("ccs-{}", uuid::Uuid::new_v4().simple());
         conn.execute(
             "INSERT OR IGNORE INTO settings (key, value) VALUES (?1, ?2)",
@@ -88,322 +83,17 @@ impl Database {
         Ok(candidate)
     }
 
-    // ==================== Global Proxy Config ====================
-
-    /// 获取全局代理配置（统一字段）
+    /// Return the stable listener credential shared by proxy-aware local clients.
     ///
-    /// 从 claude 行读取（三行镜像一致）
-    pub async fn get_global_proxy_config(&self) -> Result<GlobalProxyConfig, AppError> {
-        // 使用 block 限制 conn 的作用域，避免跨 await 持有锁
-        let result = {
-            let conn = lock_conn!(self.conn);
-            conn.query_row(
-                "SELECT proxy_enabled, listen_address, listen_port, enable_logging
-                 FROM proxy_config WHERE app_type = 'claude'",
-                [],
-                |row| {
-                    Ok(GlobalProxyConfig {
-                        proxy_enabled: row.get::<_, i32>(0)? != 0,
-                        listen_address: row.get(1)?,
-                        listen_port: row.get::<_, i32>(2)? as u16,
-                        enable_logging: row.get::<_, i32>(3)? != 0,
-                        access_token: String::new(),
-                    })
-                },
-            )
-        };
-        // conn 已在 block 结束时释放
-
-        let config = match result {
-            Ok(config) => Ok(config),
-            Err(rusqlite::Error::QueryReturnedNoRows) => {
-                // 如果不存在，创建默认配置
-                self.init_proxy_config_rows().await?;
-                Ok(GlobalProxyConfig {
-                    proxy_enabled: false,
-                    listen_address: "127.0.0.1".to_string(),
-                    listen_port: 15721,
-                    enable_logging: true,
-                    access_token: String::new(),
-                })
-            }
-            Err(e) => Err(AppError::Database(e.to_string())),
-        }?;
-
-        Ok(GlobalProxyConfig {
-            access_token: self.get_or_create_proxy_access_token()?,
-            ..config
-        })
-    }
-
-    /// 更新全局代理配置（镜像写三行）
-    pub async fn update_global_proxy_config(
-        &self,
-        config: GlobalProxyConfig,
-    ) -> Result<(), AppError> {
+    /// The token lives in the settings table rather than `proxy_config` so it is
+    /// generated once, is not copied across per-application rows, and cannot be
+    /// replaced through the renderer's ordinary proxy-config update command.
+    pub fn get_or_create_proxy_access_token(&self) -> Result<String, AppError> {
         let conn = lock_conn!(self.conn);
-
-        conn.execute(
-            "UPDATE proxy_config SET
-                proxy_enabled = ?1,
-                listen_address = ?2,
-                listen_port = ?3,
-                enable_logging = ?4,
-                updated_at = datetime('now')",
-            rusqlite::params![
-                if config.proxy_enabled { 1 } else { 0 },
-                config.listen_address,
-                config.listen_port as i32,
-                if config.enable_logging { 1 } else { 0 },
-            ],
-        )
-        .map_err(|e| AppError::Database(e.to_string()))?;
-
-        Ok(())
+        Self::get_or_create_proxy_access_token_on_conn(&conn)
     }
 
-    /// 获取默认成本倍率
-    pub async fn get_default_cost_multiplier(&self, app_type: &str) -> Result<String, AppError> {
-        let result = {
-            let conn = lock_conn!(self.conn);
-            conn.query_row(
-                "SELECT default_cost_multiplier FROM proxy_config WHERE app_type = ?1",
-                [app_type],
-                |row| row.get(0),
-            )
-        };
-
-        match result {
-            Ok(value) => Ok(value),
-            Err(rusqlite::Error::QueryReturnedNoRows) => {
-                self.init_proxy_config_rows().await?;
-                Ok("1".to_string())
-            }
-            Err(e) => Err(AppError::Database(e.to_string())),
-        }
-    }
-
-    /// 设置默认成本倍率
-    pub async fn set_default_cost_multiplier(
-        &self,
-        app_type: &str,
-        value: &str,
-    ) -> Result<(), AppError> {
-        validate_cost_multiplier(value)?;
-        let trimmed = value.trim();
-
-        // 确保行存在
-        self.ensure_proxy_config_row_exists(app_type)?;
-
-        let conn = lock_conn!(self.conn);
-        conn.execute(
-            "UPDATE proxy_config SET
-                default_cost_multiplier = ?2,
-                updated_at = datetime('now')
-             WHERE app_type = ?1",
-            rusqlite::params![app_type, trimmed],
-        )
-        .map_err(|e| AppError::Database(e.to_string()))?;
-
-        Ok(())
-    }
-
-    /// 获取计费模式来源
-    pub async fn get_pricing_model_source(&self, app_type: &str) -> Result<String, AppError> {
-        let result = {
-            let conn = lock_conn!(self.conn);
-            conn.query_row(
-                "SELECT pricing_model_source FROM proxy_config WHERE app_type = ?1",
-                [app_type],
-                |row| row.get(0),
-            )
-        };
-
-        match result {
-            Ok(value) => Ok(value),
-            Err(rusqlite::Error::QueryReturnedNoRows) => {
-                self.init_proxy_config_rows().await?;
-                Ok(PRICING_SOURCE_RESPONSE.to_string())
-            }
-            Err(e) => Err(AppError::Database(e.to_string())),
-        }
-    }
-
-    /// 设置计费模式来源
-    pub async fn set_pricing_model_source(
-        &self,
-        app_type: &str,
-        value: &str,
-    ) -> Result<(), AppError> {
-        let trimmed = validate_pricing_source(value)?;
-
-        // 确保行存在
-        self.ensure_proxy_config_row_exists(app_type)?;
-
-        let conn = lock_conn!(self.conn);
-        conn.execute(
-            "UPDATE proxy_config SET
-                pricing_model_source = ?2,
-                updated_at = datetime('now')
-             WHERE app_type = ?1",
-            rusqlite::params![app_type, trimmed],
-        )
-        .map_err(|e| AppError::Database(e.to_string()))?;
-
-        Ok(())
-    }
-
-    /// 获取应用级代理配置
-    pub async fn get_proxy_config_for_app(
-        &self,
-        app_type: &str,
-    ) -> Result<AppProxyConfig, AppError> {
-        // 使用 block 限制 conn 的作用域，避免跨 await 持有锁
-        let app_type_owned = app_type.to_string();
-        let result = {
-            let conn = lock_conn!(self.conn);
-            conn.query_row(
-                "SELECT app_type, enabled, auto_failover_enabled,
-                        max_retries, streaming_first_byte_timeout, streaming_idle_timeout, non_streaming_timeout,
-                        circuit_failure_threshold, circuit_success_threshold, circuit_timeout_seconds,
-                        circuit_error_rate_threshold, circuit_min_requests
-                 FROM proxy_config WHERE app_type = ?1",
-                [app_type],
-                |row| {
-                    Ok(AppProxyConfig {
-                        app_type: row.get(0)?,
-                        enabled: row.get::<_, i32>(1)? != 0,
-                        auto_failover_enabled: row.get::<_, i32>(2)? != 0,
-                        max_retries: row.get::<_, i32>(3)? as u32,
-                        streaming_first_byte_timeout: row.get::<_, i32>(4)? as u32,
-                        streaming_idle_timeout: row.get::<_, i32>(5)? as u32,
-                        non_streaming_timeout: row.get::<_, i32>(6)? as u32,
-                        circuit_failure_threshold: row.get::<_, i32>(7)? as u32,
-                        circuit_success_threshold: row.get::<_, i32>(8)? as u32,
-                        circuit_timeout_seconds: row.get::<_, i32>(9)? as u32,
-                        circuit_error_rate_threshold: row.get(10)?,
-                        circuit_min_requests: row.get::<_, i32>(11)? as u32,
-                    })
-                },
-            )
-        };
-        // conn 已在 block 结束时释放
-
-        match result {
-            Ok(config) => Ok(config),
-            Err(rusqlite::Error::QueryReturnedNoRows) => {
-                // 如果不存在，创建默认配置
-                self.init_proxy_config_rows().await?;
-                Ok(AppProxyConfig {
-                    app_type: app_type_owned,
-                    enabled: false,
-                    auto_failover_enabled: false,
-                    max_retries: 3,
-                    streaming_first_byte_timeout: 60,
-                    streaming_idle_timeout: 120,
-                    non_streaming_timeout: 600,
-                    circuit_failure_threshold: 4,
-                    circuit_success_threshold: 2,
-                    circuit_timeout_seconds: 60,
-                    circuit_error_rate_threshold: 0.6,
-                    circuit_min_requests: 10,
-                })
-            }
-            Err(e) => Err(AppError::Database(e.to_string())),
-        }
-    }
-
-    /// 更新应用级代理配置
-    pub async fn update_proxy_config_for_app(
-        &self,
-        config: AppProxyConfig,
-    ) -> Result<(), AppError> {
-        let conn = lock_conn!(self.conn);
-
-        conn.execute(
-            "UPDATE proxy_config SET
-                enabled = ?2,
-                auto_failover_enabled = ?3,
-                max_retries = ?4,
-                streaming_first_byte_timeout = ?5,
-                streaming_idle_timeout = ?6,
-                non_streaming_timeout = ?7,
-                circuit_failure_threshold = ?8,
-                circuit_success_threshold = ?9,
-                circuit_timeout_seconds = ?10,
-                circuit_error_rate_threshold = ?11,
-                circuit_min_requests = ?12,
-                updated_at = datetime('now')
-             WHERE app_type = ?1",
-            rusqlite::params![
-                config.app_type,
-                if config.enabled { 1 } else { 0 },
-                if config.auto_failover_enabled { 1 } else { 0 },
-                config.max_retries as i32,
-                config.streaming_first_byte_timeout as i32,
-                config.streaming_idle_timeout as i32,
-                config.non_streaming_timeout as i32,
-                config.circuit_failure_threshold as i32,
-                config.circuit_success_threshold as i32,
-                config.circuit_timeout_seconds as i32,
-                config.circuit_error_rate_threshold,
-                config.circuit_min_requests as i32,
-            ],
-        )
-        .map_err(|e| AppError::Database(e.to_string()))?;
-
-        Ok(())
-    }
-
-    /// 确保指定 app_type 的 proxy_config 行存在（同步版本，用于 set_* 函数）
-    ///
-    /// 使用与 schema.rs seed 相同的 per-app 默认值
-    fn ensure_proxy_config_row_exists(&self, app_type: &str) -> Result<(), AppError> {
-        let conn = self
-            .conn
-            .lock()
-            .map_err(|e| AppError::Lock(e.to_string()))?;
-
-        // 根据 app_type 使用不同的默认值（与 schema.rs seed 保持一致）
-        let (retries, fb_timeout, idle_timeout, cb_fail, cb_succ, cb_timeout, cb_rate, cb_min) =
-            match app_type {
-                "claude" => (6, 90, 180, 8, 3, 90, 0.7, 15),
-                "codex" => (3, 60, 120, 4, 2, 60, 0.6, 10),
-                "gemini" => (5, 60, 120, 4, 2, 60, 0.6, 10),
-                "grokbuild" => (3, 60, 120, 4, 2, 60, 0.6, 10),
-                _ => (3, 60, 120, 4, 2, 60, 0.6, 10), // 默认值
-            };
-
-        conn.execute(
-            "INSERT OR IGNORE INTO proxy_config (
-                app_type, max_retries,
-                streaming_first_byte_timeout, streaming_idle_timeout, non_streaming_timeout,
-                circuit_failure_threshold, circuit_success_threshold, circuit_timeout_seconds,
-                circuit_error_rate_threshold, circuit_min_requests
-            ) VALUES (?1, ?2, ?3, ?4, 600, ?5, ?6, ?7, ?8, ?9)",
-            rusqlite::params![
-                app_type,
-                retries,
-                fb_timeout,
-                idle_timeout,
-                cb_fail,
-                cb_succ,
-                cb_timeout,
-                cb_rate,
-                cb_min
-            ],
-        )
-        .map_err(|e| AppError::Database(e.to_string()))?;
-
-        Ok(())
-    }
-
-    /// 初始化 proxy_config 表的三行数据
-    ///
-    /// 使用与 schema.rs seed 相同的 per-app 默认值
-    async fn init_proxy_config_rows(&self) -> Result<(), AppError> {
-        let conn = lock_conn!(self.conn);
-
+    fn init_proxy_config_rows_on_conn(conn: &Connection) -> Result<(), AppError> {
         // 使用与 schema.rs seed 相同的 per-app 默认值
         // claude: 更激进的重试和超时配置
         conn.execute(
@@ -456,75 +146,514 @@ impl Database {
         Ok(())
     }
 
-    // ==================== Legacy Proxy Config (兼容旧代码) ====================
+    fn ensure_proxy_config_row_exists_on_conn(
+        conn: &Connection,
+        app_type: &str,
+    ) -> Result<(), AppError> {
+        // 根据 app_type 使用不同的默认值（与 schema.rs seed 保持一致）
+        let (retries, fb_timeout, idle_timeout, cb_fail, cb_succ, cb_timeout, cb_rate, cb_min) =
+            match app_type {
+                "claude" => (6, 90, 180, 8, 3, 90, 0.7, 15),
+                "codex" => (3, 60, 120, 4, 2, 60, 0.6, 10),
+                "gemini" => (5, 60, 120, 4, 2, 60, 0.6, 10),
+                "grokbuild" => (3, 60, 120, 4, 2, 60, 0.6, 10),
+                _ => (3, 60, 120, 4, 2, 60, 0.6, 10), // 默认值
+            };
 
-    /// 获取代理配置（兼容旧接口，返回 claude 行的配置）
-    pub async fn get_proxy_config(&self) -> Result<ProxyConfig, AppError> {
-        // 使用 block 限制 conn 的作用域，避免跨 await 持有锁
-        let result = {
-            let conn = lock_conn!(self.conn);
-            conn.query_row(
-                "SELECT listen_address, listen_port, max_retries,
-                        enable_logging,
-                        streaming_first_byte_timeout, streaming_idle_timeout, non_streaming_timeout
-                 FROM proxy_config WHERE app_type = 'claude'",
-                [],
-                |row| {
-                    Ok(ProxyConfig {
-                        listen_address: row.get(0)?,
-                        listen_port: row.get::<_, i32>(1)? as u16,
-                        max_retries: row.get::<_, i32>(2)? as u8,
-                        request_timeout: 600, // 废弃字段，返回默认值
-                        enable_logging: row.get::<_, i32>(3)? != 0,
-                        live_takeover_active: false, // 废弃字段
-                        streaming_first_byte_timeout: row.get::<_, i32>(4).unwrap_or(60) as u64,
-                        streaming_idle_timeout: row.get::<_, i32>(5).unwrap_or(120) as u64,
-                        non_streaming_timeout: row.get::<_, i32>(6).unwrap_or(600) as u64,
-                    })
-                },
-            )
-        };
-        // conn 已在 block 结束时释放
-
-        match result {
-            Ok(config) => Ok(config),
-            Err(rusqlite::Error::QueryReturnedNoRows) => {
-                // 如果不存在，初始化默认配置
-                self.init_proxy_config_rows().await?;
-                Ok(ProxyConfig::default())
-            }
-            Err(e) => Err(AppError::Database(e.to_string())),
-        }
-    }
-
-    /// 更新代理配置（兼容旧接口，更新所有三行的公共字段）
-    pub async fn update_proxy_config(&self, config: ProxyConfig) -> Result<(), AppError> {
-        let conn = lock_conn!(self.conn);
-
-        // 更新所有三行的公共字段
         conn.execute(
-            "UPDATE proxy_config SET
-                listen_address = ?1,
-                listen_port = ?2,
-                max_retries = ?3,
-                enable_logging = ?4,
-                streaming_first_byte_timeout = ?5,
-                streaming_idle_timeout = ?6,
-                non_streaming_timeout = ?7,
-                updated_at = datetime('now')",
+            "INSERT OR IGNORE INTO proxy_config (
+                app_type, max_retries,
+                streaming_first_byte_timeout, streaming_idle_timeout, non_streaming_timeout,
+                circuit_failure_threshold, circuit_success_threshold, circuit_timeout_seconds,
+                circuit_error_rate_threshold, circuit_min_requests
+            ) VALUES (?1, ?2, ?3, ?4, 600, ?5, ?6, ?7, ?8, ?9)",
             rusqlite::params![
-                config.listen_address,
-                config.listen_port as i32,
-                config.max_retries as i32,
-                if config.enable_logging { 1 } else { 0 },
-                config.streaming_first_byte_timeout as i32,
-                config.streaming_idle_timeout as i32,
-                config.non_streaming_timeout as i32,
+                app_type,
+                retries,
+                fb_timeout,
+                idle_timeout,
+                cb_fail,
+                cb_succ,
+                cb_timeout,
+                cb_rate,
+                cb_min
             ],
         )
         .map_err(|e| AppError::Database(e.to_string()))?;
 
         Ok(())
+    }
+
+    fn query_proxy_config_for_app_on_conn(
+        conn: &Connection,
+        app_type: &str,
+    ) -> Result<Option<AppProxyConfig>, AppError> {
+        conn.query_row(
+            "SELECT app_type, enabled, auto_failover_enabled,
+                    max_retries, streaming_first_byte_timeout, streaming_idle_timeout, non_streaming_timeout,
+                    circuit_failure_threshold, circuit_success_threshold, circuit_timeout_seconds,
+                    circuit_error_rate_threshold, circuit_min_requests
+             FROM proxy_config WHERE app_type = ?1",
+            [app_type],
+            |row| {
+                Ok(AppProxyConfig {
+                    app_type: row.get(0)?,
+                    enabled: row.get::<_, i32>(1)? != 0,
+                    auto_failover_enabled: row.get::<_, i32>(2)? != 0,
+                    max_retries: row.get::<_, i32>(3)? as u32,
+                    streaming_first_byte_timeout: row.get::<_, i32>(4)? as u32,
+                    streaming_idle_timeout: row.get::<_, i32>(5)? as u32,
+                    non_streaming_timeout: row.get::<_, i32>(6)? as u32,
+                    circuit_failure_threshold: row.get::<_, i32>(7)? as u32,
+                    circuit_success_threshold: row.get::<_, i32>(8)? as u32,
+                    circuit_timeout_seconds: row.get::<_, i32>(9)? as u32,
+                    circuit_error_rate_threshold: row.get(10)?,
+                    circuit_min_requests: row.get::<_, i32>(11)? as u32,
+                })
+            },
+        )
+        .optional()
+        .map_err(|e| AppError::Database(e.to_string()))
+    }
+
+    fn default_app_proxy_config(app_type: String) -> AppProxyConfig {
+        AppProxyConfig {
+            app_type,
+            enabled: false,
+            auto_failover_enabled: false,
+            max_retries: 3,
+            streaming_first_byte_timeout: 60,
+            streaming_idle_timeout: 120,
+            non_streaming_timeout: 600,
+            circuit_failure_threshold: 4,
+            circuit_success_threshold: 2,
+            circuit_timeout_seconds: 60,
+            circuit_error_rate_threshold: 0.6,
+            circuit_min_requests: 10,
+        }
+    }
+
+    fn query_setting_on_conn(conn: &Connection, key: &str) -> Result<Option<String>, AppError> {
+        conn.query_row("SELECT value FROM settings WHERE key = ?1", [key], |row| {
+            row.get(0)
+        })
+        .optional()
+        .map_err(|e| AppError::Database(e.to_string()))
+    }
+
+    /// Consolidate all per-request configuration reads (`proxy_config`, rectifier,
+    /// optimizer, Copilot optimizer) into a single read-pool acquisition.
+    pub(crate) fn load_request_context_configs(
+        &self,
+        app_type: &str,
+    ) -> Result<
+        (
+            AppProxyConfig,
+            RectifierConfig,
+            OptimizerConfig,
+            CopilotOptimizerConfig,
+        ),
+        AppError,
+    > {
+        let (maybe_app_config, rectifier, optimizer, copilot_optimizer) =
+            self.with_read_snapshot(|conn| {
+                let app_config = Self::query_proxy_config_for_app_on_conn(conn, app_type)?;
+                let rectifier = Self::query_setting_on_conn(conn, "rectifier_config")
+                    .ok()
+                    .flatten()
+                    .and_then(|json| serde_json::from_str::<RectifierConfig>(&json).ok())
+                    .unwrap_or_default();
+                let optimizer = Self::query_setting_on_conn(conn, "optimizer_config")
+                    .ok()
+                    .flatten()
+                    .and_then(|json| serde_json::from_str::<OptimizerConfig>(&json).ok())
+                    .unwrap_or_default();
+                let copilot_optimizer =
+                    Self::query_setting_on_conn(conn, "copilot_optimizer_config")
+                        .ok()
+                        .flatten()
+                        .and_then(|json| serde_json::from_str::<CopilotOptimizerConfig>(&json).ok())
+                        .unwrap_or_default();
+                Ok((app_config, rectifier, optimizer, copilot_optimizer))
+            })?;
+
+        let app_config = match maybe_app_config {
+            Some(config) => config,
+            None => {
+                self.with_write_conn(Self::init_proxy_config_rows_on_conn)?;
+                Self::default_app_proxy_config(app_type.to_string())
+            }
+        };
+
+        Ok((app_config, rectifier, optimizer, copilot_optimizer))
+    }
+
+    /// Synchronous read-pool helper for `default_cost_multiplier` (used inside `spawn_blocking`).
+    pub(crate) fn get_default_cost_multiplier_sync(
+        &self,
+        app_type: &str,
+    ) -> Result<String, AppError> {
+        let maybe_value = self.with_read_conn(|conn| {
+            conn.query_row(
+                "SELECT default_cost_multiplier FROM proxy_config WHERE app_type = ?1",
+                [app_type],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(|e| AppError::Database(e.to_string()))
+        })?;
+
+        match maybe_value {
+            Some(value) => Ok(value),
+            None => {
+                self.with_write_conn(Self::init_proxy_config_rows_on_conn)?;
+                Ok("1".to_string())
+            }
+        }
+    }
+
+    /// Synchronous read-pool helper for `pricing_model_source` (used inside `spawn_blocking`).
+    pub(crate) fn get_pricing_model_source_sync(&self, app_type: &str) -> Result<String, AppError> {
+        let maybe_value = self.with_read_conn(|conn| {
+            conn.query_row(
+                "SELECT pricing_model_source FROM proxy_config WHERE app_type = ?1",
+                [app_type],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(|e| AppError::Database(e.to_string()))
+        })?;
+
+        match maybe_value {
+            Some(value) => Ok(value),
+            None => {
+                self.with_write_conn(Self::init_proxy_config_rows_on_conn)?;
+                Ok(PRICING_SOURCE_RESPONSE.to_string())
+            }
+        }
+    }
+
+    // ==================== Global Proxy Config ====================
+
+    /// 获取全局代理配置（统一字段）
+    ///
+    /// 从 claude 行读取（三行镜像一致）
+    pub async fn get_global_proxy_config(&self) -> Result<GlobalProxyConfig, AppError> {
+        let result = self
+            .spawn_read(|conn| {
+                conn.query_row(
+                    "SELECT proxy_enabled, listen_address, listen_port, enable_logging
+                     FROM proxy_config WHERE app_type = 'claude'",
+                    [],
+                    |row| {
+                        Ok(GlobalProxyConfig {
+                            proxy_enabled: row.get::<_, i32>(0)? != 0,
+                            listen_address: row.get(1)?,
+                            listen_port: row.get::<_, i32>(2)? as u16,
+                            enable_logging: row.get::<_, i32>(3)? != 0,
+                            access_token: String::new(),
+                        })
+                    },
+                )
+                .optional()
+                .map_err(|e| AppError::Database(e.to_string()))
+            })
+            .await?;
+
+        let config = match result {
+            Some(config) => config,
+            None => {
+                // 如果不存在，创建默认配置
+                self.init_proxy_config_rows().await?;
+                GlobalProxyConfig {
+                    proxy_enabled: false,
+                    listen_address: "127.0.0.1".to_string(),
+                    listen_port: 15721,
+                    enable_logging: true,
+                    access_token: String::new(),
+                }
+            }
+        };
+
+        let access_token = self
+            .spawn_write(Self::get_or_create_proxy_access_token_on_conn)
+            .await?;
+
+        Ok(GlobalProxyConfig {
+            access_token,
+            ..config
+        })
+    }
+
+    /// 更新全局代理配置（镜像写三行）
+    pub async fn update_global_proxy_config(
+        &self,
+        config: GlobalProxyConfig,
+    ) -> Result<(), AppError> {
+        self.spawn_write(move |conn| {
+            conn.execute(
+                "UPDATE proxy_config SET
+                    proxy_enabled = ?1,
+                    listen_address = ?2,
+                    listen_port = ?3,
+                    enable_logging = ?4,
+                    updated_at = datetime('now')",
+                rusqlite::params![
+                    if config.proxy_enabled { 1 } else { 0 },
+                    config.listen_address,
+                    config.listen_port as i32,
+                    if config.enable_logging { 1 } else { 0 },
+                ],
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
+
+            Ok(())
+        })
+        .await
+    }
+
+    /// 获取默认成本倍率
+    pub async fn get_default_cost_multiplier(&self, app_type: &str) -> Result<String, AppError> {
+        let app_type_owned = app_type.to_string();
+        let result = self
+            .spawn_read(move |conn| {
+                conn.query_row(
+                    "SELECT default_cost_multiplier FROM proxy_config WHERE app_type = ?1",
+                    [app_type_owned],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()
+                .map_err(|e| AppError::Database(e.to_string()))
+            })
+            .await?;
+
+        match result {
+            Some(value) => Ok(value),
+            None => {
+                self.init_proxy_config_rows().await?;
+                Ok("1".to_string())
+            }
+        }
+    }
+
+    /// 设置默认成本倍率
+    pub async fn set_default_cost_multiplier(
+        &self,
+        app_type: &str,
+        value: &str,
+    ) -> Result<(), AppError> {
+        validate_cost_multiplier(value)?;
+        let trimmed = value.trim().to_string();
+        let app_type_owned = app_type.to_string();
+
+        self.spawn_write(move |conn| {
+            Self::ensure_proxy_config_row_exists_on_conn(conn, &app_type_owned)?;
+            conn.execute(
+                "UPDATE proxy_config SET
+                    default_cost_multiplier = ?2,
+                    updated_at = datetime('now')
+                 WHERE app_type = ?1",
+                rusqlite::params![app_type_owned, trimmed],
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
+
+            Ok(())
+        })
+        .await
+    }
+
+    /// 获取计费模式来源
+    pub async fn get_pricing_model_source(&self, app_type: &str) -> Result<String, AppError> {
+        let app_type_owned = app_type.to_string();
+        let result = self
+            .spawn_read(move |conn| {
+                conn.query_row(
+                    "SELECT pricing_model_source FROM proxy_config WHERE app_type = ?1",
+                    [app_type_owned],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()
+                .map_err(|e| AppError::Database(e.to_string()))
+            })
+            .await?;
+
+        match result {
+            Some(value) => Ok(value),
+            None => {
+                self.init_proxy_config_rows().await?;
+                Ok(PRICING_SOURCE_RESPONSE.to_string())
+            }
+        }
+    }
+
+    /// 设置计费模式来源
+    pub async fn set_pricing_model_source(
+        &self,
+        app_type: &str,
+        value: &str,
+    ) -> Result<(), AppError> {
+        let trimmed = validate_pricing_source(value)?.to_string();
+        let app_type_owned = app_type.to_string();
+
+        self.spawn_write(move |conn| {
+            Self::ensure_proxy_config_row_exists_on_conn(conn, &app_type_owned)?;
+            conn.execute(
+                "UPDATE proxy_config SET
+                    pricing_model_source = ?2,
+                    updated_at = datetime('now')
+                 WHERE app_type = ?1",
+                rusqlite::params![app_type_owned, trimmed],
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
+
+            Ok(())
+        })
+        .await
+    }
+
+    /// 获取应用级代理配置
+    pub async fn get_proxy_config_for_app(
+        &self,
+        app_type: &str,
+    ) -> Result<AppProxyConfig, AppError> {
+        let app_type_owned = app_type.to_string();
+        let app_type_for_query = app_type_owned.clone();
+        let result = self
+            .spawn_read(move |conn| {
+                Self::query_proxy_config_for_app_on_conn(conn, &app_type_for_query)
+            })
+            .await?;
+
+        match result {
+            Some(config) => Ok(config),
+            None => {
+                // 如果不存在，创建默认配置
+                self.init_proxy_config_rows().await?;
+                Ok(Self::default_app_proxy_config(app_type_owned))
+            }
+        }
+    }
+
+    /// 更新应用级代理配置
+    pub async fn update_proxy_config_for_app(
+        &self,
+        config: AppProxyConfig,
+    ) -> Result<(), AppError> {
+        self.spawn_write(move |conn| {
+            conn.execute(
+                "UPDATE proxy_config SET
+                    enabled = ?2,
+                    auto_failover_enabled = ?3,
+                    max_retries = ?4,
+                    streaming_first_byte_timeout = ?5,
+                    streaming_idle_timeout = ?6,
+                    non_streaming_timeout = ?7,
+                    circuit_failure_threshold = ?8,
+                    circuit_success_threshold = ?9,
+                    circuit_timeout_seconds = ?10,
+                    circuit_error_rate_threshold = ?11,
+                    circuit_min_requests = ?12,
+                    updated_at = datetime('now')
+                 WHERE app_type = ?1",
+                rusqlite::params![
+                    config.app_type,
+                    if config.enabled { 1 } else { 0 },
+                    if config.auto_failover_enabled { 1 } else { 0 },
+                    config.max_retries as i32,
+                    config.streaming_first_byte_timeout as i32,
+                    config.streaming_idle_timeout as i32,
+                    config.non_streaming_timeout as i32,
+                    config.circuit_failure_threshold as i32,
+                    config.circuit_success_threshold as i32,
+                    config.circuit_timeout_seconds as i32,
+                    config.circuit_error_rate_threshold,
+                    config.circuit_min_requests as i32,
+                ],
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
+
+            Ok(())
+        })
+        .await
+    }
+
+    /// 初始化 proxy_config 表的三行数据
+    ///
+    /// 使用与 schema.rs seed 相同的 per-app 默认值
+    async fn init_proxy_config_rows(&self) -> Result<(), AppError> {
+        self.spawn_write(Self::init_proxy_config_rows_on_conn).await
+    }
+
+    // ==================== Legacy Proxy Config (兼容旧代码) ====================
+
+    /// 获取代理配置（兼容旧接口，返回 claude 行的配置）
+    pub async fn get_proxy_config(&self) -> Result<ProxyConfig, AppError> {
+        let result = self
+            .spawn_read(|conn| {
+                conn.query_row(
+                    "SELECT listen_address, listen_port, max_retries,
+                            enable_logging,
+                            streaming_first_byte_timeout, streaming_idle_timeout, non_streaming_timeout
+                     FROM proxy_config WHERE app_type = 'claude'",
+                    [],
+                    |row| {
+                        Ok(ProxyConfig {
+                            listen_address: row.get(0)?,
+                            listen_port: row.get::<_, i32>(1)? as u16,
+                            max_retries: row.get::<_, i32>(2)? as u8,
+                            request_timeout: 600, // 废弃字段，返回默认值
+                            enable_logging: row.get::<_, i32>(3)? != 0,
+                            live_takeover_active: false, // 废弃字段
+                            streaming_first_byte_timeout: row.get::<_, i32>(4).unwrap_or(60) as u64,
+                            streaming_idle_timeout: row.get::<_, i32>(5).unwrap_or(120) as u64,
+                            non_streaming_timeout: row.get::<_, i32>(6).unwrap_or(600) as u64,
+                        })
+                    },
+                )
+                .optional()
+                .map_err(|e| AppError::Database(e.to_string()))
+            })
+            .await?;
+
+        match result {
+            Some(config) => Ok(config),
+            None => {
+                // 如果不存在，初始化默认配置
+                self.init_proxy_config_rows().await?;
+                Ok(ProxyConfig::default())
+            }
+        }
+    }
+
+    /// 更新代理配置（兼容旧接口，更新所有三行的公共字段）
+    pub async fn update_proxy_config(&self, config: ProxyConfig) -> Result<(), AppError> {
+        self.spawn_write(move |conn| {
+            // 更新所有三行的公共字段
+            conn.execute(
+                "UPDATE proxy_config SET
+                    listen_address = ?1,
+                    listen_port = ?2,
+                    max_retries = ?3,
+                    enable_logging = ?4,
+                    streaming_first_byte_timeout = ?5,
+                    streaming_idle_timeout = ?6,
+                    non_streaming_timeout = ?7,
+                    updated_at = datetime('now')",
+                rusqlite::params![
+                    config.listen_address,
+                    config.listen_port as i32,
+                    config.max_retries as i32,
+                    if config.enable_logging { 1 } else { 0 },
+                    config.streaming_first_byte_timeout as i32,
+                    config.streaming_idle_timeout as i32,
+                    config.non_streaming_timeout as i32,
+                ],
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
+
+            Ok(())
+        })
+        .await
     }
 
     /// 设置 Live 接管状态（兼容旧版本，更新 enabled 字段）
@@ -538,32 +667,34 @@ impl Database {
     ///
     /// 检查是否有任一 app 的 enabled = true
     pub async fn is_live_takeover_active(&self) -> Result<bool, AppError> {
-        let conn = lock_conn!(self.conn);
-        let count: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM proxy_config WHERE enabled = 1",
-                [],
-                |row| row.get(0),
-            )
-            .map_err(|e| AppError::Database(e.to_string()))?;
-        Ok(count > 0)
+        self.spawn_read(|conn| {
+            let count: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM proxy_config WHERE enabled = 1",
+                    [],
+                    |row| row.get(0),
+                )
+                .map_err(|e| AppError::Database(e.to_string()))?;
+            Ok(count > 0)
+        })
+        .await
     }
 
     /// 同步版本：检查是否有任一 app 的 enabled = true
     ///
     /// 用于 `ProfileService::apply` 等 sync 路径判断是否需要停止代理服务。
     pub fn is_live_takeover_active_sync(&self) -> bool {
-        let conn = match self.conn.lock() {
-            Ok(c) => c,
-            Err(_) => return false,
-        };
-        conn.query_row(
-            "SELECT COUNT(*) FROM proxy_config WHERE enabled = 1",
-            [],
-            |row| row.get::<_, i64>(0),
-        )
-        .unwrap_or(0)
-            > 0
+        self.with_read_conn(|conn| {
+            let count: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM proxy_config WHERE enabled = 1",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap_or(0);
+            Ok(count > 0)
+        })
+        .unwrap_or(false)
     }
 
     // ==================== Provider Health ====================
@@ -574,36 +705,43 @@ impl Database {
         provider_id: &str,
         app_type: &str,
     ) -> Result<ProviderHealth, AppError> {
-        let result = {
-            let conn = lock_conn!(self.conn);
+        let provider_id_owned = provider_id.to_string();
+        let app_type_owned = app_type.to_string();
+        let provider_id_for_query = provider_id_owned.clone();
+        let app_type_for_query = app_type_owned.clone();
 
-            conn.query_row(
-                "SELECT provider_id, app_type, is_healthy, consecutive_failures,
-                        last_success_at, last_failure_at, last_error, updated_at
-                 FROM provider_health
-                 WHERE provider_id = ?1 AND app_type = ?2",
-                rusqlite::params![provider_id, app_type],
-                |row| {
-                    Ok(ProviderHealth {
-                        provider_id: row.get(0)?,
-                        app_type: row.get(1)?,
-                        is_healthy: row.get::<_, i64>(2)? != 0,
-                        consecutive_failures: row.get::<_, i64>(3)? as u32,
-                        last_success_at: row.get(4)?,
-                        last_failure_at: row.get(5)?,
-                        last_error: row.get(6)?,
-                        updated_at: row.get(7)?,
-                    })
-                },
-            )
-        };
+        let result = self
+            .spawn_read(move |conn| {
+                conn.query_row(
+                    "SELECT provider_id, app_type, is_healthy, consecutive_failures,
+                            last_success_at, last_failure_at, last_error, updated_at
+                     FROM provider_health
+                     WHERE provider_id = ?1 AND app_type = ?2",
+                    rusqlite::params![provider_id_for_query, app_type_for_query],
+                    |row| {
+                        Ok(ProviderHealth {
+                            provider_id: row.get(0)?,
+                            app_type: row.get(1)?,
+                            is_healthy: row.get::<_, i64>(2)? != 0,
+                            consecutive_failures: row.get::<_, i64>(3)? as u32,
+                            last_success_at: row.get(4)?,
+                            last_failure_at: row.get(5)?,
+                            last_error: row.get(6)?,
+                            updated_at: row.get(7)?,
+                        })
+                    },
+                )
+                .optional()
+                .map_err(|e| AppError::Database(e.to_string()))
+            })
+            .await?;
 
         match result {
-            Ok(health) => Ok(health),
+            Some(health) => Ok(health),
             // 缺少记录时视为健康（关闭后清空状态，再次打开时默认正常）
-            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(ProviderHealth {
-                provider_id: provider_id.to_string(),
-                app_type: app_type.to_string(),
+            None => Ok(ProviderHealth {
+                provider_id: provider_id_owned,
+                app_type: app_type_owned,
                 is_healthy: true,
                 consecutive_failures: 0,
                 last_success_at: None,
@@ -611,7 +749,6 @@ impl Database {
                 last_error: None,
                 updated_at: chrono::Utc::now().to_rfc3339(),
             }),
-            Err(e) => Err(AppError::Database(e.to_string())),
         }
     }
 
@@ -642,60 +779,64 @@ impl Database {
         error_msg: Option<String>,
         failure_threshold: u32,
     ) -> Result<(), AppError> {
-        let conn = lock_conn!(self.conn);
+        let provider_id = provider_id.to_string();
+        let app_type = app_type.to_string();
 
-        let now = chrono::Utc::now().to_rfc3339();
+        self.spawn_write(move |conn| {
+            let now = chrono::Utc::now().to_rfc3339();
 
-        // 先查询当前状态
-        let current = conn.query_row(
-            "SELECT consecutive_failures FROM provider_health
-             WHERE provider_id = ?1 AND app_type = ?2",
-            rusqlite::params![provider_id, app_type],
-            |row| Ok(row.get::<_, i64>(0)? as u32),
-        );
+            // 先查询当前状态
+            let current = conn.query_row(
+                "SELECT consecutive_failures FROM provider_health
+                 WHERE provider_id = ?1 AND app_type = ?2",
+                rusqlite::params![&provider_id, &app_type],
+                |row| Ok(row.get::<_, i64>(0)? as u32),
+            );
 
-        let (is_healthy, consecutive_failures) = if success {
-            // 成功：重置失败计数
-            (1, 0)
-        } else {
-            // 失败：增加失败计数
-            let failures = current.unwrap_or(0) + 1;
-            // 使用传入的阈值而非硬编码
-            let healthy = if failures >= failure_threshold { 0 } else { 1 };
-            (healthy, failures)
-        };
+            let (is_healthy, consecutive_failures) = if success {
+                // 成功：重置失败计数
+                (1, 0)
+            } else {
+                // 失败：增加失败计数
+                let failures = current.unwrap_or(0) + 1;
+                // 使用传入的阈值而非硬编码
+                let healthy = if failures >= failure_threshold { 0 } else { 1 };
+                (healthy, failures)
+            };
 
-        let (last_success_at, last_failure_at) = if success {
-            (Some(now.clone()), None)
-        } else {
-            (None, Some(now.clone()))
-        };
+            let (last_success_at, last_failure_at) = if success {
+                (Some(now.clone()), None)
+            } else {
+                (None, Some(now.clone()))
+            };
 
-        // UPSERT
-        conn.execute(
-            "INSERT OR REPLACE INTO provider_health
-             (provider_id, app_type, is_healthy, consecutive_failures,
-              last_success_at, last_failure_at, last_error, updated_at)
-             VALUES (?1, ?2, ?3, ?4,
-                     COALESCE(?5, (SELECT last_success_at FROM provider_health
-                                   WHERE provider_id = ?1 AND app_type = ?2)),
-                     COALESCE(?6, (SELECT last_failure_at FROM provider_health
-                                   WHERE provider_id = ?1 AND app_type = ?2)),
-                     ?7, ?8)",
-            rusqlite::params![
-                provider_id,
-                app_type,
-                is_healthy,
-                consecutive_failures as i64,
-                last_success_at,
-                last_failure_at,
-                error_msg,
-                &now,
-            ],
-        )
-        .map_err(|e| AppError::Database(e.to_string()))?;
+            // UPSERT
+            conn.execute(
+                "INSERT OR REPLACE INTO provider_health
+                 (provider_id, app_type, is_healthy, consecutive_failures,
+                  last_success_at, last_failure_at, last_error, updated_at)
+                 VALUES (?1, ?2, ?3, ?4,
+                         COALESCE(?5, (SELECT last_success_at FROM provider_health
+                                       WHERE provider_id = ?1 AND app_type = ?2)),
+                         COALESCE(?6, (SELECT last_failure_at FROM provider_health
+                                       WHERE provider_id = ?1 AND app_type = ?2)),
+                         ?7, ?8)",
+                rusqlite::params![
+                    &provider_id,
+                    &app_type,
+                    is_healthy,
+                    consecutive_failures as i64,
+                    last_success_at,
+                    last_failure_at,
+                    error_msg,
+                    &now,
+                ],
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
 
-        Ok(())
+            Ok(())
+        })
+        .await
     }
 
     /// 重置Provider健康状态
@@ -704,42 +845,50 @@ impl Database {
         provider_id: &str,
         app_type: &str,
     ) -> Result<(), AppError> {
-        let conn = lock_conn!(self.conn);
+        let provider_id = provider_id.to_string();
+        let app_type = app_type.to_string();
 
-        conn.execute(
-            "DELETE FROM provider_health WHERE provider_id = ?1 AND app_type = ?2",
-            rusqlite::params![provider_id, app_type],
-        )
-        .map_err(|e| AppError::Database(e.to_string()))?;
+        self.spawn_write(move |conn| {
+            conn.execute(
+                "DELETE FROM provider_health WHERE provider_id = ?1 AND app_type = ?2",
+                rusqlite::params![&provider_id, &app_type],
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
 
-        log::debug!("Reset health status for provider {provider_id} (app: {app_type})");
+            log::debug!("Reset health status for provider {provider_id} (app: {app_type})");
 
-        Ok(())
+            Ok(())
+        })
+        .await
     }
 
     /// 清空指定应用的健康状态（关闭单个代理时使用）
     pub async fn clear_provider_health_for_app(&self, app_type: &str) -> Result<(), AppError> {
-        let conn = lock_conn!(self.conn);
+        let app_type = app_type.to_string();
 
-        conn.execute(
-            "DELETE FROM provider_health WHERE app_type = ?1",
-            [app_type],
-        )
-        .map_err(|e| AppError::Database(e.to_string()))?;
+        self.spawn_write(move |conn| {
+            conn.execute(
+                "DELETE FROM provider_health WHERE app_type = ?1",
+                [&app_type],
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
 
-        log::debug!("Cleared provider health records for app {app_type}");
-        Ok(())
+            log::debug!("Cleared provider health records for app {app_type}");
+            Ok(())
+        })
+        .await
     }
 
     /// 清空所有Provider健康状态（代理停止时调用）
     pub async fn clear_all_provider_health(&self) -> Result<(), AppError> {
-        let conn = lock_conn!(self.conn);
+        self.spawn_write(|conn| {
+            conn.execute("DELETE FROM provider_health", [])
+                .map_err(|e| AppError::Database(e.to_string()))?;
 
-        conn.execute("DELETE FROM provider_health", [])
-            .map_err(|e| AppError::Database(e.to_string()))?;
-
-        log::debug!("Cleared all provider health records");
-        Ok(())
+            log::debug!("Cleared all provider health records");
+            Ok(())
+        })
+        .await
     }
 
     // ==================== Circuit Breaker Config (Legacy Compatibility) ====================
@@ -751,35 +900,35 @@ impl Database {
     pub async fn get_circuit_breaker_config(
         &self,
     ) -> Result<crate::proxy::circuit_breaker::CircuitBreakerConfig, AppError> {
-        // 使用 block 限制 conn 的作用域，避免跨 await 持有锁
-        let result = {
-            let conn = lock_conn!(self.conn);
-            conn.query_row(
-                "SELECT circuit_failure_threshold, circuit_success_threshold, circuit_timeout_seconds,
-                        circuit_error_rate_threshold, circuit_min_requests
-                 FROM proxy_config WHERE app_type = 'claude'",
-                [],
-                |row| {
-                    Ok(crate::proxy::circuit_breaker::CircuitBreakerConfig {
-                        failure_threshold: row.get::<_, i32>(0)? as u32,
-                        success_threshold: row.get::<_, i32>(1)? as u32,
-                        timeout_seconds: row.get::<_, i64>(2)? as u64,
-                        error_rate_threshold: row.get(3)?,
-                        min_requests: row.get::<_, i32>(4)? as u32,
-                    })
-                },
-            )
-        };
-        // conn 已在 block 结束时释放
+        let result = self
+            .spawn_read(|conn| {
+                conn.query_row(
+                    "SELECT circuit_failure_threshold, circuit_success_threshold, circuit_timeout_seconds,
+                            circuit_error_rate_threshold, circuit_min_requests
+                     FROM proxy_config WHERE app_type = 'claude'",
+                    [],
+                    |row| {
+                        Ok(crate::proxy::circuit_breaker::CircuitBreakerConfig {
+                            failure_threshold: row.get::<_, i32>(0)? as u32,
+                            success_threshold: row.get::<_, i32>(1)? as u32,
+                            timeout_seconds: row.get::<_, i64>(2)? as u64,
+                            error_rate_threshold: row.get(3)?,
+                            min_requests: row.get::<_, i32>(4)? as u32,
+                        })
+                    },
+                )
+                .optional()
+                .map_err(|e| AppError::Database(e.to_string()))
+            })
+            .await?;
 
         match result {
-            Ok(config) => Ok(config),
-            Err(rusqlite::Error::QueryReturnedNoRows) => {
+            Some(config) => Ok(config),
+            None => {
                 // 如果不存在，初始化默认配置
                 self.init_proxy_config_rows().await?;
                 Ok(crate::proxy::circuit_breaker::CircuitBreakerConfig::default())
             }
-            Err(e) => Err(AppError::Database(e.to_string())),
         }
     }
 
@@ -791,28 +940,31 @@ impl Database {
         &self,
         config: &crate::proxy::circuit_breaker::CircuitBreakerConfig,
     ) -> Result<(), AppError> {
-        let conn = lock_conn!(self.conn);
+        let config = config.clone();
 
-        // 更新所有三行的熔断器配置
-        conn.execute(
-            "UPDATE proxy_config SET
-                circuit_failure_threshold = ?1,
-                circuit_success_threshold = ?2,
-                circuit_timeout_seconds = ?3,
-                circuit_error_rate_threshold = ?4,
-                circuit_min_requests = ?5,
-                updated_at = datetime('now')",
-            rusqlite::params![
-                config.failure_threshold as i32,
-                config.success_threshold as i32,
-                config.timeout_seconds as i64,
-                config.error_rate_threshold,
-                config.min_requests as i32,
-            ],
-        )
-        .map_err(|e| AppError::Database(e.to_string()))?;
+        self.spawn_write(move |conn| {
+            // 更新所有三行的熔断器配置
+            conn.execute(
+                "UPDATE proxy_config SET
+                    circuit_failure_threshold = ?1,
+                    circuit_success_threshold = ?2,
+                    circuit_timeout_seconds = ?3,
+                    circuit_error_rate_threshold = ?4,
+                    circuit_min_requests = ?5,
+                    updated_at = datetime('now')",
+                rusqlite::params![
+                    config.failure_threshold as i32,
+                    config.success_threshold as i32,
+                    config.timeout_seconds as i64,
+                    config.error_rate_threshold,
+                    config.min_requests as i32,
+                ],
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
 
-        Ok(())
+            Ok(())
+        })
+        .await
     }
 
     // ==================== Live Backup ====================
@@ -823,77 +975,87 @@ impl Database {
         app_type: &str,
         config_json: &str,
     ) -> Result<(), AppError> {
-        let conn = lock_conn!(self.conn);
-        let now = chrono::Utc::now().to_rfc3339();
+        let app_type = app_type.to_string();
+        let config_json = config_json.to_string();
 
-        conn.execute(
-            "INSERT OR REPLACE INTO proxy_live_backup (app_type, original_config, backed_up_at)
-             VALUES (?1, ?2, ?3)",
-            rusqlite::params![app_type, config_json, now],
-        )
-        .map_err(|e| AppError::Database(e.to_string()))?;
+        self.spawn_write(move |conn| {
+            let now = chrono::Utc::now().to_rfc3339();
 
-        log::info!("已备份 {app_type} Live 配置");
-        Ok(())
+            conn.execute(
+                "INSERT OR REPLACE INTO proxy_live_backup (app_type, original_config, backed_up_at)
+                 VALUES (?1, ?2, ?3)",
+                rusqlite::params![&app_type, config_json, now],
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
+
+            log::info!("已备份 {app_type} Live 配置");
+            Ok(())
+        })
+        .await
     }
 
     /// 检查是否存在任意 Live 配置备份
     pub async fn has_any_live_backup(&self) -> Result<bool, AppError> {
-        let conn = lock_conn!(self.conn);
-        let count: i64 = conn
-            .query_row("SELECT COUNT(*) FROM proxy_live_backup", [], |row| {
-                row.get(0)
-            })
-            .map_err(|e| AppError::Database(e.to_string()))?;
-        Ok(count > 0)
+        self.spawn_read(|conn| {
+            let count: i64 = conn
+                .query_row("SELECT COUNT(*) FROM proxy_live_backup", [], |row| {
+                    row.get(0)
+                })
+                .map_err(|e| AppError::Database(e.to_string()))?;
+            Ok(count > 0)
+        })
+        .await
     }
 
     /// 获取 Live 配置备份
     pub async fn get_live_backup(&self, app_type: &str) -> Result<Option<LiveBackup>, AppError> {
-        let conn = lock_conn!(self.conn);
+        let app_type = app_type.to_string();
 
-        let result = conn.query_row(
-            "SELECT app_type, original_config, backed_up_at FROM proxy_live_backup WHERE app_type = ?1",
-            rusqlite::params![app_type],
-            |row| {
-                Ok(LiveBackup {
-                    app_type: row.get(0)?,
-                    original_config: row.get(1)?,
-                    backed_up_at: row.get(2)?,
-                })
-            },
-        );
-
-        match result {
-            Ok(backup) => Ok(Some(backup)),
-            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
-            Err(e) => Err(AppError::Database(e.to_string())),
-        }
+        self.spawn_read(move |conn| {
+            conn.query_row(
+                "SELECT app_type, original_config, backed_up_at FROM proxy_live_backup WHERE app_type = ?1",
+                rusqlite::params![app_type],
+                |row| {
+                    Ok(LiveBackup {
+                        app_type: row.get(0)?,
+                        original_config: row.get(1)?,
+                        backed_up_at: row.get(2)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(|e| AppError::Database(e.to_string()))
+        })
+        .await
     }
 
     /// 删除 Live 配置备份
     pub async fn delete_live_backup(&self, app_type: &str) -> Result<(), AppError> {
-        let conn = lock_conn!(self.conn);
+        let app_type = app_type.to_string();
 
-        conn.execute(
-            "DELETE FROM proxy_live_backup WHERE app_type = ?1",
-            rusqlite::params![app_type],
-        )
-        .map_err(|e| AppError::Database(e.to_string()))?;
+        self.spawn_write(move |conn| {
+            conn.execute(
+                "DELETE FROM proxy_live_backup WHERE app_type = ?1",
+                rusqlite::params![&app_type],
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
 
-        log::info!("已删除 {app_type} Live 配置备份");
-        Ok(())
+            log::info!("已删除 {app_type} Live 配置备份");
+            Ok(())
+        })
+        .await
     }
 
     /// 删除所有 Live 配置备份
     pub async fn delete_all_live_backups(&self) -> Result<(), AppError> {
-        let conn = lock_conn!(self.conn);
+        self.spawn_write(|conn| {
+            conn.execute("DELETE FROM proxy_live_backup", [])
+                .map_err(|e| AppError::Database(e.to_string()))?;
 
-        conn.execute("DELETE FROM proxy_live_backup", [])
-            .map_err(|e| AppError::Database(e.to_string()))?;
-
-        log::info!("已删除所有 Live 配置备份");
-        Ok(())
+            log::info!("已删除所有 Live 配置备份");
+            Ok(())
+        })
+        .await
     }
 
     // ==================== Sync Methods for Tray Menu ====================
@@ -903,16 +1065,16 @@ impl Database {
     /// 用于托盘菜单构建等同步场景
     /// 返回 (enabled, auto_failover_enabled)
     pub fn get_proxy_flags_sync(&self, app_type: &str) -> (bool, bool) {
-        let conn = match self.conn.lock() {
-            Ok(c) => c,
-            Err(_) => return (false, false),
-        };
-
-        conn.query_row(
-            "SELECT enabled, auto_failover_enabled FROM proxy_config WHERE app_type = ?1",
-            [app_type],
-            |row| Ok((row.get::<_, i32>(0)? != 0, row.get::<_, i32>(1)? != 0)),
-        )
+        self.with_read_conn(|conn| {
+            let flags = conn
+                .query_row(
+                    "SELECT enabled, auto_failover_enabled FROM proxy_config WHERE app_type = ?1",
+                    [app_type],
+                    |row| Ok((row.get::<_, i32>(0)? != 0, row.get::<_, i32>(1)? != 0)),
+                )
+                .unwrap_or((false, false));
+            Ok(flags)
+        })
         .unwrap_or((false, false))
     }
 

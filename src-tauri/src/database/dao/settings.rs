@@ -15,22 +15,23 @@ impl Database {
 
     /// 获取设置值
     pub fn get_setting(&self, key: &str) -> Result<Option<String>, AppError> {
-        let conn = lock_conn!(self.conn);
-        let mut stmt = conn
-            .prepare("SELECT value FROM settings WHERE key = ?1")
-            .map_err(|e| AppError::Database(e.to_string()))?;
+        self.with_read_conn(|conn| {
+            let mut stmt = conn
+                .prepare("SELECT value FROM settings WHERE key = ?1")
+                .map_err(|e| AppError::Database(e.to_string()))?;
 
-        let mut rows = stmt
-            .query(params![key])
-            .map_err(|e| AppError::Database(e.to_string()))?;
+            let mut rows = stmt
+                .query(params![key])
+                .map_err(|e| AppError::Database(e.to_string()))?;
 
-        if let Some(row) = rows.next().map_err(|e| AppError::Database(e.to_string()))? {
-            Ok(Some(
-                row.get(0).map_err(|e| AppError::Database(e.to_string()))?,
-            ))
-        } else {
-            Ok(None)
-        }
+            if let Some(row) = rows.next().map_err(|e| AppError::Database(e.to_string()))? {
+                Ok(Some(
+                    row.get(0).map_err(|e| AppError::Database(e.to_string()))?,
+                ))
+            } else {
+                Ok(None)
+            }
+        })
     }
 
     /// 以布尔语义读取 flag：`"true"` 或 `"1"` → true，其它全部 false。

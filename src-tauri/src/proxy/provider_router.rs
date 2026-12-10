@@ -7,6 +7,7 @@ use crate::database::Database;
 use crate::error::AppError;
 use crate::provider::Provider;
 use crate::proxy::circuit_breaker::{AllowResult, CircuitBreaker, CircuitBreakerConfig};
+use crate::proxy::types::AppProxyConfig;
 use std::collections::HashMap;
 use std::str::FromStr;
 use std::sync::Arc;
@@ -43,78 +44,121 @@ impl ProviderRouter {
     /// - 故障转移关闭时：仅返回当前供应商
     /// - 故障转移开启时：仅使用故障转移队列，按队列顺序依次尝试（P1 → P2 → ...）
     pub async fn select_providers(&self, app_type: &str) -> Result<Vec<Provider>, AppError> {
+        let app_config = match self.db.get_proxy_config_for_app(app_type).await {
+            Ok(config) => Some(config),
+            Err(e) => {
+                log::error!("[{app_type}] 读取 proxy_config 失败: {e}，默认禁用故障转移");
+                None
+            }
+        };
+        self.select_providers_with_config(app_type, app_config.as_ref())
+            .await
+    }
+
+    /// 使用已加载的 `AppProxyConfig` 选择可用的供应商，避免重复查询 `proxy_config`。
+    ///
+    /// 所有 SQLite 读取在单个 `spawn_blocking` 读单元中通过只读连接池完成，不阻塞 Tokio worker。
+    pub async fn select_providers_with_config(
+        &self,
+        app_type: &str,
+        app_config: Option<&AppProxyConfig>,
+    ) -> Result<Vec<Provider>, AppError> {
+        let auto_failover_enabled = app_config
+            .map(|config| config.auto_failover_enabled)
+            .unwrap_or(false);
+        let app_type_owned = app_type.to_string();
+
+        enum RoutingCandidates {
+            Single(Box<Provider>),
+            FailoverQueue(Vec<Provider>),
+            Empty,
+        }
+
+        let candidates = self
+            .db
+            .run_blocking(move |db| {
+                let current_id = AppType::from_str(&app_type_owned)
+                    .ok()
+                    .and_then(|app_enum| {
+                        crate::settings::get_effective_current_provider(db, &app_enum)
+                            .ok()
+                            .flatten()
+                    })
+                    .or_else(|| db.get_current_provider(&app_type_owned).ok().flatten());
+                let current_provider = current_id
+                    .as_deref()
+                    .map(|id| db.get_provider_by_id(id, &app_type_owned))
+                    .transpose()?
+                    .flatten();
+
+                if auto_failover_enabled
+                    && current_provider.as_ref().is_some_and(|provider| {
+                        !provider_supports_failover(&app_type_owned, provider)
+                    })
+                {
+                    // A selected Codex Official account is an explicit account choice.
+                    // Keep it as a single route even if an old failover setting remains
+                    // enabled; retrying would reuse its inbound token for another card.
+                    Ok(RoutingCandidates::Single(Box::new(
+                        current_provider.expect("checked above"),
+                    )))
+                } else if auto_failover_enabled {
+                    // 故障转移开启：仅按队列顺序依次尝试（P1 → P2 → ...）
+                    let all_providers = db.get_all_providers(&app_type_owned)?;
+
+                    // 使用 DAO 返回的排序结果，确保和前端展示一致
+                    let ordered_ids: Vec<String> = db
+                        .get_failover_queue(&app_type_owned)?
+                        .into_iter()
+                        .map(|item| item.provider_id)
+                        .collect();
+
+                    let mut queue = Vec::with_capacity(ordered_ids.len());
+                    for provider_id in ordered_ids {
+                        let Some(provider) = all_providers.get(&provider_id).cloned() else {
+                            continue;
+                        };
+                        if !provider_supports_failover(&app_type_owned, &provider) {
+                            continue;
+                        }
+                        queue.push(provider);
+                    }
+                    Ok(RoutingCandidates::FailoverQueue(queue))
+                } else {
+                    // 故障转移关闭：仅使用当前供应商，跳过熔断器检查
+                    match current_provider {
+                        Some(current) => Ok(RoutingCandidates::Single(Box::new(current))),
+                        None => Ok(RoutingCandidates::Empty),
+                    }
+                }
+            })
+            .await?;
+
         let mut result = Vec::new();
         let mut total_providers = 0usize;
         let mut circuit_open_count = 0usize;
-        let current_id = AppType::from_str(app_type)
-            .ok()
-            .and_then(|app_enum| {
-                crate::settings::get_effective_current_provider(&self.db, &app_enum)
-                    .ok()
-                    .flatten()
-            })
-            .or_else(|| self.db.get_current_provider(app_type).ok().flatten());
-        let current_provider = current_id
-            .as_deref()
-            .map(|id| self.db.get_provider_by_id(id, app_type))
-            .transpose()?
-            .flatten();
 
-        // 检查该应用的自动故障转移开关是否开启（从 proxy_config 表读取）
-        let auto_failover_enabled = match self.db.get_proxy_config_for_app(app_type).await {
-            Ok(config) => config.auto_failover_enabled,
-            Err(e) => {
-                log::error!("[{app_type}] 读取 proxy_config 失败: {e}，默认禁用故障转移");
-                false
-            }
-        };
-
-        if auto_failover_enabled
-            && current_provider
-                .as_ref()
-                .is_some_and(|provider| !provider_supports_failover(app_type, provider))
-        {
-            // A selected Codex Official account is an explicit account choice.
-            // Keep it as a single route even if an old failover setting remains
-            // enabled; retrying would reuse its inbound token for another card.
-            total_providers = 1;
-            result.push(current_provider.expect("checked above"));
-        } else if auto_failover_enabled {
-            // 故障转移开启：仅按队列顺序依次尝试（P1 → P2 → ...）
-            let all_providers = self.db.get_all_providers(app_type)?;
-
-            // 使用 DAO 返回的排序结果，确保和前端展示一致
-            let ordered_ids: Vec<String> = self
-                .db
-                .get_failover_queue(app_type)?
-                .into_iter()
-                .map(|item| item.provider_id)
-                .collect();
-
-            for provider_id in ordered_ids {
-                let Some(provider) = all_providers.get(&provider_id).cloned() else {
-                    continue;
-                };
-                if !provider_supports_failover(app_type, &provider) {
-                    continue;
-                }
-                total_providers += 1;
-
-                let circuit_key = format!("{app_type}:{}", provider.id);
-                let breaker = self.get_or_create_circuit_breaker(&circuit_key).await;
-
-                if breaker.is_available().await {
-                    result.push(provider);
-                } else {
-                    circuit_open_count += 1;
-                }
-            }
-        } else {
-            // 故障转移关闭：仅使用当前供应商，跳过熔断器检查
-            if let Some(current) = current_provider {
+        match candidates {
+            RoutingCandidates::Single(provider) => {
                 total_providers = 1;
-                result.push(current);
+                result.push(*provider);
             }
+            RoutingCandidates::FailoverQueue(queue) => {
+                for provider in queue {
+                    total_providers += 1;
+                    let circuit_key = format!("{app_type}:{}", provider.id);
+                    let breaker = self
+                        .get_or_create_circuit_breaker_with_config(&circuit_key, app_config)
+                        .await;
+
+                    if breaker.is_available().await {
+                        result.push(provider);
+                    } else {
+                        circuit_open_count += 1;
+                    }
+                }
+            }
+            RoutingCandidates::Empty => {}
         }
 
         if result.is_empty() {
@@ -145,6 +189,7 @@ impl ProviderRouter {
     }
 
     /// 记录供应商请求结果
+    #[allow(dead_code)]
     pub async fn record_result(
         &self,
         provider_id: &str,
@@ -153,15 +198,41 @@ impl ProviderRouter {
         success: bool,
         error_msg: Option<String>,
     ) -> Result<(), AppError> {
-        // 1. 按应用独立获取熔断器配置
-        let failure_threshold = match self.db.get_proxy_config_for_app(app_type).await {
-            Ok(app_config) => app_config.circuit_failure_threshold,
-            Err(_) => 5, // 默认值
+        self.record_result_with_config(
+            provider_id,
+            app_type,
+            used_half_open_permit,
+            success,
+            error_msg,
+            None,
+        )
+        .await
+    }
+
+    /// 使用已加载的 `AppProxyConfig` 记录供应商请求结果，避免重复查询 `proxy_config`。
+    pub async fn record_result_with_config(
+        &self,
+        provider_id: &str,
+        app_type: &str,
+        used_half_open_permit: bool,
+        success: bool,
+        error_msg: Option<String>,
+        app_config: Option<&AppProxyConfig>,
+    ) -> Result<(), AppError> {
+        // 1. 按应用独立获取熔断器配置（优先复用调用方传入的配置）
+        let failure_threshold = match app_config {
+            Some(config) => config.circuit_failure_threshold,
+            None => match self.db.get_proxy_config_for_app(app_type).await {
+                Ok(config) => config.circuit_failure_threshold,
+                Err(_) => 5, // 默认值
+            },
         };
 
         // 2. 更新熔断器状态
         let circuit_key = format!("{app_type}:{provider_id}");
-        let breaker = self.get_or_create_circuit_breaker(&circuit_key).await;
+        let breaker = self
+            .get_or_create_circuit_breaker_with_config(&circuit_key, app_config)
+            .await;
 
         if success {
             breaker.record_success(used_half_open_permit).await;
@@ -253,6 +324,15 @@ impl ProviderRouter {
 
     /// 获取或创建熔断器
     async fn get_or_create_circuit_breaker(&self, key: &str) -> Arc<CircuitBreaker> {
+        self.get_or_create_circuit_breaker_with_config(key, None)
+            .await
+    }
+
+    async fn get_or_create_circuit_breaker_with_config(
+        &self,
+        key: &str,
+        app_config: Option<&AppProxyConfig>,
+    ) -> Arc<CircuitBreaker> {
         // 先尝试读锁获取
         {
             let breakers = self.circuit_breakers.read().await;
@@ -261,28 +341,38 @@ impl ProviderRouter {
             }
         }
 
-        // 如果不存在，获取写锁创建
-        let mut breakers = self.circuit_breakers.write().await;
-
-        // 双重检查，防止竞争条件
-        if let Some(breaker) = breakers.get(key) {
-            return breaker.clone();
-        }
-
-        // 从 key 中提取 app_type (格式: "app_type:provider_id")
-        let app_type = key.split(':').next().unwrap_or("claude");
-
-        // 按应用独立读取熔断器配置
-        let config = match self.db.get_proxy_config_for_app(app_type).await {
-            Ok(app_config) => crate::proxy::circuit_breaker::CircuitBreakerConfig {
+        // 如果不存在，先按需加载配置（不持有写锁执行 DB IO）
+        let config = match app_config {
+            Some(app_config) => crate::proxy::circuit_breaker::CircuitBreakerConfig {
                 failure_threshold: app_config.circuit_failure_threshold,
                 success_threshold: app_config.circuit_success_threshold,
                 timeout_seconds: app_config.circuit_timeout_seconds as u64,
                 error_rate_threshold: app_config.circuit_error_rate_threshold,
                 min_requests: app_config.circuit_min_requests,
             },
-            Err(_) => crate::proxy::circuit_breaker::CircuitBreakerConfig::default(),
+            None => {
+                // 从 key 中提取 app_type (格式: "app_type:provider_id")
+                let app_type = key.split(':').next().unwrap_or("claude");
+                match self.db.get_proxy_config_for_app(app_type).await {
+                    Ok(app_config) => crate::proxy::circuit_breaker::CircuitBreakerConfig {
+                        failure_threshold: app_config.circuit_failure_threshold,
+                        success_threshold: app_config.circuit_success_threshold,
+                        timeout_seconds: app_config.circuit_timeout_seconds as u64,
+                        error_rate_threshold: app_config.circuit_error_rate_threshold,
+                        min_requests: app_config.circuit_min_requests,
+                    },
+                    Err(_) => crate::proxy::circuit_breaker::CircuitBreakerConfig::default(),
+                }
+            }
         };
+
+        // 获取写锁创建
+        let mut breakers = self.circuit_breakers.write().await;
+
+        // 双重检查，防止竞争条件
+        if let Some(breaker) = breakers.get(key) {
+            return breaker.clone();
+        }
 
         let breaker = Arc::new(CircuitBreaker::new(config));
         breakers.insert(key.to_string(), breaker.clone());
@@ -633,5 +723,124 @@ mod tests {
         let third = router.allow_provider_request("a", "claude").await;
         assert!(third.allowed);
         assert!(third.used_half_open_permit);
+    }
+
+    fn percentile_ms(samples: &[u128], pct: f64) -> f64 {
+        if samples.is_empty() {
+            return 0.0;
+        }
+        let mut sorted = samples.to_vec();
+        sorted.sort_unstable();
+        let idx = ((pct / 100.0) * (sorted.len().saturating_sub(1) as f64)).round() as usize;
+        sorted[idx.min(sorted.len() - 1)] as f64 / 1000.0
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[serial]
+    #[ignore = "concurrency benchmark; run with --ignored --nocapture"]
+    async fn bench_proxy_routing_under_write_contention() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::time::{Duration, Instant};
+
+        let _home = TempHome::new();
+        let db = Arc::new(Database::init().expect("init file-backed db"));
+
+        let mut provider_a =
+            Provider::with_id("a".to_string(), "Provider A".to_string(), json!({}), None);
+        provider_a.sort_index = Some(1);
+        let mut provider_b =
+            Provider::with_id("b".to_string(), "Provider B".to_string(), json!({}), None);
+        provider_b.sort_index = Some(2);
+        db.save_provider("claude", &provider_a).unwrap();
+        db.save_provider("claude", &provider_b).unwrap();
+        db.set_current_provider("claude", "a").unwrap();
+        db.add_to_failover_queue("claude", "a").unwrap();
+        db.add_to_failover_queue("claude", "b").unwrap();
+
+        let mut config = db.get_proxy_config_for_app("claude").await.unwrap();
+        config.auto_failover_enabled = true;
+        db.update_proxy_config_for_app(config).await.unwrap();
+
+        let router = Arc::new(ProviderRouter::new(db.clone()));
+        let stop = Arc::new(AtomicBool::new(false));
+
+        // Sustained background writer holding db.conn for 40ms per write burst
+        let writer_db = db.clone();
+        let writer_stop = stop.clone();
+        let writer = tokio::task::spawn_blocking(move || {
+            let mut n = 0i64;
+            while !writer_stop.load(Ordering::Relaxed) {
+                {
+                    let conn = writer_db.conn.lock().expect("lock write conn");
+                    conn.execute(
+                        "INSERT OR REPLACE INTO settings (key, value) VALUES ('bench_tick', ?1)",
+                        [n.to_string()],
+                    )
+                    .expect("write tick");
+                    std::thread::sleep(Duration::from_millis(40));
+                }
+                n += 1;
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        });
+
+        // Tokio worker timer jitter monitor (5ms interval)
+        let jitter_stop = stop.clone();
+        let jitter_task = tokio::spawn(async move {
+            let target = Duration::from_millis(5);
+            let mut jitters_us = Vec::new();
+            while !jitter_stop.load(Ordering::Relaxed) {
+                let start = Instant::now();
+                tokio::time::sleep(target).await;
+                let overshoot = start.elapsed().saturating_sub(target);
+                jitters_us.push(overshoot.as_micros());
+            }
+            jitters_us
+        });
+
+        // Parallel proxy routing tasks
+        let mut workers = Vec::new();
+        for _ in 0..4 {
+            let r = router.clone();
+            let d = db.clone();
+            workers.push(tokio::spawn(async move {
+                let mut latencies_us = Vec::with_capacity(20);
+                for _ in 0..20 {
+                    let t0 = Instant::now();
+                    let _cfg = d.get_proxy_config_for_app("claude").await.unwrap();
+                    let providers = r.select_providers("claude").await.unwrap();
+                    assert_eq!(providers.len(), 2);
+                    latencies_us.push(t0.elapsed().as_micros());
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                latencies_us
+            }));
+        }
+
+        let mut all_latencies_us = Vec::new();
+        for w in workers {
+            all_latencies_us.extend(w.await.unwrap());
+        }
+
+        stop.store(true, Ordering::Relaxed);
+        let jitters_us = jitter_task.await.unwrap();
+        writer.await.unwrap();
+
+        println!(
+            "BENCH_RESULT routing_ms p50={:.2} p95={:.2} p99={:.2} max={:.2} (n={})",
+            percentile_ms(&all_latencies_us, 50.0),
+            percentile_ms(&all_latencies_us, 95.0),
+            percentile_ms(&all_latencies_us, 99.0),
+            percentile_ms(&all_latencies_us, 100.0),
+            all_latencies_us.len(),
+        );
+        println!(
+            "BENCH_RESULT timer_jitter_ms p50={:.2} p95={:.2} p99={:.2} max={:.2} (n={})",
+            percentile_ms(&jitters_us, 50.0),
+            percentile_ms(&jitters_us, 95.0),
+            percentile_ms(&jitters_us, 99.0),
+            percentile_ms(&jitters_us, 100.0),
+            jitters_us.len(),
+        );
     }
 }

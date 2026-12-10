@@ -374,20 +374,21 @@ impl<'a> UsageLogger<'a> {
 
     /// 获取模型定价
     pub fn get_model_pricing(&self, model_id: &str) -> Result<Option<ModelPricing>, AppError> {
-        let conn = crate::database::lock_conn!(self.db.conn);
-        let row = find_model_pricing_row(&conn, model_id)?;
-        match row {
-            Some((input, output, cache_read, cache_creation)) => {
-                ModelPricing::from_strings(&input, &output, &cache_read, &cache_creation)
-                    .map(Some)
-                    .map_err(|e| AppError::Database(format!("解析定价数据失败: {e}")))
+        self.db.with_read_conn(|conn| {
+            let row = find_model_pricing_row(conn, model_id)?;
+            match row {
+                Some((input, output, cache_read, cache_creation)) => {
+                    ModelPricing::from_strings(&input, &output, &cache_read, &cache_creation)
+                        .map(Some)
+                        .map_err(|e| AppError::Database(format!("解析定价数据失败: {e}")))
+                }
+                None => Ok(None),
             }
-            None => Ok(None),
-        }
+        })
     }
 
-    /// 获取有效的倍率与计费模式来源（供应商优先，未配置则回退全局默认）
-    pub async fn resolve_pricing_config(
+    /// 同步获取有效的倍率与计费模式来源（供阻塞任务线程使用，读取走读连接池）
+    pub fn resolve_pricing_config_sync(
         &self,
         provider_id: &str,
         app_type: &str,
@@ -401,6 +402,49 @@ impl<'a> UsageLogger<'a> {
             app_type
         };
         let default_multiplier_raw =
+            match self.db.get_default_cost_multiplier_sync(default_app_type) {
+                Ok(value) => value,
+                Err(e) => {
+                    log::warn!("[USG-003] 获取默认倍率失败 (app_type={app_type}): {e}");
+                    "1".to_string()
+                }
+            };
+        let default_pricing_source_raw =
+            match self.db.get_pricing_model_source_sync(default_app_type) {
+                Ok(value) => value,
+                Err(e) => {
+                    log::warn!("[USG-003] 获取默认计费模式失败 (app_type={app_type}): {e}");
+                    PRICING_SOURCE_RESPONSE.to_string()
+                }
+            };
+        let provider = self
+            .db
+            .get_provider_by_id(provider_id, app_type)
+            .ok()
+            .flatten();
+
+        Self::finalize_pricing_config(
+            provider_id,
+            app_type,
+            &default_multiplier_raw,
+            default_pricing_source_raw,
+            provider,
+        )
+    }
+
+    /// 获取有效的倍率与计费模式来源（供应商优先，未配置则回退全局默认）
+    #[allow(dead_code)]
+    pub async fn resolve_pricing_config(
+        &self,
+        provider_id: &str,
+        app_type: &str,
+    ) -> (Decimal, String) {
+        let default_app_type = if app_type == "claude-desktop" {
+            "claude"
+        } else {
+            app_type
+        };
+        let default_multiplier_raw =
             match self.db.get_default_cost_multiplier(default_app_type).await {
                 Ok(value) => value,
                 Err(e) => {
@@ -408,7 +452,38 @@ impl<'a> UsageLogger<'a> {
                     "1".to_string()
                 }
             };
-        let default_multiplier = match Decimal::from_str(&default_multiplier_raw) {
+        let default_pricing_source_raw =
+            match self.db.get_pricing_model_source(default_app_type).await {
+                Ok(value) => value,
+                Err(e) => {
+                    log::warn!("[USG-003] 获取默认计费模式失败 (app_type={app_type}): {e}");
+                    PRICING_SOURCE_RESPONSE.to_string()
+                }
+            };
+
+        let provider = self
+            .db
+            .get_provider_by_id(provider_id, app_type)
+            .ok()
+            .flatten();
+
+        Self::finalize_pricing_config(
+            provider_id,
+            app_type,
+            &default_multiplier_raw,
+            default_pricing_source_raw,
+            provider,
+        )
+    }
+
+    fn finalize_pricing_config(
+        provider_id: &str,
+        app_type: &str,
+        default_multiplier_raw: &str,
+        default_pricing_source_raw: String,
+        provider: Option<crate::provider::Provider>,
+    ) -> (Decimal, String) {
+        let default_multiplier = match Decimal::from_str(default_multiplier_raw) {
             Ok(value) => value,
             Err(e) => {
                 log::warn!(
@@ -418,14 +493,6 @@ impl<'a> UsageLogger<'a> {
             }
         };
 
-        let default_pricing_source_raw =
-            match self.db.get_pricing_model_source(default_app_type).await {
-                Ok(value) => value,
-                Err(e) => {
-                    log::warn!("[USG-003] 获取默认计费模式失败 (app_type={app_type}): {e}");
-                    PRICING_SOURCE_RESPONSE.to_string()
-                }
-            };
         let default_pricing_source = if default_pricing_source_raw == PRICING_SOURCE_RESPONSE
             || default_pricing_source_raw == PRICING_SOURCE_REQUEST
         {
@@ -436,12 +503,6 @@ impl<'a> UsageLogger<'a> {
             );
             PRICING_SOURCE_RESPONSE.to_string()
         };
-
-        let provider = self
-            .db
-            .get_provider_by_id(provider_id, app_type)
-            .ok()
-            .flatten();
 
         let (provider_multiplier, provider_pricing_source) = provider
             .as_ref()
