@@ -1404,8 +1404,8 @@ function App() {
                 </div>
               )}
             {/* 弹性中段：空间不足时由 AppSwitcher 自行收纳溢出应用；
-                justify-end + overflow-hidden 只裁剪 resize 瞬间的过渡帧 */}
-            <div className="flex flex-1 min-w-0 items-center justify-end overflow-hidden py-4">
+                justify-end + overflow-x-clip overflow-y-visible 只水平裁剪 resize 瞬间的过渡帧，不裁剪外侧焦点环 */}
+            <div className="flex flex-1 min-w-0 items-center justify-end overflow-x-clip overflow-y-visible py-4">
               {currentView === "providers" && (
                 <AppSwitcher
                   activeApp={activeApp}
@@ -1686,22 +1686,18 @@ function App() {
                             </>
                           ) : (
                             <>
-                              <IconButton
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setCurrentView("skills")}
-                                className={cn(
-                                  "text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5",
-                                  "transition-all duration-200 ease-in-out overflow-hidden",
-                                  hasSkillsSupport
-                                    ? "opacity-100 w-8 scale-100 px-2"
-                                    : "opacity-0 w-0 scale-75 pointer-events-none px-0 -ml-1",
-                                )}
-                                label={t("skills.manage")}
-                                title={t("skills.manage")}
-                              >
-                                <Wrench className="flex-shrink-0 w-4 h-4" />
-                              </IconButton>
+                              {hasSkillsSupport && (
+                                <IconButton
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setCurrentView("skills")}
+                                  className="text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 w-8 px-2"
+                                  label={t("skills.manage")}
+                                  title={t("skills.manage")}
+                                >
+                                  <Wrench className="flex-shrink-0 w-4 h-4" />
+                                </IconButton>
+                              )}
                               <IconButton
                                 variant="ghost"
                                 size="sm"
@@ -1712,22 +1708,18 @@ function App() {
                               >
                                 <Book className="w-4 h-4" />
                               </IconButton>
-                              <IconButton
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setCurrentView("sessions")}
-                                className={cn(
-                                  "text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5",
-                                  "transition-all duration-200 ease-in-out overflow-hidden",
-                                  hasSessionSupport
-                                    ? "opacity-100 w-8 scale-100 px-2"
-                                    : "opacity-0 w-0 scale-75 pointer-events-none px-0 -ml-1",
-                                )}
-                                label={t("sessionManager.title")}
-                                title={t("sessionManager.title")}
-                              >
-                                <History className="flex-shrink-0 w-4 h-4" />
-                              </IconButton>
+                              {hasSessionSupport && (
+                                <IconButton
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setCurrentView("sessions")}
+                                  className="text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 w-8 px-2"
+                                  label={t("sessionManager.title")}
+                                  title={t("sessionManager.title")}
+                                >
+                                  <History className="flex-shrink-0 w-4 h-4" />
+                                </IconButton>
+                              )}
                               {hasMcpSupport && (
                                 <IconButton
                                   variant="ghost"
