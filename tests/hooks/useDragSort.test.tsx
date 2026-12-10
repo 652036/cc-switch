@@ -154,4 +154,97 @@ describe("useDragSort", () => {
 
     expect(updateSortOrderMock).not.toHaveBeenCalled();
   });
+
+  it("should move provider down via single-pointer moveProvider", async () => {
+    updateSortOrderMock.mockResolvedValue(true);
+    const { wrapper, queryClient } = createWrapper();
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries");
+
+    const { result } = renderHook(() => useDragSort(mockProviders, "claude"), {
+      wrapper,
+    });
+
+    await act(async () => {
+      await result.current.moveProvider("b", "down");
+    });
+
+    expect(updateSortOrderMock).toHaveBeenCalledWith(
+      [
+        { id: "a", sortIndex: 0 },
+        { id: "b", sortIndex: 1 },
+        { id: "c", sortIndex: 2 },
+      ],
+      "claude",
+    );
+    expect(invalidateSpy).toHaveBeenCalledWith({
+      queryKey: ["providers", "claude"],
+    });
+    expect(toastSuccessMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("should move provider up via single-pointer moveProvider", async () => {
+    updateSortOrderMock.mockResolvedValue(true);
+    const { wrapper } = createWrapper();
+
+    const { result } = renderHook(() => useDragSort(mockProviders, "claude"), {
+      wrapper,
+    });
+
+    await act(async () => {
+      await result.current.moveProvider("c", "up");
+    });
+
+    expect(updateSortOrderMock).toHaveBeenCalledWith(
+      [
+        { id: "b", sortIndex: 0 },
+        { id: "c", sortIndex: 1 },
+        { id: "a", sortIndex: 2 },
+      ],
+      "claude",
+    );
+  });
+
+  it("should ignore boundary moveProvider calls without calling API", async () => {
+    const { wrapper } = createWrapper();
+
+    const { result } = renderHook(() => useDragSort(mockProviders, "claude"), {
+      wrapper,
+    });
+
+    await act(async () => {
+      await result.current.moveProvider("b", "up");
+      await result.current.moveProvider("c", "down");
+      await result.current.moveProvider("missing", "up");
+    });
+
+    expect(updateSortOrderMock).not.toHaveBeenCalled();
+  });
+
+  it("should ignore concurrent moveProvider calls while a sort is pending", async () => {
+    let resolvePending: (value: boolean) => void = () => {};
+    updateSortOrderMock.mockImplementation(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolvePending = resolve;
+        }),
+    );
+    const { wrapper } = createWrapper();
+
+    const { result } = renderHook(() => useDragSort(mockProviders, "claude"), {
+      wrapper,
+    });
+
+    let firstPromise: Promise<void> | undefined;
+    await act(async () => {
+      firstPromise = result.current.moveProvider("b", "down");
+      await result.current.moveProvider("c", "up");
+    });
+
+    expect(updateSortOrderMock).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolvePending(true);
+      await firstPromise;
+    });
+  });
 });

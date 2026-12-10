@@ -91,8 +91,8 @@ export function RoutingActivationBrand({
         className={cn(
           "relative z-10 text-xl font-semibold transition-colors duration-500",
           active
-            ? "text-emerald-500 hover:text-emerald-600 dark:text-emerald-400 dark:hover:text-emerald-300"
-            : "text-blue-500 hover:text-blue-600 dark:text-blue-400 dark:hover:text-blue-300",
+            ? "text-emerald-700 hover:text-emerald-800 dark:text-emerald-400 dark:hover:text-emerald-300"
+            : "text-primary hover:text-primary/80",
         )}
         animate={
           showBurst

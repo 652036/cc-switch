@@ -42,7 +42,8 @@
     "deleting": "删除中...",
     "auto": "自动",
     "enabled": "已开启",
-    "notSet": "未设置"
+    "notSet": "未设置",
+    "skipToMainContent": "跳至主要内容"
   },
   "firstRunNotice": {
     "title": "欢迎使用 CC Switch",
@@ -192,7 +193,10 @@
         "apiKeyPlaceholder": "请输入 Gemini API Key"
       }
     },
-    "duplicateLiveIdsLoadFailed": "读取配置中的供应商标识失败，请先修复配置后再试"
+    "duplicateLiveIdsLoadFailed": "读取配置中的供应商标识失败，请先修复配置后再试",
+    "pageHeading": "{{app}} 供应商",
+    "moveUp": "上移",
+    "moveDown": "下移"
   },
   "claudeCode": {
     "needsRouting": "需要路由",
@@ -1071,7 +1075,8 @@
     }
   },
   "appSwitcher": {
-    "more": "更多应用"
+    "more": "更多应用",
+    "label": "切换应用"
   },
   "grokBuild": {
     "apiBackend": "API Backend",
@@ -1905,7 +1910,12 @@
       "syncNow": "立即同步"
     },
     "cacheReadCostPerMillion": "缓存读取成本 (每百万 tokens, USD)",
-    "cacheCreationCostPerMillion": "缓存写入成本 (每百万 tokens, USD)"
+    "cacheCreationCostPerMillion": "缓存写入成本 (每百万 tokens, USD)",
+    "showDataTable": "查看数据表",
+    "showChart": "查看图表",
+    "trendTableCaption": "使用趋势数据（{{range}}）",
+    "dateColumn": "时间",
+    "noTrendData": "当前时间范围内暂无使用数据。"
   },
   "usageScript": {
     "title": "配置用量查询",

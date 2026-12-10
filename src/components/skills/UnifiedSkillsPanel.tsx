@@ -815,7 +815,7 @@ const InstalledSkillListItem: React.FC<InstalledSkillListItemProps> = ({
               <ExternalLink size={12} />
             </button>
           )}
-          <span className="text-xs text-muted-foreground/50 flex-shrink-0">
+          <span className="text-xs text-muted-foreground flex-shrink-0">
             {sourceLabel}
           </span>
           {hasUpdate && (
@@ -1084,14 +1084,23 @@ const ImportSkillsDialog: React.FC<ImportSkillsDialogProps> = ({
 
   return (
     <TooltipProvider delayDuration={300}>
-      <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-        <div className="bg-background rounded-xl p-6 max-w-lg w-full mx-4 shadow-xl max-h-[80vh] flex flex-col">
-          <h2 className="text-lg font-semibold mb-2">{t("skills.import")}</h2>
-          <p className="text-sm text-muted-foreground mb-4">
-            {t("skills.importDescription")}
-          </p>
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open && !isImporting) {
+            onClose();
+          }
+        }}
+      >
+        <DialogContent className="max-w-lg max-h-[80vh]" zIndex="nested">
+          <DialogHeader>
+            <DialogTitle>{t("skills.import")}</DialogTitle>
+            <DialogDescription>
+              {t("skills.importDescription")}
+            </DialogDescription>
+          </DialogHeader>
 
-          <div className="flex-1 overflow-y-auto space-y-2 mb-4">
+          <div className="flex-1 overflow-y-auto px-6 py-4 space-y-2">
             {skills.map((skill) => (
               <div
                 key={skill.directory}
@@ -1102,7 +1111,7 @@ const ImportSkillsDialog: React.FC<ImportSkillsDialogProps> = ({
                   checked={selected.has(skill.directory)}
                   onChange={() => toggleSelect(skill.directory)}
                   aria-label={skill.name}
-                  className="mt-1"
+                  className="mt-1 h-4 w-4"
                 />
                 <div className="flex-1 min-w-0">
                   <div className="font-medium">{skill.name}</div>
@@ -1145,7 +1154,7 @@ const ImportSkillsDialog: React.FC<ImportSkillsDialogProps> = ({
                     />
                   </div>
                   <div
-                    className="text-xs text-muted-foreground/50 mt-1 truncate"
+                    className="text-xs text-muted-foreground mt-1 truncate"
                     title={skill.path}
                   >
                     {skill.path}
@@ -1155,7 +1164,7 @@ const ImportSkillsDialog: React.FC<ImportSkillsDialogProps> = ({
             ))}
           </div>
 
-          <div className="flex justify-end gap-3">
+          <DialogFooter>
             <Button variant="outline" onClick={onClose} disabled={isImporting}>
               {t("common.cancel")}
             </Button>
@@ -1165,9 +1174,9 @@ const ImportSkillsDialog: React.FC<ImportSkillsDialogProps> = ({
             >
               {t("skills.importSelected", { count: selected.size })}
             </Button>
-          </div>
-        </div>
-      </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </TooltipProvider>
   );
 };
