@@ -195,7 +195,10 @@ export function HermesFormFields({
           value={apiMode}
           onValueChange={(v) => onApiModeChange(v as HermesApiMode)}
         >
-          <SelectTrigger id="hermes-api-mode">
+          <SelectTrigger
+            id="hermes-api-mode"
+            aria-label={t("hermes.form.apiMode", { defaultValue: "API 模式" })}
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

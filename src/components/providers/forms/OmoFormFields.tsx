@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ComboboxTrigger } from "@/components/ui/combobox-trigger";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -154,12 +155,7 @@ function ModelCombobox({
   return (
     <Popover modal open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button
-          type="button"
-          role="combobox"
-          aria-expanded={open}
-          className="flex flex-1 h-8 items-center justify-between whitespace-nowrap rounded-md border border-border-default bg-background px-3 py-1 text-sm shadow-sm ring-offset-background focus:outline-none focus-visible:outline-none focus:border-border-default focus-visible:border-border-default focus:ring-0 focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-50"
-        >
+        <ComboboxTrigger aria-expanded={open} className="flex-1 h-8 w-auto">
           <span className={cn("truncate", !value && "text-muted-foreground")}>
             {selectedLabel || placeholderText}
           </span>
@@ -175,7 +171,7 @@ function ModelCombobox({
             )}
             <ChevronsUpDown className="h-3.5 w-3.5 opacity-50" />
           </span>
-        </button>
+        </ComboboxTrigger>
       </PopoverTrigger>
       <PopoverContent
         side="bottom"
@@ -498,6 +494,7 @@ export function OmoFormFields({
         <SelectTrigger
           className="w-28 min-w-0 h-8 overflow-hidden text-xs shrink-0"
           title={selectedVariantLabel}
+          aria-label={selectedVariantLabel}
         >
           <span className="min-w-0 flex-1 truncate text-left">
             {selectedVariantLabel}

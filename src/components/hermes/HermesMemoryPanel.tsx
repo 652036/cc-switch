@@ -70,6 +70,11 @@ const MemoryTabPane: React.FC<MemoryTabPaneProps> = ({
           <Switch
             checked={enabled}
             disabled={toggleMutation.isPending}
+            aria-label={
+              enabled
+                ? t("hermes.memory.enableOn")
+                : t("hermes.memory.enableOff")
+            }
             onCheckedChange={(next) =>
               toggleMutation.mutate({ kind, enabled: next })
             }
@@ -88,11 +93,16 @@ const MemoryTabPane: React.FC<MemoryTabPaneProps> = ({
       </div>
 
       {isLoading && !loaded ? (
-        <div className="flex items-center justify-center h-64 text-muted-foreground">
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center justify-center h-64 text-muted-foreground"
+        >
           {t("prompts.loading")}
         </div>
       ) : (
         <MarkdownEditor
+          ariaLabel={t("hermes.memory.title")}
           value={content}
           onChange={setContent}
           darkMode={darkMode}
@@ -102,6 +112,8 @@ const MemoryTabPane: React.FC<MemoryTabPaneProps> = ({
 
       <div className="flex items-center justify-between gap-3 text-sm">
         <span
+          role="status"
+          aria-live="polite"
           className={cn(
             "text-muted-foreground",
             isOver && "text-red-600 dark:text-red-400 font-medium",

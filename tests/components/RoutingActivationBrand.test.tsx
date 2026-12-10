@@ -23,7 +23,7 @@ describe("RoutingActivationBrand", () => {
       screen.getByTestId("routing-activation-particles"),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "CC Switch" })).toHaveClass(
-      "text-emerald-500",
+      "text-emerald-700",
     );
 
     act(() => {
