@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Pencil, RotateCcw, Check, X, Download, Trash2 } from "lucide-react";
@@ -162,6 +162,8 @@ export function BackupListSection({
     }
   };
 
+  const intervalLabelId = useId();
+  const retainLabelId = useId();
   const intervalValue = String(backupIntervalHours ?? 24);
   const retainValue = String(backupRetainCount ?? 10);
 
@@ -170,7 +172,7 @@ export function BackupListSection({
       {/* Backup policy settings */}
       <div className="grid grid-cols-2 gap-4">
         <div className="space-y-2">
-          <Label className="text-sm">
+          <Label id={intervalLabelId} className="text-sm">
             {t("settings.backupManager.intervalLabel", {
               defaultValue: "Auto-backup Interval",
             })}
@@ -181,7 +183,7 @@ export function BackupListSection({
               onSettingsChange({ backupIntervalHours: Number(v) })
             }
           >
-            <SelectTrigger className="h-9">
+            <SelectTrigger className="h-9" aria-labelledby={intervalLabelId}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -225,7 +227,7 @@ export function BackupListSection({
         </div>
 
         <div className="space-y-2">
-          <Label className="text-sm">
+          <Label id={retainLabelId} className="text-sm">
             {t("settings.backupManager.retainLabel", {
               defaultValue: "Backup Retention",
             })}
@@ -236,7 +238,7 @@ export function BackupListSection({
               onSettingsChange({ backupRetainCount: Number(v) })
             }
           >
-            <SelectTrigger className="h-9">
+            <SelectTrigger className="h-9" aria-labelledby={retainLabelId}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

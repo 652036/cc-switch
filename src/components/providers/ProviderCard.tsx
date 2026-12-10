@@ -15,6 +15,7 @@ import type { OpenClawProviderConfig, Provider } from "@/types";
 import type { AppId } from "@/lib/api";
 import { authApi } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { IconButton } from "@/components/ui/button";
 import { ProviderActions } from "@/components/providers/ProviderActions";
 import { ProviderIcon } from "@/components/ProviderIcon";
 import UsageFooter from "@/components/UsageFooter";
@@ -666,24 +667,31 @@ export function ProviderCard({
                 />
               )}
               {hasMultiplePlans && (
-                <button
+                <IconButton
+                  variant="ghost"
                   onClick={(e) => {
                     e.stopPropagation();
                     setIsExpanded(!isExpanded);
                   }}
-                  className="p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors text-gray-500 dark:text-gray-400 flex-shrink-0"
+                  aria-expanded={isExpanded}
+                  label={
+                    isExpanded
+                      ? t("usage.collapse", { defaultValue: "收起" })
+                      : t("usage.expand", { defaultValue: "展开" })
+                  }
                   title={
                     isExpanded
                       ? t("usage.collapse", { defaultValue: "收起" })
                       : t("usage.expand", { defaultValue: "展开" })
                   }
+                  className="h-auto w-auto p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors text-gray-500 dark:text-gray-400 flex-shrink-0"
                 >
                   {isExpanded ? (
                     <ChevronUp size={14} />
                   ) : (
                     <ChevronDown size={14} />
                   )}
-                </button>
+                </IconButton>
               )}
             </div>
           </div>

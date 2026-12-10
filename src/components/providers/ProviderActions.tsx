@@ -16,7 +16,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -397,12 +397,11 @@ export function ProviderActions({
       <div className="flex items-center gap-1">
         {(onMoveUp || onMoveDown) && (
           <>
-            <Button
-              size="icon"
+            <IconButton
               variant="ghost"
               onClick={canMoveUp ? onMoveUp : undefined}
               disabled={!canMoveUp}
-              aria-label={t("provider.moveUp", { defaultValue: "Move up" })}
+              label={t("provider.moveUp", { defaultValue: "Move up" })}
               title={t("provider.moveUp", { defaultValue: "Move up" })}
               className={cn(
                 iconButtonClass,
@@ -410,14 +409,13 @@ export function ProviderActions({
                   "opacity-40 cursor-not-allowed text-muted-foreground",
               )}
             >
-              <ArrowUp aria-hidden="true" className="h-4 w-4" />
-            </Button>
-            <Button
-              size="icon"
+              <ArrowUp className="h-4 w-4" />
+            </IconButton>
+            <IconButton
               variant="ghost"
               onClick={canMoveDown ? onMoveDown : undefined}
               disabled={!canMoveDown}
-              aria-label={t("provider.moveDown", { defaultValue: "Move down" })}
+              label={t("provider.moveDown", { defaultValue: "Move down" })}
               title={t("provider.moveDown", { defaultValue: "Move down" })}
               className={cn(
                 iconButtonClass,
@@ -425,16 +423,15 @@ export function ProviderActions({
                   "opacity-40 cursor-not-allowed text-muted-foreground",
               )}
             >
-              <ArrowDown aria-hidden="true" className="h-4 w-4" />
-            </Button>
+              <ArrowDown className="h-4 w-4" />
+            </IconButton>
           </>
         )}
-        <Button
-          size="icon"
+        <IconButton
           variant="ghost"
           onClick={isReadOnly ? undefined : onEdit}
           disabled={isReadOnly}
-          aria-label={t("common.edit")}
+          label={t("common.edit")}
           title={isReadOnly ? readOnlyHint : t("common.edit")}
           className={cn(
             iconButtonClass,
@@ -442,25 +439,25 @@ export function ProviderActions({
           )}
         >
           <Edit className="h-4 w-4" />
-        </Button>
+        </IconButton>
 
         {onDuplicate && (
-          <Button
-            size="icon"
+          <IconButton
             variant="ghost"
             onClick={onDuplicate}
+            label={t("provider.duplicate")}
             title={t("provider.duplicate")}
             className={iconButtonClass}
           >
             <Copy className="h-4 w-4" />
-          </Button>
+          </IconButton>
         )}
 
-        <Button
-          size="icon"
+        <IconButton
           variant="ghost"
           onClick={onTest || undefined}
           disabled={isTesting}
+          label={t("provider.connectivityCheck", "检测连通")}
           title={t("provider.connectivityCheck", "检测连通")}
           className={cn(
             iconButtonClass,
@@ -472,12 +469,12 @@ export function ProviderActions({
           ) : (
             <Activity className="h-4 w-4" />
           )}
-        </Button>
+        </IconButton>
 
-        <Button
-          size="icon"
+        <IconButton
           variant="ghost"
           onClick={onConfigureUsage || undefined}
+          label={t("provider.configureUsage")}
           title={t("provider.configureUsage")}
           className={cn(
             iconButtonClass,
@@ -486,13 +483,13 @@ export function ProviderActions({
           )}
         >
           <BarChart3 className="h-4 w-4" />
-        </Button>
+        </IconButton>
 
         {onOpenTerminal && (
-          <Button
-            size="icon"
+          <IconButton
             variant="ghost"
             onClick={onOpenTerminal}
+            label={t("provider.openTerminal", "打开终端")}
             title={t("provider.openTerminal", "打开终端")}
             className={cn(
               iconButtonClass,
@@ -500,15 +497,14 @@ export function ProviderActions({
             )}
           >
             <Terminal className="h-4 w-4" />
-          </Button>
+          </IconButton>
         )}
 
-        <Button
-          size="icon"
+        <IconButton
           variant="ghost"
           onClick={canDelete ? onDelete : undefined}
           disabled={!canDelete}
-          aria-label={t("common.delete")}
+          label={t("common.delete")}
           title={deleteHint}
           className={cn(
             iconButtonClass,
@@ -517,7 +513,7 @@ export function ProviderActions({
           )}
         >
           <Trash2 className="h-4 w-4" />
-        </Button>
+        </IconButton>
       </div>
     </div>
   );

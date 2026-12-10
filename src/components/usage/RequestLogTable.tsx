@@ -142,7 +142,10 @@ export function RequestLogTable({
                 setPage(0);
               }}
             >
-              <SelectTrigger className="h-8 w-[100px] bg-background text-xs">
+              <SelectTrigger
+                className="h-8 w-[100px] bg-background text-xs"
+                aria-label={t("usage.statusCode")}
+              >
                 <SelectValue placeholder={t("usage.statusCode")} />
               </SelectTrigger>
               <SelectContent>
