@@ -1230,8 +1230,15 @@ pub fn run() {
                 restore_proxy_state_on_startup(&state).await;
 
                 // Periodic backup check (on startup)
-                if let Err(e) = state.db.periodic_backup_if_needed() {
-                    log::warn!("Periodic backup failed on startup: {e}");
+                let db_for_startup_backup = state.db.clone();
+                match tauri::async_runtime::spawn_blocking(move || {
+                    db_for_startup_backup.periodic_backup_if_needed()
+                })
+                .await
+                {
+                    Ok(Ok(())) => {}
+                    Ok(Err(e)) => log::warn!("Periodic backup failed on startup: {e}"),
+                    Err(e) => log::warn!("Periodic backup task failed on startup: {e}"),
                 }
 
                 // Periodic maintenance timer: run once per day while the app is running
@@ -1244,8 +1251,15 @@ pub fn run() {
                     interval.tick().await; // skip immediate first tick (already checked above)
                     loop {
                         interval.tick().await;
-                        if let Err(e) = db_for_timer.periodic_backup_if_needed() {
-                            log::warn!("Periodic maintenance timer failed: {e}");
+                        let db_for_run = db_for_timer.clone();
+                        match tauri::async_runtime::spawn_blocking(move || {
+                            db_for_run.periodic_backup_if_needed()
+                        })
+                        .await
+                        {
+                            Ok(Ok(())) => {}
+                            Ok(Err(e)) => log::warn!("Periodic maintenance timer failed: {e}"),
+                            Err(e) => log::warn!("Periodic maintenance timer task failed: {e}"),
                         }
                     }
                 });

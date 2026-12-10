@@ -228,6 +228,10 @@ impl Database {
         on_staging_ready()?;
 
         let backup_file_guard = lock_backup_file_operations()?;
+        // Close pooled read-only handles before replacing the main DB image so
+        // SQLite Backup can overwrite the destination cleanly under WAL mode.
+        self.clear_read_pool()?;
+        let mut read_pool_guard = ReadPoolRefreshGuard::new(self);
         // Keep one main-DB guard across the safety snapshot, local-table read,
         // and final replacement so neither the rollback point nor preserved
         // device-local rows can miss writes that arrived during staging.
@@ -241,8 +245,13 @@ impl Database {
             let backup = Backup::new(&temp_conn, &mut main_conn)
                 .map_err(|e| AppError::Database(e.to_string()))?;
             Self::complete_backup(&backup, "替换主数据库")?;
+            drop(backup);
+            if self.is_file_backed() {
+                super::configure_file_write_connection(&main_conn)?;
+            }
             backup_path
         };
+        read_pool_guard.refresh_now()?;
 
         let backup_id = backup_path
             .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().to_string()))
@@ -329,6 +338,9 @@ impl Database {
     /// 创建内存快照以避免长时间持有数据库锁
     pub(crate) fn snapshot_to_memory(&self) -> Result<Connection, AppError> {
         let conn = lock_conn!(self.conn);
+        if self.is_file_backed() {
+            Self::checkpoint_wal_passive_on_conn(&conn);
+        }
         let mut snapshot =
             Connection::open_in_memory().map_err(|e| AppError::Database(e.to_string()))?;
 
@@ -615,6 +627,7 @@ impl Database {
             .map_err(|e| AppError::io(&backup_dir, e))?
             .into_temp_path();
         let temp_db_path: &Path = temp_path.as_ref();
+        Self::checkpoint_wal_passive_on_conn(source_conn);
         let mut dest_conn =
             Connection::open(temp_db_path).map_err(|e| AppError::Database(e.to_string()))?;
         let backup = Backup::new(source_conn, &mut dest_conn)
@@ -1190,6 +1203,11 @@ impl Database {
         Self::ensure_model_pricing_seeded_on_conn(&staging_conn)?;
         Self::validate_sqlite_integrity(&staging_conn)?;
 
+        // Close pooled read-only handles before replacing the main DB image so
+        // SQLite Backup can overwrite the destination cleanly under WAL mode.
+        self.clear_read_pool()?;
+        let mut read_pool_guard = ReadPoolRefreshGuard::new(self);
+
         // Keep one main-DB guard across the safety snapshot and final apply so
         // the safety file exactly represents the state being replaced.
         let safety_backup = {
@@ -1203,8 +1221,13 @@ impl Database {
             let backup = Backup::new(&staging_conn, &mut main_conn)
                 .map_err(|e| AppError::Database(e.to_string()))?;
             Self::complete_backup(&backup, "恢复主数据库")?;
+            drop(backup);
+            if self.is_file_backed() {
+                super::configure_file_write_connection(&main_conn)?;
+            }
             safety_backup
         };
+        read_pool_guard.refresh_now()?;
         let safety_id = safety_backup
             .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().to_string()))
             .unwrap_or_default();
@@ -1301,6 +1324,34 @@ impl Database {
         fs::remove_file(&backup_path).map_err(|e| AppError::io(&backup_path, e))?;
         log::info!("Deleted backup: {filename}");
         Ok(())
+    }
+}
+
+/// Ensures the read pool is re-opened after a full-database replacement even if
+/// an intermediate step returns early with an error.
+struct ReadPoolRefreshGuard<'a> {
+    db: &'a Database,
+    active: bool,
+}
+
+impl<'a> ReadPoolRefreshGuard<'a> {
+    fn new(db: &'a Database) -> Self {
+        Self { db, active: true }
+    }
+
+    fn refresh_now(&mut self) -> Result<(), AppError> {
+        self.active = false;
+        self.db.refresh_read_pool()
+    }
+}
+
+impl Drop for ReadPoolRefreshGuard<'_> {
+    fn drop(&mut self) {
+        if self.active {
+            if let Err(e) = self.db.refresh_read_pool() {
+                log::warn!("Failed to restore SQLite read pool after aborted operation: {e}");
+            }
+        }
     }
 }
 
@@ -3740,6 +3791,73 @@ mod tests {
         println!(
             "phase execute_batch (in-memory, multi-row VALUES x{BATCH}): {:?}",
             t.elapsed()
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    #[serial]
+    fn restore_from_backup_preserves_wal_and_refreshes_read_pool() -> Result<(), AppError> {
+        let _test_home = TestHomeGuard::new();
+        let db = Database::init()?;
+
+        db.set_setting("wal_restore_key", "v1")?;
+        assert_eq!(db.get_setting("wal_restore_key")?, Some("v1".to_string()));
+
+        let source_path = db
+            .backup_database_file()?
+            .expect("file-backed database should create a backup");
+        let source_filename = source_path
+            .file_name()
+            .expect("backup should have a filename")
+            .to_string_lossy()
+            .into_owned();
+
+        db.set_setting("wal_restore_key", "v2")?;
+        assert_eq!(db.get_setting("wal_restore_key")?, Some("v2".to_string()));
+
+        db.restore_from_backup(&source_filename)?;
+
+        let journal_mode: String = {
+            let conn = crate::database::lock_conn!(db.conn);
+            conn.query_row("PRAGMA journal_mode;", [], |row| row.get(0))?
+        };
+        assert_eq!(journal_mode.to_lowercase(), "wal");
+        assert_eq!(db.read_pool.len(), crate::database::READ_POOL_SIZE);
+        assert_eq!(
+            db.get_setting("wal_restore_key")?,
+            Some("v1".to_string()),
+            "read pool must immediately observe restored data"
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    #[serial]
+    fn import_sql_preserves_wal_and_refreshes_read_pool() -> Result<(), AppError> {
+        let _test_home = TestHomeGuard::new();
+        let db = Database::init()?;
+
+        db.set_setting("wal_import_key", "before")?;
+        let exported_sql = db.export_sql_string()?;
+
+        db.set_setting("wal_import_key", "after")?;
+        assert_eq!(db.get_setting("wal_import_key")?, Some("after".to_string()));
+
+        db.import_sql_string(&exported_sql)?;
+
+        let journal_mode: String = {
+            let conn = crate::database::lock_conn!(db.conn);
+            conn.query_row("PRAGMA journal_mode;", [], |row| row.get(0))?
+        };
+        assert_eq!(journal_mode.to_lowercase(), "wal");
+        assert_eq!(db.read_pool.len(), crate::database::READ_POOL_SIZE);
+        assert_eq!(
+            db.get_setting("wal_import_key")?,
+            Some("before".to_string()),
+            "read pool must immediately observe imported data"
         );
 
         Ok(())

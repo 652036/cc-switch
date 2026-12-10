@@ -659,8 +659,26 @@ impl Database {
         provider_name: Option<&str>,
         model: Option<&str>,
     ) -> Result<UsageSummary, AppError> {
-        let conn = lock_conn!(self.conn);
+        self.with_read_conn(|conn| {
+            Self::get_usage_summary_on_conn(
+                conn,
+                start_date,
+                end_date,
+                app_type,
+                provider_name,
+                model,
+            )
+        })
+    }
 
+    fn get_usage_summary_on_conn(
+        conn: &Connection,
+        start_date: Option<i64>,
+        end_date: Option<i64>,
+        app_type: Option<&str>,
+        provider_name: Option<&str>,
+        model: Option<&str>,
+    ) -> Result<UsageSummary, AppError> {
         // Build detail WHERE clause
         let mut conditions = vec![effective_usage_log_filter("l")];
         let mut params_vec: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
@@ -819,8 +837,18 @@ impl Database {
         provider_name: Option<&str>,
         model: Option<&str>,
     ) -> Result<Vec<UsageSummaryByApp>, AppError> {
-        let conn = lock_conn!(self.conn);
+        self.with_read_conn(|conn| {
+            Self::get_usage_summary_by_app_on_conn(conn, start_date, end_date, provider_name, model)
+        })
+    }
 
+    fn get_usage_summary_by_app_on_conn(
+        conn: &Connection,
+        start_date: Option<i64>,
+        end_date: Option<i64>,
+        provider_name: Option<&str>,
+        model: Option<&str>,
+    ) -> Result<Vec<UsageSummaryByApp>, AppError> {
         let mut detail_conditions = vec![effective_usage_log_filter("l")];
         let mut detail_params: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
         if let Some(start) = start_date {
@@ -983,8 +1011,26 @@ impl Database {
         provider_name: Option<&str>,
         model: Option<&str>,
     ) -> Result<Vec<DailyStats>, AppError> {
-        let conn = lock_conn!(self.conn);
+        self.with_read_conn(|conn| {
+            Self::get_daily_trends_on_conn(
+                conn,
+                start_date,
+                end_date,
+                app_type,
+                provider_name,
+                model,
+            )
+        })
+    }
 
+    fn get_daily_trends_on_conn(
+        conn: &Connection,
+        start_date: Option<i64>,
+        end_date: Option<i64>,
+        app_type: Option<&str>,
+        provider_name: Option<&str>,
+        model: Option<&str>,
+    ) -> Result<Vec<DailyStats>, AppError> {
         let end_ts = end_date.unwrap_or_else(|| Local::now().timestamp());
         let mut start_ts = start_date.unwrap_or_else(|| end_ts - 24 * 60 * 60);
 
@@ -1323,8 +1369,26 @@ impl Database {
         provider_name: Option<&str>,
         model: Option<&str>,
     ) -> Result<Vec<ProviderStats>, AppError> {
-        let conn = lock_conn!(self.conn);
+        self.with_read_conn(|conn| {
+            Self::get_provider_stats_on_conn(
+                conn,
+                start_date,
+                end_date,
+                app_type,
+                provider_name,
+                model,
+            )
+        })
+    }
 
+    fn get_provider_stats_on_conn(
+        conn: &Connection,
+        start_date: Option<i64>,
+        end_date: Option<i64>,
+        app_type: Option<&str>,
+        provider_name: Option<&str>,
+        model: Option<&str>,
+    ) -> Result<Vec<ProviderStats>, AppError> {
         let mut detail_conditions = vec![effective_usage_log_filter("l")];
         let mut detail_params: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
         if let Some(start) = start_date {
@@ -1467,8 +1531,26 @@ impl Database {
         provider_name: Option<&str>,
         model: Option<&str>,
     ) -> Result<Vec<ModelStats>, AppError> {
-        let conn = lock_conn!(self.conn);
+        self.with_read_conn(|conn| {
+            Self::get_model_stats_on_conn(
+                conn,
+                start_date,
+                end_date,
+                app_type,
+                provider_name,
+                model,
+            )
+        })
+    }
 
+    fn get_model_stats_on_conn(
+        conn: &Connection,
+        start_date: Option<i64>,
+        end_date: Option<i64>,
+        app_type: Option<&str>,
+        provider_name: Option<&str>,
+        model: Option<&str>,
+    ) -> Result<Vec<ModelStats>, AppError> {
         let mut detail_conditions = vec![effective_usage_log_filter("l")];
         let mut detail_params: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
         if let Some(start) = start_date {
@@ -1759,8 +1841,14 @@ impl Database {
         provider_id: &str,
         app_type: &str,
     ) -> Result<ProviderLimitStatus, AppError> {
-        let conn = lock_conn!(self.conn);
+        self.with_read_conn(|conn| Self::check_provider_limits_on_conn(conn, provider_id, app_type))
+    }
 
+    fn check_provider_limits_on_conn(
+        conn: &Connection,
+        provider_id: &str,
+        app_type: &str,
+    ) -> Result<ProviderLimitStatus, AppError> {
         // 获取 provider 的限额设置
         let (limit_daily, limit_monthly) = conn
             .query_row(

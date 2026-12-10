@@ -136,7 +136,7 @@ pub async fn handle_claude_desktop_messages(
     State(state): State<ProxyState>,
     request: axum::extract::Request,
 ) -> Result<axum::response::Response, ProxyError> {
-    validate_claude_desktop_gateway_auth(&state, request.headers())?;
+    validate_claude_desktop_gateway_auth(&state, request.headers()).await?;
     handle_messages_for_app(
         state,
         request,
@@ -152,7 +152,7 @@ pub async fn handle_claude_desktop_models(
     State(state): State<ProxyState>,
     headers: axum::http::HeaderMap,
 ) -> Result<Json<Value>, ProxyError> {
-    validate_claude_desktop_gateway_auth(&state, &headers)?;
+    validate_claude_desktop_gateway_auth(&state, &headers).await?;
     let providers = state
         .provider_router
         .select_providers("claude-desktop")
@@ -269,11 +269,14 @@ async fn handle_messages_for_app(
     .await
 }
 
-fn validate_claude_desktop_gateway_auth(
+async fn validate_claude_desktop_gateway_auth(
     state: &ProxyState,
     headers: &axum::http::HeaderMap,
 ) -> Result<(), ProxyError> {
-    let expected = crate::claude_desktop_config::get_or_create_gateway_token(state.db.as_ref())
+    let expected = state
+        .db
+        .run_blocking(crate::claude_desktop_config::get_or_create_gateway_token)
+        .await
         .map_err(|e| ProxyError::AuthError(e.to_string()))?;
     let Some(value) = headers.get(axum::http::header::AUTHORIZATION) else {
         return Err(ProxyError::AuthError(
@@ -2768,25 +2771,34 @@ fn log_forward_error(
 ) {
     use super::usage::logger::UsageLogger;
 
-    let logger = UsageLogger::new(&state.db).with_metadata(ctx.usage_metadata.clone());
+    let db = state.db.clone();
+    let metadata = ctx.usage_metadata.clone();
     let status_code = map_proxy_error_to_status(error);
     let error_message = get_error_message(error);
     let request_id = uuid::Uuid::new_v4().to_string();
+    let provider_id = ctx.provider.id.clone();
+    let app_type = ctx.app_type_str.to_string();
+    let request_model = ctx.request_model.clone();
+    let latency_ms = ctx.latency_ms();
+    let session_id = Some(ctx.session_id.clone());
 
-    if let Err(e) = logger.log_error_with_context(
-        request_id,
-        ctx.provider.id.clone(),
-        ctx.app_type_str.to_string(),
-        ctx.request_model.clone(),
-        status_code,
-        error_message,
-        ctx.latency_ms(),
-        is_streaming,
-        Some(ctx.session_id.clone()),
-        None,
-    ) {
-        log::warn!("记录失败请求日志失败: {e}");
-    }
+    tokio::task::spawn_blocking(move || {
+        let logger = UsageLogger::new(&db).with_metadata(metadata);
+        if let Err(e) = logger.log_error_with_context(
+            request_id,
+            provider_id,
+            app_type,
+            request_model,
+            status_code,
+            error_message,
+            latency_ms,
+            is_streaming,
+            session_id,
+            None,
+        ) {
+            log::warn!("记录失败请求日志失败: {e}");
+        }
+    });
 }
 
 /// 记录请求使用量
@@ -2815,36 +2827,49 @@ async fn log_usage(
         return;
     }
 
-    let logger = UsageLogger::new(&state.db).with_metadata(metadata);
+    let db = state.db.clone();
+    let provider_id = provider_id.to_string();
+    let app_type = app_type.to_string();
+    let model = model.to_string();
+    let request_model = request_model.to_string();
+    let outbound_model = outbound_model.to_string();
 
-    let (multiplier, pricing_model_source) =
-        logger.resolve_pricing_config(provider_id, app_type).await;
-    let pricing_model = if pricing_model_source == PRICING_SOURCE_REQUEST {
-        outbound_model
-    } else {
-        model
-    };
+    if let Err(e) = tokio::task::spawn_blocking(move || {
+        let logger = UsageLogger::new(&db).with_metadata(metadata);
 
-    let dedup_scope = super::usage::parser::dedup_scope_for_app(app_type, provider_id);
-    let request_id = usage.dedup_request_id(dedup_scope);
+        let (multiplier, pricing_model_source) =
+            logger.resolve_pricing_config_sync(&provider_id, &app_type);
+        let pricing_model = if pricing_model_source == PRICING_SOURCE_REQUEST {
+            outbound_model
+        } else {
+            model.clone()
+        };
 
-    if let Err(e) = logger.log_with_calculation(
-        request_id,
-        provider_id.to_string(),
-        app_type.to_string(),
-        model.to_string(),
-        request_model.to_string(),
-        pricing_model.to_string(),
-        usage,
-        multiplier,
-        latency_ms,
-        first_token_ms,
-        status_code,
-        session_id,
-        None, // provider_type
-        is_streaming,
-    ) {
-        log::warn!("[USG-001] 记录使用量失败: {e}");
+        let dedup_scope = super::usage::parser::dedup_scope_for_app(&app_type, &provider_id);
+        let request_id = usage.dedup_request_id(dedup_scope);
+
+        if let Err(e) = logger.log_with_calculation(
+            request_id,
+            provider_id,
+            app_type,
+            model,
+            request_model,
+            pricing_model,
+            usage,
+            multiplier,
+            latency_ms,
+            first_token_ms,
+            status_code,
+            session_id,
+            None, // provider_type
+            is_streaming,
+        ) {
+            log::warn!("[USG-001] 记录使用量失败: {e}");
+        }
+    })
+    .await
+    {
+        log::warn!("[USG-001] 记录使用量后台任务失败: {e}");
     }
 }
 

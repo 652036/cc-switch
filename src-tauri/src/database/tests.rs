@@ -1142,3 +1142,113 @@ fn ensure_incremental_auto_vacuum_rebuilds_existing_file_db() {
         "file db should persist INCREMENTAL auto_vacuum after VACUUM rebuild"
     );
 }
+
+#[test]
+fn file_backed_database_enables_wal_and_read_only_pool() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let db_path = dir.path().join("wal-test.db");
+
+    let db = Database::init_at_path(db_path).expect("open file-backed db");
+
+    // Verify write connection PRAGMAs
+    {
+        let conn = db.conn.lock().expect("lock write conn");
+        let journal_mode: String = conn
+            .query_row("PRAGMA journal_mode;", [], |row| row.get(0))
+            .expect("query journal_mode");
+        let synchronous: i64 = conn
+            .query_row("PRAGMA synchronous;", [], |row| row.get(0))
+            .expect("query synchronous");
+        let busy_timeout: i64 = conn
+            .query_row("PRAGMA busy_timeout;", [], |row| row.get(0))
+            .expect("query busy_timeout");
+
+        assert_eq!(journal_mode.to_lowercase(), "wal");
+        assert_eq!(synchronous, 1, "PRAGMA synchronous should be NORMAL (1)");
+        assert_eq!(busy_timeout, SQLITE_BUSY_TIMEOUT_MS as i64);
+    }
+
+    // Verify read pool size and read-only PRAGMAs
+    assert_eq!(db.read_pool.len(), READ_POOL_SIZE);
+    let (query_only, read_busy_timeout) = db
+        .with_read_conn(|conn| {
+            let query_only: i64 = conn
+                .query_row("PRAGMA query_only;", [], |row| row.get(0))
+                .map_err(|e| crate::error::AppError::Database(e.to_string()))?;
+            let busy_timeout: i64 = conn
+                .query_row("PRAGMA busy_timeout;", [], |row| row.get(0))
+                .map_err(|e| crate::error::AppError::Database(e.to_string()))?;
+            Ok((query_only, busy_timeout))
+        })
+        .expect("read pool query");
+    assert_eq!(
+        query_only, 1,
+        "pooled read connection must enforce query_only"
+    );
+    assert_eq!(read_busy_timeout, SQLITE_BUSY_TIMEOUT_MS as i64);
+
+    // Verify memory database stays compatible via primary connection fallback
+    let mem_db = Database::memory().expect("open memory db");
+    assert_eq!(mem_db.read_pool.len(), 0);
+    mem_db
+        .set_setting("mem_key", "mem_val")
+        .expect("write memory setting");
+    assert_eq!(
+        mem_db.get_setting("mem_key").expect("read memory setting"),
+        Some("mem_val".to_string())
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn wal_read_pool_serves_proxy_reads_while_write_conn_is_locked() {
+    use std::sync::{Arc, Barrier};
+    use std::time::{Duration, Instant};
+
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let db_path = dir.path().join("concurrent-read.db");
+    let db = Arc::new(Database::init_at_path(db_path).expect("open file-backed db"));
+
+    let provider = crate::provider::Provider::with_id(
+        "p-wal".to_string(),
+        "WAL Provider".to_string(),
+        json!({"env": {"ANTHROPIC_BASE_URL": "https://example.com"}}),
+        None,
+    );
+    db.save_provider("claude", &provider)
+        .expect("save provider");
+    db.set_current_provider("claude", "p-wal")
+        .expect("set current provider");
+
+    let locked_barrier = Arc::new(Barrier::new(2));
+    let writer_db = db.clone();
+    let writer_barrier = locked_barrier.clone();
+    let writer = std::thread::spawn(move || {
+        let _guard = writer_db.conn.lock().expect("lock write conn");
+        writer_barrier.wait();
+        std::thread::sleep(Duration::from_millis(160));
+    });
+
+    // Wait until the writer thread is actively holding db.conn
+    locked_barrier.wait();
+
+    let router = crate::proxy::provider_router::ProviderRouter::new(db.clone());
+    let start = Instant::now();
+    let config = db
+        .get_proxy_config_for_app("claude")
+        .await
+        .expect("read proxy config while write conn is held");
+    let providers = router
+        .select_providers_with_config("claude", Some(&config))
+        .await
+        .expect("select providers while write conn is held");
+    let elapsed = start.elapsed();
+
+    assert_eq!(providers.len(), 1);
+    assert_eq!(providers[0].id, "p-wal");
+    assert!(
+        elapsed < Duration::from_millis(100),
+        "WAL read pool queries should not block on held write lock (elapsed={elapsed:?})"
+    );
+
+    writer.join().expect("writer thread join");
+}

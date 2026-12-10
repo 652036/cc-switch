@@ -21,31 +21,31 @@ pub struct FailoverQueueItem {
 impl Database {
     /// 获取故障转移队列（按 sort_index 排序）
     pub fn get_failover_queue(&self, app_type: &str) -> Result<Vec<FailoverQueueItem>, AppError> {
-        let conn = lock_conn!(self.conn);
+        self.with_read_conn(|conn| {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT id, name, sort_index, notes
+                     FROM providers
+                     WHERE app_type = ?1 AND in_failover_queue = 1
+                     ORDER BY COALESCE(sort_index, 999999), id ASC",
+                )
+                .map_err(|e| AppError::Database(e.to_string()))?;
 
-        let mut stmt = conn
-            .prepare(
-                "SELECT id, name, sort_index, notes
-                 FROM providers
-                 WHERE app_type = ?1 AND in_failover_queue = 1
-                 ORDER BY COALESCE(sort_index, 999999), id ASC",
-            )
-            .map_err(|e| AppError::Database(e.to_string()))?;
-
-        let items = stmt
-            .query_map([app_type], |row| {
-                Ok(FailoverQueueItem {
-                    provider_id: row.get(0)?,
-                    provider_name: row.get(1)?,
-                    sort_index: row.get(2)?,
-                    provider_notes: row.get(3)?,
+            let items = stmt
+                .query_map([app_type], |row| {
+                    Ok(FailoverQueueItem {
+                        provider_id: row.get(0)?,
+                        provider_name: row.get(1)?,
+                        sort_index: row.get(2)?,
+                        provider_notes: row.get(3)?,
+                    })
                 })
-            })
-            .map_err(|e| AppError::Database(e.to_string()))?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| AppError::Database(e.to_string()))?;
+                .map_err(|e| AppError::Database(e.to_string()))?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| AppError::Database(e.to_string()))?;
 
-        Ok(items)
+            Ok(items)
+        })
     }
 
     /// 获取故障转移队列中的供应商（完整 Provider 信息，按顺序）

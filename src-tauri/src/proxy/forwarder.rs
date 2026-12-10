@@ -188,6 +188,8 @@ pub struct RequestForwarder {
     /// `max_attempts = max_retries + 1`，所以 max_retries=0 表示仅尝试一家、
     /// max_retries=3（默认）表示最多 4 家。loop 同时受 providers.len() 自然限制。
     max_attempts: usize,
+    /// 请求初始化时已加载的应用级代理配置（用于复用熔断器阈值，避免 record_result 重复查库）
+    app_config: Option<super::types::AppProxyConfig>,
 }
 
 impl RequestForwarder {
@@ -278,7 +280,13 @@ impl RequestForwarder {
                 streaming_first_byte_timeout,
             ),
             max_attempts,
+            app_config: None,
         }
+    }
+
+    pub fn with_app_config(mut self, app_config: super::types::AppProxyConfig) -> Self {
+        self.app_config = Some(app_config);
+        self
     }
 
     async fn record_success_result(
@@ -290,7 +298,14 @@ impl RequestForwarder {
         if used_half_open_permit {
             if let Err(e) = self
                 .router
-                .record_result(provider_id, app_type, true, true, None)
+                .record_result_with_config(
+                    provider_id,
+                    app_type,
+                    true,
+                    true,
+                    None,
+                    self.app_config.as_ref(),
+                )
                 .await
             {
                 log::warn!(
@@ -303,9 +318,17 @@ impl RequestForwarder {
         let router = self.router.clone();
         let provider_id = provider_id.to_string();
         let app_type = app_type.to_string();
+        let app_config = self.app_config.clone();
         tokio::spawn(async move {
             if let Err(e) = router
-                .record_result(&provider_id, &app_type, false, true, None)
+                .record_result_with_config(
+                    &provider_id,
+                    &app_type,
+                    false,
+                    true,
+                    None,
+                    app_config.as_ref(),
+                )
                 .await
             {
                 log::warn!(
@@ -343,12 +366,13 @@ impl RequestForwarder {
         if is_provider_error {
             let _ = self
                 .router
-                .record_result(
+                .record_result_with_config(
                     &provider.id,
                     app_type_str,
                     used_half_open_permit,
                     false,
                     Some(retry_err.to_string()),
+                    self.app_config.as_ref(),
                 )
                 .await;
             {
@@ -1058,12 +1082,13 @@ impl RequestForwarder {
                             // 可重试：真正的 provider 故障 → 记录失败并更新熔断器/DB 健康度
                             let _ = self
                                 .router
-                                .record_result(
+                                .record_result_with_config(
                                     &provider.id,
                                     app_type_str,
                                     used_half_open_permit,
                                     false,
                                     Some(e.to_string()),
+                                    self.app_config.as_ref(),
                                 )
                                 .await;
 
@@ -3786,6 +3811,7 @@ mod tests {
 
         RequestForwarder {
             router: Arc::new(ProviderRouter::new(db.clone())),
+            app_config: None,
             status: Arc::new(RwLock::new(ProxyStatus::default())),
             current_providers: Arc::new(RwLock::new(HashMap::new())),
             gemini_shadow: Arc::new(GeminiShadowStore::new()),
