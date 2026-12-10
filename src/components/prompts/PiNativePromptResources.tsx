@@ -198,6 +198,8 @@ function PiInstructionFileEditor({
               {t("pi.prompts.markdownContent")}
             </Label>
             <MarkdownEditor
+              id={`pi-${file.kind}`}
+              ariaLabel={t("pi.prompts.markdownContent")}
               value={draft}
               onChange={setDraft}
               placeholder={t("pi.prompts.instructionPlaceholder")}
@@ -515,10 +517,12 @@ function PiPromptTemplateEditor({
           </div>
 
           <div>
-            <Label className="mb-2 block">
+            <Label htmlFor="pi-template-content" className="mb-2 block">
               {t("pi.prompts.templateContent")}
             </Label>
             <MarkdownEditor
+              id="pi-template-content"
+              ariaLabel={t("pi.prompts.templateContent")}
               value={content}
               onChange={setContent}
               placeholder={t("pi.prompts.templateContentPlaceholder")}

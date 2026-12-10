@@ -76,7 +76,7 @@ export function EndpointField({
                 aria-label={t("providerForm.fullUrlLabel", {
                   defaultValue: "完整 URL",
                 })}
-                className="h-5 w-9"
+                className="h-6 w-11"
               />
             </div>
           ) : null}
