@@ -2062,6 +2062,7 @@ impl RequestForwarder {
                     | "x-b3-sampled"
                     | "traceparent"
                     | "tracestate"
+                    | "x-cc-switch-token"
             ) {
                 continue;
             }
@@ -2071,23 +2072,14 @@ impl RequestForwarder {
                 || key_str.eq_ignore_ascii_case("x-api-key")
                 || key_str.eq_ignore_ascii_case("x-goog-api-key")
             {
-                // Codex official account cards deliberately keep credentials
-                // out of provider storage. `requires_openai_auth = true` makes
-                // Codex send the active ChatGPT authorization, which must reach
-                // the official upstream unchanged. Other credential headers
-                // are still discarded.
-                if codex_official_auth_passthrough && key_str.eq_ignore_ascii_case("authorization")
-                {
-                    saw_auth = true;
-                    ordered_headers.append(key.clone(), value.clone());
-                    continue;
-                }
-                if !saw_auth {
-                    saw_auth = true;
-                    for (ah_name, ah_value) in &auth_headers {
-                        ordered_headers.append(ah_name.clone(), ah_value.clone());
-                    }
-                }
+                append_upstream_auth_header(
+                    &mut ordered_headers,
+                    &mut saw_auth,
+                    key,
+                    value,
+                    codex_official_auth_passthrough,
+                    &auth_headers,
+                );
                 continue;
             }
 
@@ -5267,5 +5259,77 @@ mod tests {
         });
         let body = body_with_image("any-model");
         assert!(fwd.media_retry_should_trigger("Claude", false, &body, &image_unsupported_error()));
+    }
+
+    #[test]
+    fn codex_official_auth_passthrough_forwards_at_most_one_authorization_header() {
+        let mut ordered_headers = http::HeaderMap::new();
+        let mut saw_auth = false;
+        let auth_headers = Vec::new();
+
+        // Non-authorization credential headers must be discarded without blocking
+        // the subsequent official Authorization header.
+        append_upstream_auth_header(
+            &mut ordered_headers,
+            &mut saw_auth,
+            &http::HeaderName::from_static("x-api-key"),
+            &http::HeaderValue::from_static("discarded-key"),
+            true,
+            &auth_headers,
+        );
+        append_upstream_auth_header(
+            &mut ordered_headers,
+            &mut saw_auth,
+            &http::header::AUTHORIZATION,
+            &http::HeaderValue::from_static("Bearer chatgpt-official-token"),
+            true,
+            &auth_headers,
+        );
+        // Any duplicate Authorization header must not be appended.
+        append_upstream_auth_header(
+            &mut ordered_headers,
+            &mut saw_auth,
+            &http::header::AUTHORIZATION,
+            &http::HeaderValue::from_static("Bearer duplicate-listener-token"),
+            true,
+            &auth_headers,
+        );
+
+        let forwarded: Vec<&str> = ordered_headers
+            .get_all(http::header::AUTHORIZATION)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .collect();
+        assert_eq!(forwarded, vec!["Bearer chatgpt-official-token"]);
+        assert!(ordered_headers.get("x-api-key").is_none());
+    }
+}
+
+fn append_upstream_auth_header(
+    ordered_headers: &mut http::HeaderMap,
+    saw_auth: &mut bool,
+    key: &http::HeaderName,
+    value: &http::HeaderValue,
+    codex_official_auth_passthrough: bool,
+    auth_headers: &[(http::HeaderName, http::HeaderValue)],
+) {
+    // Codex official account cards deliberately keep credentials
+    // out of provider storage. `requires_openai_auth = true` makes
+    // Codex send the active ChatGPT authorization, which must reach
+    // the official upstream unchanged. Other credential headers and
+    // duplicate Authorization headers are discarded.
+    if codex_official_auth_passthrough {
+        if key.as_str().eq_ignore_ascii_case("authorization") && !*saw_auth {
+            *saw_auth = true;
+            ordered_headers.append(key.clone(), value.clone());
+        }
+        return;
+    }
+
+    if !*saw_auth {
+        *saw_auth = true;
+        for (ah_name, ah_value) in auth_headers {
+            ordered_headers.append(ah_name.clone(), ah_value.clone());
+        }
     }
 }

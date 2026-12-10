@@ -31,19 +31,30 @@ pub fn launch_terminal(
     }
 }
 
-fn launch_macos_terminal(command: &str, cwd: Option<&str>) -> Result<(), String> {
+fn build_macos_terminal_osascript_args(command: &str, cwd: Option<&str>) -> Vec<String> {
     let full_command = build_shell_command(command, cwd);
-    let escaped = escape_osascript(&full_command);
-    let script = format!(
-        r#"tell application "Terminal"
-    activate
-    do script "{escaped}"
-end tell"#
-    );
+    vec![
+        "-e".to_string(),
+        "on run argv".to_string(),
+        "-e".to_string(),
+        r#"tell application "Terminal""#.to_string(),
+        "-e".to_string(),
+        "activate".to_string(),
+        "-e".to_string(),
+        "do script (item 1 of argv)".to_string(),
+        "-e".to_string(),
+        "end tell".to_string(),
+        "-e".to_string(),
+        "end run".to_string(),
+        "--".to_string(),
+        full_command,
+    ]
+}
 
+fn launch_macos_terminal(command: &str, cwd: Option<&str>) -> Result<(), String> {
+    let args = build_macos_terminal_osascript_args(command, cwd);
     let status = Command::new("osascript")
-        .arg("-e")
-        .arg(script)
+        .args(&args)
         .status()
         .map_err(|e| format!("Failed to launch Terminal: {e}"))?;
 
@@ -153,23 +164,36 @@ fn is_executable_file(path: &std::path::Path) -> bool {
         .unwrap_or(false)
 }
 
-fn launch_iterm(command: &str, cwd: Option<&str>) -> Result<(), String> {
+fn build_iterm_osascript_args(command: &str, cwd: Option<&str>) -> Vec<String> {
     let full_command = build_shell_command(command, cwd);
-    let escaped = escape_osascript(&full_command);
-    // iTerm2 AppleScript to create a new window and execute command
-    let script = format!(
-        r#"tell application "iTerm"
-    activate
-    create window with default profile
-    tell current session of current window
-        write text "{escaped}"
-    end tell
-end tell"#
-    );
+    vec![
+        "-e".to_string(),
+        "on run argv".to_string(),
+        "-e".to_string(),
+        r#"tell application "iTerm""#.to_string(),
+        "-e".to_string(),
+        "activate".to_string(),
+        "-e".to_string(),
+        "create window with default profile".to_string(),
+        "-e".to_string(),
+        "tell current session of current window".to_string(),
+        "-e".to_string(),
+        "write text (item 1 of argv)".to_string(),
+        "-e".to_string(),
+        "end tell".to_string(),
+        "-e".to_string(),
+        "end tell".to_string(),
+        "-e".to_string(),
+        "end run".to_string(),
+        "--".to_string(),
+        full_command,
+    ]
+}
 
+fn launch_iterm(command: &str, cwd: Option<&str>) -> Result<(), String> {
+    let args = build_iterm_osascript_args(command, cwd);
     let status = Command::new("osascript")
-        .arg("-e")
-        .arg(script)
+        .args(&args)
         .status()
         .map_err(|e| format!("Failed to launch iTerm: {e}"))?;
 
@@ -375,38 +399,140 @@ fn launch_alacritty(command: &str, cwd: Option<&str>) -> Result<(), String> {
     }
 }
 
+fn split_structured_template(template: &str) -> Result<Vec<String>, String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut escaped = false;
+    let mut token_started = false;
+
+    for ch in template.chars() {
+        if escaped {
+            current.push(ch);
+            escaped = false;
+            token_started = true;
+            continue;
+        }
+
+        if in_single {
+            if ch == '\'' {
+                in_single = false;
+            } else {
+                current.push(ch);
+            }
+            continue;
+        }
+
+        if in_double {
+            match ch {
+                '"' => in_double = false,
+                '\\' => escaped = true,
+                _ => current.push(ch),
+            }
+            continue;
+        }
+
+        match ch {
+            '\'' => {
+                in_single = true;
+                token_started = true;
+            }
+            '"' => {
+                in_double = true;
+                token_started = true;
+            }
+            '\\' => {
+                escaped = true;
+                token_started = true;
+            }
+            c if c.is_whitespace() => {
+                if token_started {
+                    tokens.push(std::mem::take(&mut current));
+                    token_started = false;
+                }
+            }
+            _ => {
+                current.push(ch);
+                token_started = true;
+            }
+        }
+    }
+
+    if escaped || in_single || in_double {
+        return Err("Custom terminal command template has unclosed quote or escape".to_string());
+    }
+
+    if token_started {
+        tokens.push(current);
+    }
+
+    if tokens.is_empty() {
+        return Err("Custom terminal command template is empty".to_string());
+    }
+
+    Ok(tokens)
+}
+
+fn build_custom_command_args(
+    command: &str,
+    cwd: Option<&str>,
+    template: &str,
+) -> Result<(String, Vec<String>), String> {
+    if template.trim().is_empty() {
+        return Err("Custom terminal command template is empty".to_string());
+    }
+
+    let raw_tokens = split_structured_template(template)?;
+    let cwd_value = cwd.filter(|dir| !dir.trim().is_empty()).unwrap_or(".");
+
+    let mut iter = raw_tokens.into_iter();
+    let program = iter
+        .next()
+        .ok_or_else(|| "Custom terminal command template is empty".to_string())?;
+    if program.contains("{command}") || program.contains("{cwd}") {
+        return Err(
+            "Custom terminal program cannot contain {command} or {cwd} placeholders".to_string(),
+        );
+    }
+
+    let args = iter
+        .map(|token| {
+            let mut out = String::with_capacity(token.len());
+            let mut rest = token.as_str();
+            while let Some(idx) = rest.find('{') {
+                out.push_str(&rest[..idx]);
+                let after = &rest[idx..];
+                if let Some(rem) = after.strip_prefix("{command}") {
+                    out.push_str(command);
+                    rest = rem;
+                } else if let Some(rem) = after.strip_prefix("{cwd}") {
+                    out.push_str(cwd_value);
+                    rest = rem;
+                } else {
+                    out.push('{');
+                    rest = &after[1..];
+                }
+            }
+            out.push_str(rest);
+            out
+        })
+        .collect();
+
+    Ok((program, args))
+}
+
 fn launch_custom(
     command: &str,
     cwd: Option<&str>,
     custom_config: Option<&str>,
 ) -> Result<(), String> {
     let template = custom_config.ok_or("No custom terminal config provided")?;
+    let (program, args) = build_custom_command_args(command, cwd, template)?;
 
-    if template.trim().is_empty() {
-        return Err("Custom terminal command template is empty".to_string());
-    }
-
-    let cmd_str = command;
-    // `{cwd}` 是磁盘上扫来的路径，先做转义；`{command}` 保持原样——模板作者写下
-    // 这个占位符的本意就是让它当命令展开。
-    //
-    // ⚠️ 这里的转义**不是完备防护**，只在占位符处于未加引号的 shell 词位置时成立。
-    // 模板若写成 `echo "{cwd}"`，插入的单引号会落进双引号里变成普通字符，`cwd`
-    // 里的 `$(...)` 照样求值。安全性取决于模板怎么写，而模板不由这里控制。
-    //
-    // 目前本分支无 UI 入口（终端选项列表没有 `custom`，前端也从不传
-    // `customConfig`），所以不可达。**接线前必须换掉这个方案**——正确做法是让
-    // 模板声明参数位、由此处按 argv 传递，而不是让用户拼 shell 字符串。
-    let dir_str = shell_escape(cwd.unwrap_or("."));
-
-    let final_cmd_line = template
-        .replace("{command}", cmd_str)
-        .replace("{cwd}", &dir_str);
-
-    // Execute via sh -c
-    let status = Command::new("sh")
-        .arg("-c")
-        .arg(&final_cmd_line)
+    // Execute directly via structured process argv rather than interpolating into `sh -c`.
+    let status = Command::new(&program)
+        .args(&args)
         .status()
         .map_err(|e| format!("Failed to execute custom terminal launcher: {e}"))?;
 
@@ -438,6 +564,7 @@ pub(crate) fn shell_escape(value: &str) -> String {
     format!("'{}'", value.replace('\'', r"'\''"))
 }
 
+#[cfg(test)]
 fn escape_osascript(value: &str) -> String {
     value.replace('\\', "\\\\").replace('"', "\\\"")
 }
@@ -581,5 +708,60 @@ mod tests {
             build_shell_command("claude --resume x", Some("/tmp/$(id -un)")),
             "cd '/tmp/$(id -un)' && claude --resume x"
         );
+    }
+
+    #[test]
+    fn osascript_launchers_pass_command_via_argv_instead_of_script_interpolation() {
+        let terminal_args = build_macos_terminal_osascript_args(
+            "claude --resume x",
+            Some(r#"/tmp/dir-"quoted"-$(id -un)"#),
+        );
+        assert_eq!(terminal_args[terminal_args.len() - 2], "--");
+        assert_eq!(
+            terminal_args.last().map(String::as_str),
+            Some(r#"cd '/tmp/dir-"quoted"-$(id -un)' && claude --resume x"#)
+        );
+        assert!(terminal_args
+            .iter()
+            .any(|arg| arg == "do script (item 1 of argv)"));
+
+        let iterm_args = build_iterm_osascript_args("claude --resume x", Some("/tmp/it's"));
+        assert_eq!(iterm_args[iterm_args.len() - 2], "--");
+        assert_eq!(
+            iterm_args.last().map(String::as_str),
+            Some(r#"cd '/tmp/it'\''s' && claude --resume x"#)
+        );
+        assert!(iterm_args
+            .iter()
+            .any(|arg| arg == "write text (item 1 of argv)"));
+    }
+
+    #[test]
+    fn custom_terminal_builds_structured_argv_without_shell_interpolation() {
+        let (program, args) = build_custom_command_args(
+            "claude --resume abc-123",
+            Some("/tmp/project $(id -un)"),
+            r#"my-term --cwd "{cwd}" --exec {command}"#,
+        )
+        .expect("valid custom template");
+
+        assert_eq!(program, "my-term");
+        assert_eq!(
+            args,
+            vec![
+                "--cwd",
+                "/tmp/project $(id -un)",
+                "--exec",
+                "claude --resume abc-123",
+            ]
+        );
+    }
+
+    #[test]
+    fn custom_terminal_rejects_invalid_templates() {
+        assert!(build_custom_command_args("claude", None, "   ").is_err());
+        assert!(build_custom_command_args("claude", None, r#"my-term --cwd "{cwd}"#).is_err());
+        assert!(build_custom_command_args("claude", None, "{command} --arg").is_err());
+        assert!(build_custom_command_args("claude", None, "{cwd}/bin").is_err());
     }
 }

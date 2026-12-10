@@ -212,8 +212,23 @@ pub fn is_proxy_enabled() -> bool {
     get_current_proxy_url().is_some()
 }
 
+/// 构建带自定义重定向策略的 HTTP 客户端，复用当前全局代理配置
+pub(crate) fn build_client_with_redirect_policy(
+    policy: reqwest::redirect::Policy,
+) -> Result<Client, String> {
+    let proxy_url = get_current_proxy_url();
+    build_client_with_options(proxy_url.as_deref(), Some(policy))
+}
+
 /// 构建 HTTP 客户端
 fn build_client(proxy_url: Option<&str>) -> Result<Client, String> {
+    build_client_with_options(proxy_url, None)
+}
+
+fn build_client_with_options(
+    proxy_url: Option<&str>,
+    redirect_policy: Option<reqwest::redirect::Policy>,
+) -> Result<Client, String> {
     let mut builder = Client::builder()
         .timeout(Duration::from_secs(600))
         .connect_timeout(Duration::from_secs(30))
@@ -225,6 +240,10 @@ fn build_client(proxy_url: Option<&str>) -> Result<Client, String> {
         .no_brotli()
         .no_deflate()
         .no_zstd();
+
+    if let Some(policy) = redirect_policy {
+        builder = builder.redirect(policy);
+    }
 
     // 有代理地址则使用代理，否则跟随系统代理
     if let Some(url) = proxy_url {
