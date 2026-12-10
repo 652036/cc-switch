@@ -500,7 +500,12 @@ export function OpenCodeFormFields({
           })}
         </FormLabel>
         <Select value={npm} onValueChange={onNpmChange}>
-          <SelectTrigger id="opencode-npm">
+          <SelectTrigger
+            id="opencode-npm"
+            aria-label={t("opencode.npmPackage", {
+              defaultValue: "接口格式",
+            })}
+          >
             <SelectValue
               placeholder={t("opencode.selectPackage", {
                 defaultValue: "Select a package",

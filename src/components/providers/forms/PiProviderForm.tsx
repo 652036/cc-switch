@@ -1394,7 +1394,13 @@ export function PiProviderForm({
               htmlFor="pi-provider-api-select"
             >
               <Select value={api} onValueChange={handleApiChange}>
-                <SelectTrigger id="pi-provider-api-select" className="w-full">
+                <SelectTrigger
+                  id="pi-provider-api-select"
+                  className="w-full"
+                  aria-label={t("opencode.npmPackage", {
+                    defaultValue: "接口格式",
+                  })}
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
