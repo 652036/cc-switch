@@ -76,11 +76,16 @@ const WorkspaceFileEditor: React.FC<WorkspaceFileEditorProps> = ({
       }
     >
       {loading ? (
-        <div className="flex items-center justify-center h-64 text-muted-foreground">
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center justify-center h-64 text-muted-foreground"
+        >
           {t("prompts.loading")}
         </div>
       ) : (
         <MarkdownEditor
+          ariaLabel={t("workspace.editing", { filename })}
           value={content}
           onChange={setContent}
           darkMode={isDarkMode}

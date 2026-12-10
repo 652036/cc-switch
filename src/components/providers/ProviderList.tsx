@@ -95,7 +95,7 @@ export function ProviderList({
 }: ProviderListProps) {
   const { t } = useTranslation();
   const { checkProvider, isChecking } = useStreamCheck(appId);
-  const { sortedProviders, sensors, handleDragEnd } = useDragSort(
+  const { sortedProviders, sensors, handleDragEnd, moveProvider } = useDragSort(
     providers,
     appId,
   );
@@ -435,7 +435,11 @@ export function ProviderList({
         strategy={verticalListSortingStrategy}
       >
         <div className="space-y-3">
-          {filteredProviders.map((provider) => {
+          {filteredProviders.map((provider, index) => {
+            const isSearchFiltering = Boolean(searchTerm.trim());
+            const canMoveUp = !isSearchFiltering && index > 0;
+            const canMoveDown =
+              !isSearchFiltering && index < filteredProviders.length - 1;
             const isOmo = provider.category === "omo";
             const isOmoSlim = provider.category === "omo-slim";
             const isOmoCurrent = isOmo && provider.id === (currentOmoId || "");
@@ -513,6 +517,10 @@ export function ProviderList({
                     ? (modelId) => onSetAsDefault(provider, modelId)
                     : undefined
                 }
+                onMoveUp={() => void moveProvider(provider.id, "up")}
+                onMoveDown={() => void moveProvider(provider.id, "down")}
+                canMoveUp={canMoveUp}
+                canMoveDown={canMoveDown}
               />
             );
           })}
@@ -604,7 +612,11 @@ export function ProviderList({
       </AnimatePresence>
 
       {filteredProviders.length === 0 ? (
-        <div className="px-6 py-8 text-sm text-center border border-dashed rounded-lg border-border text-muted-foreground">
+        <div
+          role="status"
+          aria-live="polite"
+          className="px-6 py-8 text-sm text-center border border-dashed rounded-lg border-border text-muted-foreground"
+        >
           {t("provider.noSearchResults", {
             defaultValue: "No providers match your search.",
           })}
@@ -647,6 +659,10 @@ interface SortableProviderCardProps {
   isRemovalProtected?: boolean;
   isStateChangeProtected?: boolean;
   onSetAsDefault?: (modelId?: string) => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+  canMoveUp?: boolean;
+  canMoveDown?: boolean;
 }
 
 function SortableProviderCard({
@@ -679,6 +695,10 @@ function SortableProviderCard({
   isRemovalProtected,
   isStateChangeProtected,
   onSetAsDefault,
+  onMoveUp,
+  onMoveDown,
+  canMoveUp,
+  canMoveDown,
 }: SortableProviderCardProps) {
   const {
     setNodeRef,
@@ -734,6 +754,10 @@ function SortableProviderCard({
         isRemovalProtected={isRemovalProtected}
         isStateChangeProtected={isStateChangeProtected}
         onSetAsDefault={onSetAsDefault}
+        onMoveUp={onMoveUp}
+        onMoveDown={onMoveDown}
+        canMoveUp={canMoveUp}
+        canMoveDown={canMoveDown}
       />
     </div>
   );

@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useState, useRef } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  useRef,
+  type CSSProperties,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
@@ -110,6 +116,7 @@ import HermesMemoryPanel from "@/components/hermes/HermesMemoryPanel";
 import {
   APP_IDS,
   DEFAULT_VISIBLE_APPS,
+  getAppLabel,
   isProxyAppId,
 } from "@/config/appConfig";
 
@@ -1090,6 +1097,12 @@ function App() {
         default:
           return (
             <div className="px-6 flex flex-col flex-1 min-h-0 overflow-hidden">
+              <h1 className="sr-only">
+                {t("provider.pageHeading", {
+                  app: getAppLabel(activeApp),
+                  defaultValue: `${getAppLabel(activeApp)} Providers`,
+                })}
+              </h1>
               <div className="flex-1 overflow-y-auto overflow-x-hidden pb-12 px-1">
                 <AnimatePresence mode="wait">
                   <motion.div
@@ -1182,11 +1195,27 @@ function App() {
       className="flex flex-col h-screen overflow-hidden bg-background text-foreground selection:bg-primary/30 pb-4"
       style={{ overflowX: "hidden", paddingTop: contentTopOffset }}
     >
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[80] focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground focus:shadow-lg"
+      >
+        {t("common.skipToMainContent", {
+          defaultValue: "Skip to main content",
+        })}
+      </a>
       {(dragBarHeight > 0 || useAppWindowControls) && (
         <div
           className="fixed top-0 left-0 right-0 z-[70] flex items-center justify-end px-2"
           data-tauri-drag-region
-          style={{ WebkitAppRegion: "drag", height: dragBarHeight } as any}
+          style={
+            {
+              WebkitAppRegion: "drag",
+              height: dragBarHeight,
+              // The custom Linux titlebar replaces window-manager controls.
+              // Keep it pointer-accessible when a dialog disables the page.
+              pointerEvents: useAppWindowControls ? "auto" : undefined,
+            } as CSSProperties
+          }
         >
           {useAppWindowControls && (
             <div
@@ -1755,7 +1784,11 @@ function App() {
         </div>
       </header>
 
-      <main className="flex-1 min-h-0 flex flex-col overflow-y-auto animate-fade-in">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="flex-1 min-h-0 flex flex-col overflow-y-auto animate-fade-in focus:outline-none"
+      >
         {isOpenClawView && openclawHealthWarnings.length > 0 && (
           <OpenClawHealthBanner warnings={openclawHealthWarnings} />
         )}

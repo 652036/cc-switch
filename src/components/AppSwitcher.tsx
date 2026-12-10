@@ -93,7 +93,7 @@ export function AppSwitcher({
   visibleApps,
 }: AppSwitcherProps) {
   const { t } = useTranslation();
-  const rootRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLElement>(null);
   const [moreOpen, setMoreOpen] = useState(false);
 
   const handleSwitch = (app: AppId) => {
@@ -156,8 +156,11 @@ export function AppSwitcher({
   const overflowList = appsToShow.filter((app) => !visibleList.includes(app));
 
   return (
-    <div
+    <nav
       ref={rootRef}
+      aria-label={t("appSwitcher.label", {
+        defaultValue: "Switch application",
+      })}
       className="inline-flex bg-muted rounded-xl p-1 gap-1"
       style={{ WebkitAppRegion: "no-drag" } as any}
     >
@@ -170,6 +173,7 @@ export function AppSwitcher({
             onClick={() => handleSwitch(app)}
             title={APP_DISPLAY_NAME[app]}
             aria-label={APP_DISPLAY_NAME[app]}
+            aria-current={isActive ? "page" : undefined}
             className={cn(
               "group inline-flex items-center px-3 h-8 rounded-md text-sm font-medium transition-all duration-200",
               isActive
@@ -195,7 +199,11 @@ export function AppSwitcher({
                   : "text-muted-foreground hover:text-foreground hover:bg-background/50",
               )}
             >
-              <MoreHorizontal size={20} className="shrink-0" />
+              <MoreHorizontal
+                size={20}
+                aria-hidden="true"
+                className="shrink-0"
+              />
             </button>
           </PopoverTrigger>
           <PopoverContent
@@ -221,6 +229,6 @@ export function AppSwitcher({
           </PopoverContent>
         </Popover>
       )}
-    </div>
+    </nav>
   );
 }

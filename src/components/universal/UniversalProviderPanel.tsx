@@ -240,18 +240,31 @@ export function UniversalProviderPanel() {
 
       {/* 供应商列表 */}
       {loading ? (
-        <div className="flex items-center justify-center py-12">
-          <div className="h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center justify-center py-12"
+        >
+          <div
+            aria-hidden="true"
+            className="h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent"
+          />
+          <span className="sr-only">
+            {t("common.loading", { defaultValue: "Loading..." })}
+          </span>
         </div>
       ) : providerList.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed py-12 text-center">
-          <Layers className="mb-3 h-10 w-10 text-muted-foreground/50" />
+          <Layers
+            aria-hidden="true"
+            className="mb-3 h-10 w-10 text-muted-foreground"
+          />
           <p className="text-sm text-muted-foreground">
             {t("universalProvider.empty", {
               defaultValue: "还没有统一供应商",
             })}
           </p>
-          <p className="mt-1 text-xs text-muted-foreground/70">
+          <p className="mt-1 text-xs text-muted-foreground">
             {t("universalProvider.emptyHint", {
               defaultValue: "点击下方「添加统一供应商」按钮创建一个",
             })}

@@ -1,14 +1,18 @@
-import { Suspense, type ComponentType } from "react";
+import { Suspense, useState, type ComponentType } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import * as tauriWindow from "@tauri-apps/api/window";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { http, HttpResponse } from "msw";
+import { FullScreenPanel } from "@/components/common/FullScreenPanel";
 import { providersApi } from "@/lib/api/providers";
 import {
   resetProviderState,
   setCurrentProviderId,
   setLiveProviderIds,
   setProviders,
+  setSettings,
 } from "../msw/state";
 import { emitTauriEvent } from "../msw/tauriMocks";
 import { server } from "../msw/server";
@@ -19,6 +23,11 @@ const skillsPanelMocks = vi.hoisted(() => ({
   checkUpdates: vi.fn(),
   openDiscovery: vi.fn(),
 }));
+
+vi.mock("@tauri-apps/api/window", async (importOriginal) => {
+  const actual = await importOriginal<typeof tauriWindow>();
+  return { ...actual, getCurrentWindow: vi.fn(actual.getCurrentWindow) };
+});
 
 vi.mock("sonner", () => ({
   toast: {
@@ -207,6 +216,75 @@ describe("App integration with MSW", () => {
     localStorage.removeItem("cc-switch-last-view");
     localStorage.removeItem("cc-switch-last-app");
   });
+
+  it("keeps the Linux window controls clickable while a full-screen panel is modal", async () => {
+    const user = userEvent.setup();
+    const { getCurrentWindow: originalGetCurrentWindow } =
+      await vi.importActual<typeof tauriWindow>("@tauri-apps/api/window");
+    const getCurrentWindow = vi.mocked(tauriWindow.getCurrentWindow);
+    const userAgent = vi
+      .spyOn(navigator, "userAgent", "get")
+      .mockReturnValue("Mozilla/5.0 (X11; Linux x86_64)");
+    const platform = vi
+      .spyOn(navigator, "platform", "get")
+      .mockReturnValue("Linux x86_64");
+    const minimize = vi.fn().mockResolvedValue(undefined);
+    const setDecorations = vi.fn().mockResolvedValue(undefined);
+    getCurrentWindow.mockReturnValue({
+      minimize,
+      setDecorations,
+      isMaximized: vi.fn().mockResolvedValue(false),
+      onResized: vi.fn().mockResolvedValue(() => {}),
+    } as unknown as ReturnType<typeof tauriWindow.getCurrentWindow>);
+    setSettings({
+      firstRunNoticeConfirmed: true,
+      useAppWindowControls: true,
+    });
+
+    try {
+      const { default: App } = await import("@/App");
+      renderApp(function AppWithPanel() {
+        const [isOpen, setIsOpen] = useState(false);
+        return (
+          <>
+            <App />
+            <button onClick={() => setIsOpen(true)}>Open test panel</button>
+            <FullScreenPanel
+              title="Test panel"
+              isOpen={isOpen}
+              onClose={() => setIsOpen(false)}
+            >
+              <button>Panel action</button>
+            </FullScreenPanel>
+          </>
+        );
+      });
+
+      const minimizeButton = await screen.findByRole("button", {
+        name: "header.windowMinimize",
+      });
+      await waitFor(() => expect(setDecorations).toHaveBeenCalledWith(false));
+      minimizeButton.focus();
+      await user.keyboard("{Enter}");
+      expect(minimize).toHaveBeenCalledOnce();
+
+      const opener = screen.getByRole("button", { name: "Open test panel" });
+      await user.click(opener);
+      const dialog = screen.getByRole("dialog", { name: "Test panel" });
+      expect(document.body.style.pointerEvents).toBe("none");
+      expect(getComputedStyle(opener).pointerEvents).toBe("none");
+
+      await user.click(minimizeButton);
+
+      expect(minimize).toHaveBeenCalledTimes(2);
+      expect(dialog).toBeVisible();
+      expect(dialog).toContainElement(document.activeElement as HTMLElement);
+    } finally {
+      getCurrentWindow.mockImplementation(originalGetCurrentWindow);
+      platform.mockRestore();
+      userAgent.mockRestore();
+    }
+  }, 10_000);
 
   it("covers basic provider flows via real hooks", async () => {
     const { default: App } = await import("@/App");

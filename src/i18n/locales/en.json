@@ -42,7 +42,8 @@
     "deleting": "Deleting...",
     "auto": "Auto",
     "enabled": "Enabled",
-    "notSet": "Not Set"
+    "notSet": "Not Set",
+    "skipToMainContent": "Skip to main content"
   },
   "firstRunNotice": {
     "title": "Welcome to CC Switch",
@@ -192,7 +193,10 @@
         "apiKeyPlaceholder": "Enter Gemini API Key"
       }
     },
-    "duplicateLiveIdsLoadFailed": "Failed to read provider identifiers from config, please fix the config and try again"
+    "duplicateLiveIdsLoadFailed": "Failed to read provider identifiers from config, please fix the config and try again",
+    "pageHeading": "{{app}} Providers",
+    "moveUp": "Move up",
+    "moveDown": "Move down"
   },
   "claudeCode": {
     "needsRouting": "Needs Routing",
@@ -1071,7 +1075,8 @@
     }
   },
   "appSwitcher": {
-    "more": "More apps"
+    "more": "More apps",
+    "label": "Switch application"
   },
   "grokBuild": {
     "apiBackend": "API backend",
@@ -1905,7 +1910,12 @@
       "syncNow": "Sync now"
     },
     "cacheReadCostPerMillion": "Cache Read Cost (per million tokens, USD)",
-    "cacheCreationCostPerMillion": "Cache Write Cost (per million tokens, USD)"
+    "cacheCreationCostPerMillion": "Cache Write Cost (per million tokens, USD)",
+    "showDataTable": "View data table",
+    "showChart": "View chart",
+    "trendTableCaption": "Usage trends data ({{range}})",
+    "dateColumn": "Time",
+    "noTrendData": "No usage data available for this range."
   },
   "usageScript": {
     "title": "Configure Usage Query",

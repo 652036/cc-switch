@@ -141,6 +141,8 @@ const PromptFormPanel: React.FC<PromptFormPanelProps> = ({
             {t("prompts.content")}
           </Label>
           <MarkdownEditor
+            id="content"
+            ariaLabel={t("prompts.content")}
             value={content}
             onChange={setContent}
             placeholder={t("prompts.contentPlaceholder", { filename })}

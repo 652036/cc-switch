@@ -42,7 +42,8 @@
     "deleting": "削除中...",
     "auto": "自動",
     "enabled": "有効",
-    "notSet": "未設定"
+    "notSet": "未設定",
+    "skipToMainContent": "メインコンテンツへスキップ"
   },
   "firstRunNotice": {
     "title": "CC Switch へようこそ",
@@ -192,7 +193,10 @@
         "apiKeyPlaceholder": "Gemini API Key を入力"
       }
     },
-    "duplicateLiveIdsLoadFailed": "設定内のプロバイダー識別子を読み込めませんでした。設定を修正してから再度お試しください"
+    "duplicateLiveIdsLoadFailed": "設定内のプロバイダー識別子を読み込めませんでした。設定を修正してから再度お試しください",
+    "pageHeading": "{{app}} プロバイダー",
+    "moveUp": "上に移動",
+    "moveDown": "下に移動"
   },
   "claudeCode": {
     "needsRouting": "ルーティングが必要",
@@ -1071,7 +1075,8 @@
     }
   },
   "appSwitcher": {
-    "more": "その他のアプリ"
+    "more": "その他のアプリ",
+    "label": "アプリを切り替え"
   },
   "grokBuild": {
     "apiBackend": "API Backend",
@@ -1905,7 +1910,12 @@
       "syncNow": "今すぐ同期"
     },
     "cacheReadCostPerMillion": "キャッシュ読み取りコスト（100万トークンあたり、USD）",
-    "cacheCreationCostPerMillion": "キャッシュ書き込みコスト（100万トークンあたり、USD）"
+    "cacheCreationCostPerMillion": "キャッシュ書き込みコスト（100万トークンあたり、USD）",
+    "showDataTable": "データテーブルを表示",
+    "showChart": "チャートを表示",
+    "trendTableCaption": "使用傾向データ（{{range}}）",
+    "dateColumn": "日時",
+    "noTrendData": "この期間の使用データはありません。"
   },
   "usageScript": {
     "title": "利用状況を設定",
