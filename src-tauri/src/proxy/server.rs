@@ -39,10 +39,11 @@ struct ListenerAuth {
     access_token: Arc<str>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct ClientConnection {
     peer: SocketAddr,
     local: SocketAddr,
+    listener_ip: IpAddr,
 }
 
 pub(crate) fn constant_time_eq(a: &str, b: &str) -> bool {
@@ -146,7 +147,7 @@ fn is_local_authority(authority: &Authority, local: SocketAddr) -> bool {
         return false;
     }
     let host = authority.host();
-    host.eq_ignore_ascii_case("localhost")
+    (local.ip().to_canonical().is_loopback() && host.eq_ignore_ascii_case("localhost"))
         || host
             .trim_start_matches('[')
             .trim_end_matches(']')
@@ -154,16 +155,25 @@ fn is_local_authority(authority: &Authority, local: SocketAddr) -> bool {
             .is_ok_and(|ip| ip.to_canonical() == local.ip().to_canonical())
 }
 
-fn is_trusted_loopback_request(request: &axum::extract::Request) -> bool {
+fn is_trusted_native_request(request: &axum::extract::Request) -> bool {
     let Some(connection) = request.extensions().get::<ClientConnection>() else {
         return false;
     };
-    if !connection.peer.ip().to_canonical().is_loopback()
-        || !connection.local.ip().to_canonical().is_loopback()
-    {
+    let peer_ip = connection.peer.ip().to_canonical();
+    let local_ip = connection.local.ip().to_canonical();
+    let listener_ip = connection.listener_ip.to_canonical();
+    let on_loopback = peer_ip.is_loopback() && local_ip.is_loopback();
+    // Native takeovers use the configured address, including concrete non-loopback binds.
+    let on_explicit_interface =
+        !listener_ip.is_unspecified() && listener_ip == local_ip && peer_ip == local_ip;
+    if !on_loopback && !on_explicit_interface {
         return false;
     }
     let headers = request.headers();
+    // Node/Undici sends a lone cors mode on native fetch requests.
+    const FETCH_MODE: &str = "sec-fetch-mode";
+    let fetch_modes = headers.get_all(FETCH_MODE);
+    let mut fetch_modes = fetch_modes.iter();
     if [
         http_header::ORIGIN,
         http_header::REFERER,
@@ -173,7 +183,11 @@ fn is_trusted_loopback_request(request: &axum::extract::Request) -> bool {
     .any(|name| headers.contains_key(name))
         || headers
             .keys()
-            .any(|name| name.as_str().starts_with("sec-fetch-"))
+            .any(|name| name.as_str().starts_with("sec-fetch-") && name.as_str() != FETCH_MODE)
+        || fetch_modes
+            .next()
+            .is_some_and(|mode| mode.as_bytes() != b"cors")
+        || fetch_modes.next().is_some()
     {
         return false;
     }
@@ -219,7 +233,7 @@ async fn require_listener_access_token(
     mut request: axum::extract::Request,
     next: Next,
 ) -> Result<Response, ProxyError> {
-    if !is_trusted_loopback_request(&request)
+    if !is_trusted_native_request(&request)
         && !listener_token_matches(request.headers(), auth.access_token.as_ref())
     {
         return Err(ProxyError::AuthError(
@@ -364,10 +378,11 @@ impl ProxyServer {
                         };
 
                         let app = app.clone();
-                        let connection = ClientConnection {
+                        let connection = stream.local_addr().ok().map(|local| ClientConnection {
                             peer: remote_addr,
-                            local: stream.local_addr().unwrap_or(local_addr),
-                        };
+                            local,
+                            listener_ip: local_addr.ip(),
+                        });
                         tokio::spawn(async move {
                             // Peek raw TCP bytes to capture original header casing
                             // before hyper parses (and lowercases) the header names.
@@ -399,9 +414,10 @@ impl ProxyServer {
 
                                     // Insert our own header case map alongside hyper's internal one
                                     parts.extensions.insert(cases);
-                                    // Authentication uses the accepted socket peer, never a spoofable
-                                    // forwarding header, to preserve trusted loopback compatibility.
-                                    parts.extensions.insert(connection);
+                                    // Authentication uses socket addresses observed by the listener.
+                                    if let Some(connection) = connection {
+                                        parts.extensions.insert(connection);
+                                    }
 
                                     let body = axum::body::Body::new(body);
                                     let axum_req = http::Request::from_parts(parts, body);
@@ -780,72 +796,95 @@ mod tests {
     }
 
     #[test]
-    fn token_free_requests_require_native_loopback_and_local_authority() {
-        let loopback = ClientConnection {
-            peer: "127.0.0.1:42000".parse().expect("loopback peer"),
-            local: "127.0.0.1:15721".parse().expect("loopback listener"),
+    fn token_free_requests_require_native_sockets_and_local_authority() {
+        let make_connection = |peer: &str, local: &str, listener: &str| ClientConnection {
+            peer: peer.parse().unwrap(),
+            local: local.parse().unwrap(),
+            listener_ip: listener.parse().unwrap(),
         };
-        let local_interface = ClientConnection {
-            peer: "192.0.2.20:42000".parse().expect("local interface peer"),
-            local: "192.0.2.20:15721"
-                .parse()
-                .expect("local interface listener"),
-        };
-        let remote = ClientConnection {
-            peer: "192.0.2.10:42000".parse().expect("remote peer"),
-            local: "192.0.2.20:15721".parse().expect("reachable listener"),
-        };
+        let loopback = make_connection("127.0.0.1:42000", "127.0.0.1:15721", "127.0.0.1");
+        let local_interface = make_connection("192.0.2.20:42000", "192.0.2.20:15721", "192.0.2.20");
+        let remote = make_connection("192.0.2.10:42000", "192.0.2.20:15721", "192.0.2.20");
+        let wildcard = make_connection("192.0.2.20:42000", "192.0.2.20:15721", "0.0.0.0");
+        let wildcard_loopback = make_connection("127.0.0.1:42000", "127.0.0.1:15721", "0.0.0.0");
+        let ipv6_loopback = make_connection("[::1]:42000", "[::1]:15721", "::1");
+        let ipv6_interface = make_connection(
+            "[2001:db8::42]:42000",
+            "[2001:db8::42]:15721",
+            "2001:db8::42",
+        );
 
-        let make_request = |method, host, media_type| {
+        let make_request = |connection, method, host, media_type| {
             axum::extract::Request::builder()
                 .uri("/v1/messages")
                 .method(method)
                 .header(header::HOST, host)
                 .header(header::CONTENT_TYPE, media_type)
-                .extension(loopback)
+                .extension(connection)
                 .body(axum::body::Body::empty())
                 .expect("valid test request")
         };
-        let native = make_request(
-            Method::POST,
-            "127.0.0.1:15721",
-            "application/json; charset=utf-8",
-        );
-        assert!(is_trusted_loopback_request(&native));
-        assert!(is_trusted_loopback_request(&make_request(
+        for (connection, host, allowed) in [
+            (loopback, "127.0.0.1:15721", true),
+            (loopback, "client.example.test:15721", false),
+            (loopback, "127.0.0.1:3000", false),
+            (local_interface, "192.0.2.20:15721", true),
+            (local_interface, "192.0.2.10:15721", false),
+            (local_interface, "192.0.2.20:3000", false),
+            (local_interface, "localhost:15721", false),
+            (wildcard, "192.0.2.20:15721", false),
+            (wildcard_loopback, "127.0.0.1:15721", true),
+            (remote, "192.0.2.20:15721", false),
+            (ipv6_loopback, "[::1]:15721", true),
+            (ipv6_interface, "[2001:db8::42]:15721", true),
+        ] {
+            let request = make_request(
+                connection,
+                Method::POST,
+                host,
+                "application/json; charset=utf-8",
+            );
+            assert_eq!(
+                is_trusted_native_request(&request),
+                allowed,
+                "{connection:?} {host}"
+            );
+        }
+        assert!(is_trusted_native_request(&make_request(
+            loopback,
             Method::GET,
             "localhost:15721",
             "text/plain"
         )));
-        assert!(!is_trusted_loopback_request(&make_request(
+        assert!(!is_trusted_native_request(&make_request(
+            local_interface,
             Method::POST,
-            "client.example.test:15721",
-            "application/json"
-        )));
-        assert!(!is_trusted_loopback_request(&make_request(
-            Method::POST,
-            "127.0.0.1:3000",
-            "application/json"
-        )));
-        assert!(!is_trusted_loopback_request(&make_request(
-            Method::POST,
-            "127.0.0.1:15721",
+            "192.0.2.20:15721",
             "text/plain"
         )));
 
-        for (name, value) in [
-            ("origin", "http://localhost:15721"),
-            ("origin", "https://browser.example.test"),
-            ("sec-fetch-mode", "navigate"),
+        for (connection, host) in [
+            (loopback, "127.0.0.1:15721"),
+            (local_interface, "192.0.2.20:15721"),
         ] {
-            let mut browser = make_request(Method::POST, "127.0.0.1:15721", "application/json");
-            browser.headers_mut().insert(name, value.parse().unwrap());
-            assert!(!is_trusted_loopback_request(&browser), "{name}: {value}");
-        }
-        for connection in [local_interface, remote] {
-            let mut request = make_request(Method::POST, "127.0.0.1:15721", "application/json");
-            request.extensions_mut().insert(connection);
-            assert!(!is_trusted_loopback_request(&request));
+            let mut native_fetch = make_request(connection, Method::POST, host, "application/json");
+            native_fetch
+                .headers_mut()
+                .insert("sec-fetch-mode", "cors".parse().unwrap());
+            assert!(is_trusted_native_request(&native_fetch));
+            for (name, value) in [
+                ("origin", "http://localhost:15721"),
+                ("origin", "https://browser.example.test"),
+                ("sec-fetch-mode", "navigate"),
+                ("sec-fetch-site", "cross-site"),
+            ] {
+                let mut browser = make_request(connection, Method::POST, host, "application/json");
+                browser
+                    .headers_mut()
+                    .insert("sec-fetch-mode", "cors".parse().unwrap());
+                browser.headers_mut().insert(name, value.parse().unwrap());
+                assert!(!is_trusted_native_request(&browser), "{name}: {value}");
+            }
         }
     }
 
