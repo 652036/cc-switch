@@ -134,7 +134,7 @@ impl Database {
         id: &str,
         app_type: &str,
     ) -> Result<Option<Provider>, AppError> {
-        self.with_read_conn(|conn| {
+        self.with_read_snapshot(|conn| {
             let result = conn.query_row(
                 "SELECT name, settings_config, website_url, category, created_at, sort_index, notes, icon, icon_color, meta, in_failover_queue
                  FROM providers WHERE id = ?1 AND app_type = ?2",

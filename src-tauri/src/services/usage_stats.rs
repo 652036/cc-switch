@@ -1011,7 +1011,7 @@ impl Database {
         provider_name: Option<&str>,
         model: Option<&str>,
     ) -> Result<Vec<DailyStats>, AppError> {
-        self.with_read_conn(|conn| {
+        self.with_read_snapshot(|conn| {
             Self::get_daily_trends_on_conn(
                 conn,
                 start_date,
@@ -1841,7 +1841,9 @@ impl Database {
         provider_id: &str,
         app_type: &str,
     ) -> Result<ProviderLimitStatus, AppError> {
-        self.with_read_conn(|conn| Self::check_provider_limits_on_conn(conn, provider_id, app_type))
+        self.with_read_snapshot(|conn| {
+            Self::check_provider_limits_on_conn(conn, provider_id, app_type)
+        })
     }
 
     fn check_provider_limits_on_conn(

@@ -225,13 +225,14 @@ impl Database {
         Self::create_tables_on_conn(&temp_conn)?;
         Self::apply_schema_migrations_on_conn(&temp_conn)?;
         Self::quarantine_imported_executable_integrations(&temp_conn)?;
+        self.align_staged_page_size(&temp_conn)?;
         on_staging_ready()?;
 
         let backup_file_guard = lock_backup_file_operations()?;
         // Close pooled read-only handles before replacing the main DB image so
         // SQLite Backup can overwrite the destination cleanly under WAL mode.
         self.clear_read_pool()?;
-        let mut read_pool_guard = ReadPoolRefreshGuard::new(self);
+        let _read_pool_refresh = ReadPoolRefreshGuard(self);
         // Keep one main-DB guard across the safety snapshot, local-table read,
         // and final replacement so neither the rollback point nor preserved
         // device-local rows can miss writes that arrived during staging.
@@ -245,19 +246,38 @@ impl Database {
             let backup = Backup::new(&temp_conn, &mut main_conn)
                 .map_err(|e| AppError::Database(e.to_string()))?;
             Self::complete_backup(&backup, "替换主数据库")?;
-            drop(backup);
-            if self.is_file_backed() {
-                super::configure_file_write_connection(&main_conn)?;
-            }
             backup_path
         };
-        read_pool_guard.refresh_now()?;
 
         let backup_id = backup_path
             .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().to_string()))
             .unwrap_or_default();
 
         Ok(backup_id)
+    }
+
+    fn align_staged_page_size(&self, staging: &Connection) -> Result<(), AppError> {
+        if !self.is_file_backed() {
+            return Ok(());
+        }
+        let live_page_size: u32 = {
+            let live = lock_conn!(self.conn);
+            live.pragma_query_value(None, "page_size", |row| row.get(0))?
+        };
+        let page_size = |conn: &Connection| {
+            conn.pragma_query_value(None, "page_size", |row| row.get::<_, u32>(0))
+        };
+        if page_size(staging)? != live_page_size {
+            // WAL destinations cannot change page sizes during SQLite Backup.
+            staging.pragma_update(None, "page_size", live_page_size)?;
+            staging.execute_batch("VACUUM")?;
+            if page_size(staging)? != live_page_size {
+                return Err(AppError::Database(
+                    "Staged database page size does not match the live database".to_string(),
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// Keep executable or instruction-bearing records inert after an external
@@ -1201,12 +1221,13 @@ impl Database {
         Self::create_tables_on_conn(&staging_conn)?;
         Self::apply_schema_migrations_on_conn(&staging_conn)?;
         Self::ensure_model_pricing_seeded_on_conn(&staging_conn)?;
+        self.align_staged_page_size(&staging_conn)?;
         Self::validate_sqlite_integrity(&staging_conn)?;
 
         // Close pooled read-only handles before replacing the main DB image so
         // SQLite Backup can overwrite the destination cleanly under WAL mode.
         self.clear_read_pool()?;
-        let mut read_pool_guard = ReadPoolRefreshGuard::new(self);
+        let _read_pool_refresh = ReadPoolRefreshGuard(self);
 
         // Keep one main-DB guard across the safety snapshot and final apply so
         // the safety file exactly represents the state being replaced.
@@ -1221,13 +1242,8 @@ impl Database {
             let backup = Backup::new(&staging_conn, &mut main_conn)
                 .map_err(|e| AppError::Database(e.to_string()))?;
             Self::complete_backup(&backup, "恢复主数据库")?;
-            drop(backup);
-            if self.is_file_backed() {
-                super::configure_file_write_connection(&main_conn)?;
-            }
             safety_backup
         };
-        read_pool_guard.refresh_now()?;
         let safety_id = safety_backup
             .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().to_string()))
             .unwrap_or_default();
@@ -1327,30 +1343,15 @@ impl Database {
     }
 }
 
-/// Ensures the read pool is re-opened after a full-database replacement even if
-/// an intermediate step returns early with an error.
-struct ReadPoolRefreshGuard<'a> {
-    db: &'a Database,
-    active: bool,
-}
-
-impl<'a> ReadPoolRefreshGuard<'a> {
-    fn new(db: &'a Database) -> Self {
-        Self { db, active: true }
-    }
-
-    fn refresh_now(&mut self) -> Result<(), AppError> {
-        self.active = false;
-        self.db.refresh_read_pool()
-    }
-}
+/// Re-open the read pool after a full-database replacement or aborted attempt.
+struct ReadPoolRefreshGuard<'a>(&'a Database);
 
 impl Drop for ReadPoolRefreshGuard<'_> {
     fn drop(&mut self) {
-        if self.active {
-            if let Err(e) = self.db.refresh_read_pool() {
-                log::warn!("Failed to restore SQLite read pool after aborted operation: {e}");
-            }
+        if let Err(e) = self.0.refresh_read_pool() {
+            // Read access falls back to the primary connection. The pool must
+            // not turn a committed replacement into an apparent restore error.
+            log::warn!("Failed to reopen SQLite read pool after database replacement: {e}");
         }
     }
 }
@@ -3798,7 +3799,7 @@ mod tests {
 
     #[test]
     #[serial]
-    fn restore_from_backup_preserves_wal_and_refreshes_read_pool() -> Result<(), AppError> {
+    fn wal_restore_accepts_a_backup_with_different_page_size() -> Result<(), AppError> {
         let _test_home = TestHomeGuard::new();
         let db = Database::init()?;
 
@@ -3808,6 +3809,20 @@ mod tests {
         let source_path = db
             .backup_database_file()?
             .expect("file-backed database should create a backup");
+        let live_page_size: u32 = db.with_write_conn(|conn| {
+            Ok(conn.pragma_query_value(None, "page_size", |row| row.get(0))?)
+        })?;
+        let alternate_page_size = if live_page_size == 8192 { 4096 } else { 8192 };
+        {
+            let source = Connection::open(&source_path)?;
+            source.pragma_update(None, "journal_mode", "DELETE")?;
+            source.pragma_update(None, "page_size", alternate_page_size)?;
+            source.execute_batch("VACUUM")?;
+            assert_eq!(
+                source.pragma_query_value(None, "page_size", |row| row.get::<_, u32>(0))?,
+                alternate_page_size
+            );
+        }
         let source_filename = source_path
             .file_name()
             .expect("backup should have a filename")
@@ -3824,6 +3839,12 @@ mod tests {
             conn.query_row("PRAGMA journal_mode;", [], |row| row.get(0))?
         };
         assert_eq!(journal_mode.to_lowercase(), "wal");
+        assert_eq!(
+            db.with_write_conn(|conn| {
+                Ok(conn.pragma_query_value(None, "page_size", |row| row.get::<_, u32>(0))?)
+            })?,
+            live_page_size
+        );
         assert_eq!(db.read_pool.len(), crate::database::READ_POOL_SIZE);
         assert_eq!(
             db.get_setting("wal_restore_key")?,
@@ -3836,12 +3857,21 @@ mod tests {
 
     #[test]
     #[serial]
-    fn import_sql_preserves_wal_and_refreshes_read_pool() -> Result<(), AppError> {
+    fn wal_sql_import_accepts_a_nondefault_live_page_size() -> Result<(), AppError> {
         let _test_home = TestHomeGuard::new();
-        let db = Database::init()?;
+        let staged_default = Database::memory()?;
+        staged_default.set_setting("wal_import_key", "before")?;
+        let exported_sql = staged_default.export_sql_string()?;
 
-        db.set_setting("wal_import_key", "before")?;
-        let exported_sql = db.export_sql_string()?;
+        drop(Database::init()?);
+        {
+            let live_path = crate::config::get_app_config_dir().join("cc-switch.db");
+            let live = Connection::open(live_path)?;
+            live.pragma_update(None, "journal_mode", "DELETE")?;
+            live.pragma_update(None, "page_size", 8192)?;
+            live.execute_batch("VACUUM")?;
+        }
+        let db = Database::init()?;
 
         db.set_setting("wal_import_key", "after")?;
         assert_eq!(db.get_setting("wal_import_key")?, Some("after".to_string()));
@@ -3853,6 +3883,12 @@ mod tests {
             conn.query_row("PRAGMA journal_mode;", [], |row| row.get(0))?
         };
         assert_eq!(journal_mode.to_lowercase(), "wal");
+        assert_eq!(
+            db.with_write_conn(|conn| {
+                Ok(conn.pragma_query_value(None, "page_size", |row| row.get::<_, u32>(0))?)
+            })?,
+            8192
+        );
         assert_eq!(db.read_pool.len(), crate::database::READ_POOL_SIZE);
         assert_eq!(
             db.get_setting("wal_import_key")?,

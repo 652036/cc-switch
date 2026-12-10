@@ -256,7 +256,7 @@ impl Database {
         AppError,
     > {
         let (maybe_app_config, rectifier, optimizer, copilot_optimizer) =
-            self.with_read_conn(|conn| {
+            self.with_read_snapshot(|conn| {
                 let app_config = Self::query_proxy_config_for_app_on_conn(conn, app_type)?;
                 let rectifier = Self::query_setting_on_conn(conn, "rectifier_config")
                     .ok()

@@ -1199,6 +1199,63 @@ fn file_backed_database_enables_wal_and_read_only_pool() {
     );
 }
 
+#[test]
+fn wal_read_snapshot_keeps_detail_and_rollup_consistent() -> Result<(), AppError> {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let db = Database::init_at_path(dir.path().join("snapshot-test.db"))?;
+    db.with_write_conn(|conn| {
+        conn.execute_batch(
+            "CREATE TABLE detail (count INTEGER); INSERT INTO detail VALUES (1);
+             CREATE TABLE rollup (count INTEGER);",
+        )?;
+        Ok(())
+    })?;
+    let read_total = |conn: &Connection, sql: &str| -> rusqlite::Result<i64> {
+        conn.query_row(sql, [], |row| row.get(0))
+    };
+    let detail_sql = "SELECT COALESCE(SUM(count), 0) FROM detail";
+    let rollup_sql = "SELECT COALESCE(SUM(count), 0) FROM rollup";
+    let (detail, rollup) = db.with_read_snapshot(|reader| {
+        let detail = read_total(reader, detail_sql)?;
+        db.with_write_conn(|writer| {
+            writer.execute_batch(
+                "BEGIN; INSERT INTO rollup SELECT count FROM detail; DELETE FROM detail; COMMIT;",
+            )?;
+            Ok(())
+        })?;
+        Ok((detail, read_total(reader, rollup_sql)?))
+    })?;
+    assert_eq!((detail, rollup), (1, 0));
+    assert_eq!(
+        db.with_read_snapshot(|conn| Ok((
+            read_total(conn, detail_sql)?,
+            read_total(conn, rollup_sql)?
+        )))?,
+        (0, 1)
+    );
+    Ok(())
+}
+
+#[test]
+fn wal_pool_holds_a_read_lease_until_each_query_finishes() -> Result<(), AppError> {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let db = Database::init_at_path(dir.path().join("lease-test.db"))?;
+    db.set_setting("pool_key", "saved")?;
+    db.with_read_conn(|_| {
+        assert!(matches!(
+            db.read_pool.conns.try_write(),
+            Err(TryLockError::WouldBlock)
+        ));
+        Ok(())
+    })?;
+    db.clear_read_pool()?;
+    assert_eq!(db.read_pool.len(), 0);
+    assert_eq!(db.get_setting("pool_key")?.as_deref(), Some("saved"));
+    db.refresh_read_pool()?;
+    assert_eq!(db.read_pool.len(), READ_POOL_SIZE);
+    Ok(())
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn wal_read_pool_serves_proxy_reads_while_write_conn_is_locked() {
     use std::sync::{Arc, Barrier};

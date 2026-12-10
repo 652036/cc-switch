@@ -86,7 +86,7 @@ pub(crate) use lock_conn;
 /// For in-memory databases (`Database::memory`), the pool stays empty and reads
 /// transparently fall back to the primary connection.
 pub(crate) struct ReadPool {
-    conns: RwLock<Vec<Arc<Mutex<Connection>>>>,
+    conns: RwLock<Vec<Mutex<Connection>>>,
     cursor: AtomicUsize,
 }
 
@@ -98,7 +98,7 @@ impl ReadPool {
         }
     }
 
-    fn replace(&self, conns: Vec<Arc<Mutex<Connection>>>) -> Result<(), AppError> {
+    fn replace(&self, conns: Vec<Mutex<Connection>>) -> Result<(), AppError> {
         let mut guard = self
             .conns
             .write()
@@ -124,30 +124,23 @@ impl ReadPool {
     where
         F: FnOnce(&Connection) -> Result<T, AppError>,
     {
-        let candidates: Vec<Arc<Mutex<Connection>>> = {
-            let pool = self
-                .conns
-                .read()
-                .map_err(|e| AppError::Database(format!("Read pool lock failed: {e}")))?;
-            if pool.is_empty() {
-                Vec::new()
-            } else {
-                let len = pool.len();
-                let start = self.cursor.fetch_add(1, Ordering::Relaxed) % len;
-                (0..len)
-                    .map(|offset| Arc::clone(&pool[(start + offset) % len]))
-                    .collect()
-            }
-        };
-
-        if candidates.is_empty() {
+        // A pool replacement must wait for every borrowed connection to finish.
+        let pool = self
+            .conns
+            .read()
+            .map_err(|e| AppError::Database(format!("Read pool lock failed: {e}")))?;
+        if pool.is_empty() {
+            drop(pool);
             let conn = lock_conn!(fallback_write_conn);
             return f(&conn);
         }
 
         // Prefer any idle pooled connection first to avoid head-of-line blocking
         // behind a long-running analytics query on another slot.
-        for candidate in &candidates {
+        let len = pool.len();
+        let start = self.cursor.fetch_add(1, Ordering::Relaxed) % len;
+        for offset in 0..len {
+            let candidate = &pool[(start + offset) % len];
             match candidate.try_lock() {
                 Ok(conn) => return f(&conn),
                 Err(TryLockError::WouldBlock) => continue,
@@ -157,7 +150,7 @@ impl ReadPool {
             }
         }
 
-        let conn = lock_conn!(candidates[0]);
+        let conn = lock_conn!(pool[start]);
         f(&conn)
     }
 }
@@ -351,7 +344,7 @@ impl Database {
         let mut conns = Vec::with_capacity(READ_POOL_SIZE);
         for _ in 0..READ_POOL_SIZE {
             let conn = open_read_only_connection(db_path)?;
-            conns.push(Arc::new(Mutex::new(conn)));
+            conns.push(Mutex::new(conn));
         }
         self.read_pool.replace(conns)
     }
@@ -363,6 +356,19 @@ impl Database {
         F: FnOnce(&Connection) -> Result<T, AppError>,
     {
         self.read_pool.with_conn(&self.conn, f)
+    }
+
+    /// Execute related reads against the same SQLite snapshot.
+    pub(crate) fn with_read_snapshot<T, F>(&self, f: F) -> Result<T, AppError>
+    where
+        F: FnOnce(&Connection) -> Result<T, AppError>,
+    {
+        self.with_read_conn(|conn| {
+            let snapshot = conn.unchecked_transaction()?;
+            let result = f(&snapshot)?;
+            snapshot.commit()?;
+            Ok(result)
+        })
     }
 
     /// Execute a closure on the serialized primary write connection.
