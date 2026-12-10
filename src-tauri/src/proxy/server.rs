@@ -45,12 +45,21 @@ struct ClientConnection {
     local: SocketAddr,
 }
 
-fn bearer_token(headers: &HttpHeaderMap) -> Option<&str> {
-    let value = headers
-        .get(http_header::AUTHORIZATION)?
-        .to_str()
-        .ok()?
-        .trim();
+pub(crate) fn constant_time_eq(a: &str, b: &str) -> bool {
+    let a = a.as_bytes();
+    let b = b.as_bytes();
+    let max_len = a.len().max(b.len());
+    let mut diff = a.len() ^ b.len();
+    for i in 0..max_len {
+        let ab = a.get(i).copied().unwrap_or(0);
+        let bb = b.get(i).copied().unwrap_or(0);
+        diff |= usize::from(ab ^ bb);
+    }
+    std::hint::black_box(diff) == 0
+}
+
+fn bearer_token_from_value(value: &axum::http::HeaderValue) -> Option<&str> {
+    let value = value.to_str().ok()?.trim();
     value
         .strip_prefix("Bearer ")
         .or_else(|| value.strip_prefix("bearer "))
@@ -59,24 +68,53 @@ fn bearer_token(headers: &HttpHeaderMap) -> Option<&str> {
 }
 
 fn listener_token_matches(headers: &HttpHeaderMap, expected: &str) -> bool {
-    [
-        headers
-            .get(PROXY_ACCESS_TOKEN_HEADER)
-            .and_then(|value| value.to_str().ok())
-            .map(str::trim),
-        bearer_token(headers),
-        headers
-            .get("x-api-key")
-            .and_then(|value| value.to_str().ok())
-            .map(str::trim),
-        headers
-            .get("x-goog-api-key")
-            .and_then(|value| value.to_str().ok())
-            .map(str::trim),
-    ]
-    .into_iter()
-    .flatten()
-    .any(|token| token == expected)
+    let mut matched = false;
+
+    for value in headers.get_all(PROXY_ACCESS_TOKEN_HEADER) {
+        if let Some(token) = value.to_str().ok().map(str::trim) {
+            matched |= constant_time_eq(token, expected);
+        }
+    }
+
+    for value in headers.get_all(http_header::AUTHORIZATION) {
+        if let Some(token) = bearer_token_from_value(value) {
+            matched |= constant_time_eq(token, expected);
+        }
+    }
+
+    for name in ["x-api-key", "x-goog-api-key"] {
+        for value in headers.get_all(name) {
+            if let Some(token) = value.to_str().ok().map(str::trim) {
+                matched |= constant_time_eq(token, expected);
+            }
+        }
+    }
+
+    matched
+}
+
+fn strip_matching_header_values(
+    headers: &mut HttpHeaderMap,
+    header_name: axum::http::HeaderName,
+    is_match: impl Fn(&axum::http::HeaderValue) -> bool,
+) {
+    let mut kept = Vec::new();
+    let mut removed_any = false;
+
+    for value in headers.get_all(&header_name) {
+        if is_match(value) {
+            removed_any = true;
+        } else {
+            kept.push(value.clone());
+        }
+    }
+
+    if removed_any {
+        headers.remove(&header_name);
+        for value in kept {
+            headers.append(header_name.clone(), value);
+        }
+    }
 }
 
 fn remove_listener_credentials(request: &mut axum::extract::Request, expected: &str) {
@@ -84,21 +122,22 @@ fn remove_listener_credentials(request: &mut axum::extract::Request, expected: &
 
     // Claude Desktop performs its own bearer check with the same token.
     // Preserve that header until its route-specific validator consumes it.
-    if !request.uri().path().starts_with("/claude-desktop/")
-        && bearer_token(request.headers()).is_some_and(|token| token == expected)
-    {
-        request.headers_mut().remove(http_header::AUTHORIZATION);
+    if !request.uri().path().starts_with("/claude-desktop/") {
+        strip_matching_header_values(request.headers_mut(), http_header::AUTHORIZATION, |value| {
+            bearer_token_from_value(value).is_some_and(|token| constant_time_eq(token, expected))
+        });
     }
 
-    for name in ["x-api-key", "x-goog-api-key"] {
-        let is_listener_token = request
-            .headers()
-            .get(name)
-            .and_then(|value| value.to_str().ok())
-            .is_some_and(|token| token.trim() == expected);
-        if is_listener_token {
-            request.headers_mut().remove(name);
-        }
+    for name in [
+        axum::http::HeaderName::from_static("x-api-key"),
+        axum::http::HeaderName::from_static("x-goog-api-key"),
+    ] {
+        strip_matching_header_values(request.headers_mut(), name, |value| {
+            value
+                .to_str()
+                .ok()
+                .is_some_and(|token| constant_time_eq(token.trim(), expected))
+        });
     }
 }
 
@@ -608,6 +647,69 @@ mod tests {
                 .and_then(|value| value.to_str().ok()),
             Some("Bearer ccs-test-token")
         );
+    }
+
+    #[test]
+    fn constant_time_eq_checks_exact_equality() {
+        assert!(constant_time_eq("ccs-token-123", "ccs-token-123"));
+        assert!(constant_time_eq("", ""));
+        assert!(!constant_time_eq("ccs-token-123", "ccs-token-124"));
+        assert!(!constant_time_eq("ccs-token-123", "ccs-token-1234"));
+        assert!(!constant_time_eq("ccs-token-123", ""));
+    }
+
+    #[test]
+    fn listener_auth_and_stripping_inspect_all_duplicate_header_values() {
+        let mut request = axum::extract::Request::builder()
+            .uri("/v1/responses")
+            .body(axum::body::Body::empty())
+            .expect("valid test request");
+        request.headers_mut().append(
+            header::AUTHORIZATION,
+            "Bearer upstream-chatgpt-token"
+                .parse()
+                .expect("valid upstream auth"),
+        );
+        request.headers_mut().append(
+            header::AUTHORIZATION,
+            "Bearer ccs-test-token"
+                .parse()
+                .expect("valid listener auth"),
+        );
+        request.headers_mut().append(
+            "x-api-key",
+            "other-api-key".parse().expect("valid other api key"),
+        );
+        request.headers_mut().append(
+            "x-api-key",
+            "ccs-test-token".parse().expect("valid listener api key"),
+        );
+        request.headers_mut().append(
+            "x-goog-api-key",
+            "ccs-test-token".parse().expect("valid listener goog key"),
+        );
+
+        assert!(listener_token_matches(request.headers(), "ccs-test-token"));
+
+        remove_listener_credentials(&mut request, "ccs-test-token");
+
+        let remaining_auth: Vec<&str> = request
+            .headers()
+            .get_all(header::AUTHORIZATION)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .collect();
+        assert_eq!(remaining_auth, vec!["Bearer upstream-chatgpt-token"]);
+
+        let remaining_api_keys: Vec<&str> = request
+            .headers()
+            .get_all("x-api-key")
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .collect();
+        assert_eq!(remaining_api_keys, vec!["other-api-key"]);
+
+        assert!(request.headers().get("x-goog-api-key").is_none());
     }
 
     #[test]

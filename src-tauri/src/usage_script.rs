@@ -137,8 +137,9 @@ pub async fn execute_usage_script(
     // 5. 验证请求 URL（HTTPS 强制 + 同源检查）
     validate_request_url(&request.url, base_url, is_custom_template)?;
 
-    // 6. 发送 HTTP 请求
-    let response_data = send_http_request(&request, timeout_secs).await?;
+    // 6. 发送 HTTP 请求（重定向目标同样受请求目标策略约束）
+    let response_data =
+        send_http_request(&request, timeout_secs, base_url, is_custom_template).await?;
 
     // 7. 在独立作用域中执行 extractor（确保 Runtime/Context 在函数结束前释放）
     let result: Value = {
@@ -244,9 +245,38 @@ struct RequestConfig {
 }
 
 /// 发送 HTTP 请求
-async fn send_http_request(config: &RequestConfig, timeout_secs: u64) -> Result<String, AppError> {
-    // 使用全局 HTTP 客户端（已包含代理配置）
-    let client = crate::proxy::http_client::get();
+async fn send_http_request(
+    config: &RequestConfig,
+    timeout_secs: u64,
+    base_url: &str,
+    is_custom_template: bool,
+) -> Result<String, AppError> {
+    // 每次重定向都必须重新通过请求目标策略校验，防止 3xx 绕过 HTTPS / 同源限制
+    let redirect_base_url = base_url.to_string();
+    let redirect_policy = reqwest::redirect::Policy::custom(move |attempt| {
+        if attempt.previous().len() >= 10 {
+            return attempt.error(std::io::Error::other("Too many redirects"));
+        }
+        match validate_request_url(
+            attempt.url().as_str(),
+            &redirect_base_url,
+            is_custom_template,
+        ) {
+            Ok(()) => attempt.follow(),
+            Err(err) => attempt.error(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                err.to_string(),
+            )),
+        }
+    });
+    let client = crate::proxy::http_client::build_client_with_redirect_policy(redirect_policy)
+        .map_err(|e| {
+            AppError::localized(
+                "usage_script.http_client_failed",
+                format!("创建 HTTP 客户端失败: {e}"),
+                format!("Failed to build HTTP client: {e}"),
+            )
+        })?;
     // 约束超时范围，防止异常配置导致长时间阻塞（最小 2 秒，最大 30 秒）
     let request_timeout = std::time::Duration::from_secs(timeout_secs.clamp(2, 30));
 
@@ -275,10 +305,19 @@ async fn send_http_request(config: &RequestConfig, timeout_secs: u64) -> Result<
 
     // 发送请求
     let resp = req.send().await.map_err(|e| {
+        let detail = if e.is_redirect() {
+            use std::error::Error as _;
+            match e.source() {
+                Some(source) => format!("{e}: {source}"),
+                None => e.to_string(),
+            }
+        } else {
+            e.to_string()
+        };
         AppError::localized(
             "usage_script.request_failed",
-            format!("请求失败: {e}"),
-            format!("Request failed: {e}"),
+            format!("请求失败: {detail}"),
+            format!("Request failed: {detail}"),
         )
     })?;
 
@@ -421,7 +460,34 @@ fn validate_single_usage(result: &Value) -> Result<(), AppError> {
     Ok(())
 }
 
-/// 构建替换变量后的脚本，保持与旧版脚本的兼容性
+/// 将替换值转义为可安全嵌入 JS 单引号 / 双引号 / 模板字面量的数据片段。
+///
+/// 使用 `\uXXXX` 形式确保在 `"..."`、`'\''...'\''` 和 `` `...` `` 三种字面量中
+/// 都会被 QuickJS 还原为原始字符，同时不能闭合字符串、插入换行或触发 `${...}` 插值。
+fn escape_js_string_data(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '\\' => escaped.push_str("\\u005c"),
+            '"' => escaped.push_str("\\u0022"),
+            '\'' => escaped.push_str("\\u0027"),
+            '`' => escaped.push_str("\\u0060"),
+            '$' => escaped.push_str("\\u0024"),
+            '\n' => escaped.push_str("\\u000a"),
+            '\r' => escaped.push_str("\\u000d"),
+            '\0' => escaped.push_str("\\u0000"),
+            '\u{2028}' => escaped.push_str("\\u2028"),
+            '\u{2029}' => escaped.push_str("\\u2029"),
+            _ => escaped.push(ch),
+        }
+    }
+    escaped
+}
+
+/// 构建替换变量后的脚本，保持与旧版脚本的兼容性。
+///
+/// 单遍扫描占位符并对替换值做 JS 数据转义，既避免值中的引号/换行/模板语法
+/// 破坏脚本结构，也避免某个变量值内含其它占位符时被二次展开。
 fn build_script_with_vars(
     script_code: &str,
     api_key: &str,
@@ -429,18 +495,43 @@ fn build_script_with_vars(
     access_token: Option<&str>,
     user_id: Option<&str>,
 ) -> String {
-    let mut replaced = script_code
-        .replace("{{apiKey}}", api_key)
-        .replace("{{baseUrl}}", base_url);
+    let escaped_api_key = escape_js_string_data(api_key);
+    let escaped_base_url = escape_js_string_data(base_url);
+    let escaped_access_token = access_token.map(escape_js_string_data);
+    let escaped_user_id = user_id.map(escape_js_string_data);
 
-    if let Some(token) = access_token {
-        replaced = replaced.replace("{{accessToken}}", token);
+    let mut out = String::with_capacity(script_code.len());
+    let mut rest = script_code;
+    while let Some(idx) = rest.find("{{") {
+        out.push_str(&rest[..idx]);
+        let after = &rest[idx..];
+        if let Some(rem) = after.strip_prefix("{{apiKey}}") {
+            out.push_str(&escaped_api_key);
+            rest = rem;
+        } else if let Some(rem) = after.strip_prefix("{{baseUrl}}") {
+            out.push_str(&escaped_base_url);
+            rest = rem;
+        } else if let Some(rem) = after.strip_prefix("{{accessToken}}") {
+            if let Some(ref token) = escaped_access_token {
+                out.push_str(token);
+            } else {
+                out.push_str("{{accessToken}}");
+            }
+            rest = rem;
+        } else if let Some(rem) = after.strip_prefix("{{userId}}") {
+            if let Some(ref uid) = escaped_user_id {
+                out.push_str(uid);
+            } else {
+                out.push_str("{{userId}}");
+            }
+            rest = rem;
+        } else {
+            out.push_str("{{");
+            rest = &after[2..];
+        }
     }
-    if let Some(uid) = user_id {
-        replaced = replaced.replace("{{userId}}", uid);
-    }
-
-    replaced
+    out.push_str(rest);
+    out
 }
 
 /// 验证 base_url 的基本安全性
@@ -514,6 +605,15 @@ fn validate_request_url(
     })?;
 
     let is_request_loopback = is_loopback_host(&parsed_request);
+
+    // 仅允许 HTTP / HTTPS 协议
+    if !matches!(parsed_request.scheme(), "http" | "https") {
+        return Err(AppError::localized(
+            "usage_script.request_scheme_invalid",
+            format!("不支持的请求协议: {}", parsed_request.scheme()),
+            format!("Unsupported request scheme: {}", parsed_request.scheme()),
+        ));
+    }
 
     // 必须使用 HTTPS（允许 localhost 用于开发）
     // 自定义模板模式下，允许用户自行决定是否使用 HTTP（用户需自行承担安全风险）
@@ -724,5 +824,168 @@ mod tests {
             elapsed < std::time::Duration::from_secs(15),
             "interruption took too long: {elapsed:?}"
         );
+    }
+
+    #[test]
+    fn script_substitutions_are_treated_as_literal_data_in_quickjs() {
+        let script = r#"({
+            request: {
+                url: "{{baseUrl}}/v1/usage",
+                method: "GET",
+                headers: {
+                    "Authorization": "Bearer {{apiKey}}",
+                    "X-Single": '{{accessToken}}',
+                    "X-Template": `user:{{userId}}`
+                }
+            },
+            extractor: function(response) { return response; }
+        })"#;
+
+        let special_api_key = r#"sk-"quoted"\line1
+line2-{{baseUrl}}"#;
+        let special_access_token = "tok-'single'\\end";
+        let special_user_id = "uid-`${1+1}`";
+        let base_url = "https://api.example.com";
+
+        let rendered = build_script_with_vars(
+            script,
+            special_api_key,
+            base_url,
+            Some(special_access_token),
+            Some(special_user_id),
+        );
+
+        let runtime = Runtime::new().expect("quickjs runtime");
+        let context = Context::full(&runtime).expect("quickjs context");
+        let request_json: String = context.with(|ctx| {
+            let config: rquickjs::Object = ctx.eval(rendered).expect("valid rendered script");
+            let request: rquickjs::Object = config.get("request").expect("request object");
+            ctx.json_stringify(request)
+                .expect("stringify")
+                .expect("non-none json")
+                .get()
+                .expect("string")
+        });
+
+        let parsed: RequestConfig =
+            serde_json::from_str(&request_json).expect("deserialize request config");
+        assert_eq!(parsed.url, "https://api.example.com/v1/usage");
+        assert_eq!(
+            parsed.headers.get("Authorization").map(String::as_str),
+            Some(format!("Bearer {special_api_key}").as_str())
+        );
+        assert_eq!(
+            parsed.headers.get("X-Single").map(String::as_str),
+            Some(special_access_token)
+        );
+        assert_eq!(
+            parsed.headers.get("X-Template").map(String::as_str),
+            Some("user:uid-`${1+1}`")
+        );
+    }
+
+    #[tokio::test]
+    async fn usage_script_redirects_enforce_requested_destination_policy() {
+        use axum::{http::StatusCode, response::Redirect, routing::get, Router};
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+
+        let target_hits = Arc::new(AtomicUsize::new(0));
+        let target_app = Router::new().route(
+            "/secret",
+            get({
+                let target_hits = target_hits.clone();
+                move || {
+                    let target_hits = target_hits.clone();
+                    async move {
+                        target_hits.fetch_add(1, Ordering::SeqCst);
+                        r#"{"isValid":true}"#
+                    }
+                }
+            }),
+        );
+        let target_listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("bind target listener");
+        let target_addr = target_listener.local_addr().expect("target addr");
+        let target_handle = tokio::spawn(async move {
+            axum::serve(target_listener, target_app)
+                .await
+                .expect("serve target");
+        });
+
+        let redirect_target = format!("http://{target_addr}/secret");
+        let origin_app = Router::new()
+            .route(
+                "/same-origin-redirect",
+                get(|| async { Redirect::temporary("/final") }),
+            )
+            .route(
+                "/final",
+                get(|| async { r#"{"isValid":true,"remaining":42}"# }),
+            )
+            .route(
+                "/cross-origin-redirect",
+                get({
+                    let redirect_target = redirect_target.clone();
+                    move || {
+                        let redirect_target = redirect_target.clone();
+                        async move {
+                            (
+                                StatusCode::TEMPORARY_REDIRECT,
+                                [(axum::http::header::LOCATION, redirect_target)],
+                            )
+                        }
+                    }
+                }),
+            );
+        let origin_listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("bind origin listener");
+        let origin_addr = origin_listener.local_addr().expect("origin addr");
+        let origin_handle = tokio::spawn(async move {
+            axum::serve(origin_listener, origin_app)
+                .await
+                .expect("serve origin");
+        });
+
+        let base_url = format!("http://{origin_addr}");
+
+        // Same-origin redirect should succeed.
+        let allowed_req = RequestConfig {
+            url: format!("{base_url}/same-origin-redirect"),
+            method: "GET".to_string(),
+            headers: HashMap::new(),
+            body: None,
+        };
+        let ok_body = send_http_request(&allowed_req, 5, &base_url, false)
+            .await
+            .expect("same-origin redirect should be allowed");
+        assert!(ok_body.contains("42"));
+
+        // Redirect to a different origin (different port) must be rejected by the destination policy.
+        let blocked_req = RequestConfig {
+            url: format!("{base_url}/cross-origin-redirect"),
+            method: "GET".to_string(),
+            headers: HashMap::new(),
+            body: None,
+        };
+        let err = send_http_request(&blocked_req, 5, &base_url, false)
+            .await
+            .expect_err("cross-origin redirect must be rejected");
+        assert!(
+            err.to_string().contains("端口") || err.to_string().contains("port"),
+            "unexpected error: {err}"
+        );
+        assert_eq!(
+            target_hits.load(Ordering::SeqCst),
+            0,
+            "disallowed redirect target must never be contacted"
+        );
+
+        origin_handle.abort();
+        target_handle.abort();
     }
 }
