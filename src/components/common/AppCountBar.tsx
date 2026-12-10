@@ -33,7 +33,7 @@ export const AppCountBar: React.FC<AppCountBarProps> = ({
     <div className="mb-4 flex flex-shrink-0 items-center gap-4 rounded-xl border border-white/10 px-6 py-4 glass">
       <Badge
         variant="outline"
-        className="h-7 shrink-0 whitespace-nowrap bg-background/50 px-3"
+        className="h-7 shrink-0 whitespace-nowrap bg-background text-foreground px-3"
       >
         {totalLabel}
       </Badge>
@@ -59,7 +59,7 @@ export const AppCountBar: React.FC<AppCountBarProps> = ({
                   variant="secondary"
                   className={APP_ICON_MAP[app].badgeClass}
                 >
-                  <span className="opacity-75">{APP_ICON_MAP[app].label}:</span>
+                  <span>{APP_ICON_MAP[app].label}:</span>
                   <span className="font-bold ml-1">{count}</span>
                 </Badge>
               );
@@ -94,7 +94,7 @@ export const AppCountBar: React.FC<AppCountBarProps> = ({
                   pending && "cursor-wait disabled:cursor-wait",
                 )}
               >
-                <span className="opacity-75">{APP_ICON_MAP[app].label}:</span>
+                <span>{APP_ICON_MAP[app].label}:</span>
                 <span className="ml-1 font-bold">{count}</span>
               </button>
             );

@@ -2,7 +2,7 @@ import { memo, useState } from "react";
 import { ChevronDown, ChevronUp, Copy } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/button";
 import {
   Tooltip,
   TooltipContent,
@@ -61,14 +61,16 @@ export const SessionMessageItem = memo(function SessionMessageItem({
     >
       <Tooltip>
         <TooltipTrigger asChild>
-          <Button
+          <IconButton
             variant="ghost"
-            size="icon"
-            className="absolute top-2 right-2 size-6 opacity-0 group-hover:opacity-100 transition-opacity"
+            label={t("sessionManager.copyMessage", {
+              defaultValue: "复制内容",
+            })}
+            className="absolute top-2 right-2 size-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
             onClick={() => onCopy(message.content)}
           >
             <Copy className="size-3" />
-          </Button>
+          </IconButton>
         </TooltipTrigger>
         <TooltipContent>
           {t("sessionManager.copyMessage", {

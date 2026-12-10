@@ -201,7 +201,12 @@ export function OpenClawFormFields({
           })}
         </FormLabel>
         <Select value={api} onValueChange={onApiChange}>
-          <SelectTrigger id="openclaw-api">
+          <SelectTrigger
+            id="openclaw-api"
+            aria-label={t("openclaw.apiProtocol", {
+              defaultValue: "API 协议",
+            })}
+          >
             <SelectValue
               placeholder={t("openclaw.selectProtocol", {
                 defaultValue: "选择 API 协议",

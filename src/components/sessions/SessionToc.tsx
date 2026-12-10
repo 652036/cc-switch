@@ -1,7 +1,7 @@
 import { List, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Dialog,
@@ -82,12 +82,12 @@ export function SessionTocDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
-        <Button
-          size="icon"
+        <IconButton
+          label={t("sessionManager.tocTitle")}
           className="fixed bottom-20 right-4 xl:hidden size-10 rounded-full shadow-lg z-30"
         >
           <List className="size-4" />
-        </Button>
+        </IconButton>
       </DialogTrigger>
       <DialogContent
         className="max-w-md max-h-[70vh] flex flex-col p-0 gap-0"

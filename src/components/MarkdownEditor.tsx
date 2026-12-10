@@ -6,6 +6,9 @@ import { EditorState } from "@codemirror/state";
 import { placeholder as placeholderExt } from "@codemirror/view";
 
 interface MarkdownEditorProps {
+  id?: string;
+  ariaLabel?: string;
+  ariaLabelledBy?: string;
   value: string;
   onChange?: (value: string) => void;
   placeholder?: string;
@@ -17,6 +20,9 @@ interface MarkdownEditorProps {
 }
 
 const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
+  id,
+  ariaLabel,
+  ariaLabelledBy,
   value,
   onChange,
   placeholder: placeholderText = "",
@@ -56,12 +62,21 @@ const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
       },
     });
 
+    const contentAttrs: Record<string, string> = {};
+    if (ariaLabel) {
+      contentAttrs["aria-label"] = ariaLabel;
+    }
+    if (ariaLabelledBy) {
+      contentAttrs["aria-labelledby"] = ariaLabelledBy;
+    }
+
     const extensions = [
       basicSetup,
       markdown(),
       baseTheme,
       EditorView.lineWrapping,
       EditorState.readOnly.of(readOnly),
+      EditorView.contentAttributes.of(contentAttrs),
     ];
 
     if (!readOnly) {
@@ -100,7 +115,7 @@ const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
             },
             ".cm-gutters": {
               backgroundColor: "#f9fafb", // bg-gray-50
-              color: "#9ca3af", // text-gray-400
+              color: "#6b7280", // text-gray-500 (>= 4.5:1 on bg-gray-50)
               borderRight: "1px solid #e5e7eb", // border-gray-200
             },
             ".cm-activeLineGutter": {
@@ -130,7 +145,15 @@ const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
       view.destroy();
       viewRef.current = null;
     };
-  }, [darkMode, readOnly, minHeight, maxHeight, placeholderText]); // 添加 placeholderText 依赖以支持国际化切换
+  }, [
+    ariaLabel,
+    ariaLabelledBy,
+    darkMode,
+    readOnly,
+    minHeight,
+    maxHeight,
+    placeholderText,
+  ]); // 添加 placeholderText 依赖以支持国际化切换
 
   // 当 value 从外部改变时更新编辑器内容
   useEffect(() => {
@@ -148,7 +171,14 @@ const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
 
   return (
     <div
+      id={id}
       ref={editorRef}
+      tabIndex={-1}
+      onFocus={(event) => {
+        if (event.target === event.currentTarget) {
+          viewRef.current?.focus();
+        }
+      }}
       className={`border rounded-md overflow-hidden ${
         darkMode ? "border-gray-800" : "border-gray-200"
       } ${className}`}

@@ -29,7 +29,7 @@
         }
 
         .header {
-            background: linear-gradient(135deg, #3498db 0%, #2980b9 100%);
+            background: linear-gradient(135deg, #1b6ca8 0%, #145388 100%);
             color: white;
             padding: 40px;
             text-align: center;
@@ -42,7 +42,7 @@
 
         .header p {
             font-size: 16px;
-            opacity: 0.9;
+            opacity: 0.95;
         }
 
         .content {
@@ -63,7 +63,7 @@
 
         .version-badge {
             display: inline-block;
-            background: linear-gradient(135deg, #f39c12 0%, #e67e22 100%);
+            background: linear-gradient(135deg, #b45309 0%, #9a3412 100%);
             color: white;
             padding: 4px 12px;
             border-radius: 12px;
@@ -98,7 +98,7 @@
         }
 
         .link-card .description {
-            color: #7f8c8d;
+            color: #4b5563;
             font-size: 14px;
             margin-bottom: 16px;
             line-height: 1.6;
@@ -108,19 +108,19 @@
             display: inline-flex;
             align-items: center;
             gap: 8px;
-            background: linear-gradient(135deg, #3498db 0%, #2980b9 100%);
+            background: linear-gradient(135deg, #1b6ca8 0%, #145388 100%);
             color: white;
             padding: 12px 24px;
             text-decoration: none;
             border-radius: 8px;
             font-weight: 500;
             transition: all 0.3s ease;
-            box-shadow: 0 2px 8px rgba(52, 152, 219, 0.3);
+            box-shadow: 0 2px 8px rgba(27, 108, 168, 0.3);
         }
 
         .deep-link:hover {
-            background: linear-gradient(135deg, #2980b9 0%, #1f6391 100%);
-            box-shadow: 0 4px 12px rgba(52, 152, 219, 0.4);
+            background: linear-gradient(135deg, #145388 0%, #0f3f68 100%);
+            box-shadow: 0 4px 12px rgba(27, 108, 168, 0.4);
             transform: translateY(-1px);
         }
 
@@ -136,6 +136,8 @@
             margin-top: 20px;
         }
 
+        .info-box h2,
+        .info-box h3,
         .info-box h4 {
             color: #856404;
             margin-bottom: 8px;
@@ -191,12 +193,20 @@
         .form-group input:focus,
         .form-group select:focus,
         .form-group textarea:focus {
-            outline: none;
-            border-color: #3498db;
+            outline: 2px solid #1b6ca8;
+            outline-offset: 2px;
+            border-color: #1b6ca8;
+        }
+
+        a:focus-visible,
+        button:focus-visible,
+        summary:focus-visible {
+            outline: 2px solid #1b6ca8;
+            outline-offset: 2px;
         }
 
         .btn {
-            background: linear-gradient(135deg, #27ae60 0%, #229954 100%);
+            background: linear-gradient(135deg, #1e7e34 0%, #155724 100%);
             color: white;
             padding: 14px 28px;
             border: none;
@@ -205,12 +215,12 @@
             font-weight: 500;
             cursor: pointer;
             transition: all 0.3s ease;
-            box-shadow: 0 2px 8px rgba(39, 174, 96, 0.3);
+            box-shadow: 0 2px 8px rgba(30, 126, 52, 0.3);
         }
 
         .btn:hover {
-            background: linear-gradient(135deg, #229954 0%, #1e8449 100%);
-            box-shadow: 0 4px 12px rgba(39, 174, 96, 0.4);
+            background: linear-gradient(135deg, #155724 0%, #0f441c 100%);
+            box-shadow: 0 4px 12px rgba(30, 126, 52, 0.4);
             transform: translateY(-1px);
         }
 
@@ -244,12 +254,12 @@
         }
 
         .btn-copy {
-            background: linear-gradient(135deg, #9b59b6 0%, #8e44ad 100%);
+            background: linear-gradient(135deg, #7d3c98 0%, #6c3483 100%);
             margin-right: 10px;
         }
 
         .btn-copy:hover {
-            background: linear-gradient(135deg, #8e44ad 0%, #7d3c98 100%);
+            background: linear-gradient(135deg, #6c3483 0%, #5b2c6f 100%);
         }
 
         .app-badge {
@@ -263,17 +273,17 @@
 
         .badge-claude {
             background: #e8f4f8;
-            color: #3498db;
+            color: #165b8c;
         }
 
         .badge-codex {
             background: #fef5e7;
-            color: #f39c12;
+            color: #9a4b00;
         }
 
         .badge-gemini {
             background: #fdeef4;
-            color: #e91e63;
+            color: #ad1457;
         }
 
         .param-list {
@@ -296,12 +306,12 @@
             font-weight: 600;
             text-transform: uppercase;
             margin-right: 6px;
-            background: #3498db;
+            background: #1b6ca8;
             color: white;
         }
 
         .param-tag.optional {
-            background: #95a5a6;
+            background: #4b5563;
         }
 
         @media (max-width: 768px) {
@@ -322,12 +332,12 @@
 
 <body>
     <div class="container">
-        <div class="header">
+        <header class="header">
             <h1>🔗 CC Switch 深链接测试</h1>
             <p>点击下方链接测试深链接导入功能</p>
-        </div>
+        </header>
 
-        <div class="content">
+        <main class="content">
 
             <!-- 配置文件导入示例 (v3.8+) -->
             <div class="section">
@@ -353,14 +363,14 @@
                             📥 导入完整配置
                         </a>
                         <button class="deep-link"
-                            style="background: linear-gradient(135deg, #9b59b6 0%, #8e44ad 100%); cursor: pointer; border: none;"
+                            style="background: linear-gradient(135deg, #7d3c98 0%, #6c3483 100%); cursor: pointer; border: none;"
                             onclick="copyDeepLink('ccswitch://v1/import?resource=provider&app=claude&name=Claude%20Complete&configFormat=json&config=eyJlbnYiOnsiQU5USFJPUElDX0FVVEhfVE9LRU4iOiJzay1hbnQtdGVzdC1rZXkxMjMiLCJBTlRIUk9QSUNfQkFTRV9VUkwiOiJodHRwczovL2FwaS5hbnRocm9waWMuY29tL3YxIiwiQU5USFJPUElDX01PREVMIjoiY2xhdWRlLXNvbm5ldC00LjUiLCJBTlRIUk9QSUNfREVGQVVMVF9IQUlLVV9NT0RFTCI6ImNsYXVkZS1oYWlrdS00LjEiLCJBTlRIUk9QSUNfREVGQVVMVF9TT05ORVRfTU9ERUwiOiJjbGF1ZGUtc29ubmV0LTQuNSIsIkFOVEhST1BJQ19ERUZBVUxUX09QVVNfTU9ERUwiOiJjbGF1ZGUtb3B1cy00In19', this)">
                             📋 复制链接
                         </button>
                     </div>
                     <div class="code-block"
                         style="margin-top: 12px; padding: 12px; background: #2c3e50; color: #ecf0f1; border-radius: 8px; font-family: monospace; font-size: 12px; overflow-x: auto;">
-                        <div style="color: #95a5a6; margin-bottom: 8px;">// 解码后的配置内容:</div>
+                        <div style="color: #cbd5e1; margin-bottom: 8px;">// 解码后的配置内容:</div>
                         {<br>
                         &nbsp;&nbsp;"env": {<br>
                         &nbsp;&nbsp;&nbsp;&nbsp;"ANTHROPIC_AUTH_TOKEN": "sk-ant-test-key123",<br>
@@ -393,14 +403,14 @@
                             📥 导入混合配置
                         </a>
                         <button class="deep-link"
-                            style="background: linear-gradient(135deg, #9b59b6 0%, #8e44ad 100%); cursor: pointer; border: none;"
+                            style="background: linear-gradient(135deg, #7d3c98 0%, #6c3483 100%); cursor: pointer; border: none;"
                             onclick="copyDeepLink('ccswitch://v1/import?resource=provider&app=claude&name=My%20Custom&apiKey=sk-ant-my-new-key&configFormat=json&config=eyJlbnYiOnsiQU5USFJPUElDX0JBU0VfVVJMIjoiaHR0cHM6Ly9hcGkuYW50aHJvcGljLmNvbS92MSIsIkFOVEhST1BJQ19NT0RFTCI6ImNsYXVkZS1zb25uZXQtNC41In19', this)">
                             📋 复制链接
                         </button>
                     </div>
                     <div class="code-block"
                         style="margin-top: 12px; padding: 12px; background: #2c3e50; color: #ecf0f1; border-radius: 8px; font-family: monospace; font-size: 12px; overflow-x: auto;">
-                        <div style="color: #95a5a6; margin-bottom: 8px;">// 解码后的配置内容:</div>
+                        <div style="color: #cbd5e1; margin-bottom: 8px;">// 解码后的配置内容:</div>
                         {<br>
                         &nbsp;&nbsp;"env": {<br>
                         &nbsp;&nbsp;&nbsp;&nbsp;"ANTHROPIC_BASE_URL": "https://api.anthropic.com/v1",<br>
@@ -435,14 +445,14 @@
                             📥 导入 Codex 配置
                         </a>
                         <button class="deep-link"
-                            style="background: linear-gradient(135deg, #9b59b6 0%, #8e44ad 100%); cursor: pointer; border: none;"
+                            style="background: linear-gradient(135deg, #7d3c98 0%, #6c3483 100%); cursor: pointer; border: none;"
                             onclick="copyDeepLink('ccswitch://v1/import?resource=provider&app=codex&name=OpenAI%20Complete&configFormat=json&config=eyJhdXRoIjp7Ik9QRU5BSV9BUElfS0VZIjoic2stcHJvai10ZXN0LWtleTEyMyJ9LCJjb25maWciOiJbbW9kZWxfcHJvdmlkZXJzLm9wZW5haV1cbmJhc2VfdXJsID0gXCJodHRwczovL2FwaS5vcGVuYWkuY29tL3YxXCJcblxuW2dlbmVyYWxdXG5tb2RlbCA9IFwiZ3B0LTUuMVwiIn0=', this)">
                             📋 复制链接
                         </button>
                     </div>
                     <div class="code-block"
                         style="margin-top: 12px; padding: 12px; background: #2c3e50; color: #ecf0f1; border-radius: 8px; font-family: monospace; font-size: 12px; overflow-x: auto;">
-                        <div style="color: #95a5a6; margin-bottom: 8px;">// 解码后的配置内容:</div>
+                        <div style="color: #cbd5e1; margin-bottom: 8px;">// 解码后的配置内容:</div>
                         {<br>
                         &nbsp;&nbsp;"auth": {<br>
                         &nbsp;&nbsp;&nbsp;&nbsp;"OPENAI_API_KEY": "sk-proj-test-key123"<br>
@@ -450,7 +460,7 @@
                         &nbsp;&nbsp;"config": "[model_providers.openai]\nbase_url =
                         \"https://api.openai.com/v1\"\n\n[general]\nmodel = \"gpt-5.1\""<br>
                         }
-                        <div style="color: #95a5a6; margin-top: 12px; margin-bottom: 4px;">// config 字段解析 (TOML):</div>
+                        <div style="color: #cbd5e1; margin-top: 12px; margin-bottom: 4px;">// config 字段解析 (TOML):</div>
                         <div style="color: #a8d08d;">[model_providers.openai]</div>
                         <div style="color: #a8d08d;">base_url = "https://api.openai.com/v1"</div>
                         <div style="color: #a8d08d; margin-top: 8px;">[general]</div>
@@ -477,14 +487,14 @@
                             📥 导入 Gemini 配置
                         </a>
                         <button class="deep-link"
-                            style="background: linear-gradient(135deg, #9b59b6 0%, #8e44ad 100%); cursor: pointer; border: none;"
+                            style="background: linear-gradient(135deg, #7d3c98 0%, #6c3483 100%); cursor: pointer; border: none;"
                             onclick="copyDeepLink('ccswitch://v1/import?resource=provider&app=gemini&name=Google%20Gemini&configFormat=json&config=eyJHRU1JTklfQVBJX0tFWSI6IkFJemFTeUR0ZXN0a2V5MTIzIiwiR0VNSU5JX0JBU0VfVVJMIjoiaHR0cHM6Ly9nZW5lcmF0aXZlbGFuZ3VhZ2UuZ29vZ2xlYXBpcy5jb20vdjFiZXRhIiwiR0VNSU5JX01PREVMIjoiZ2VtaW5pLTMtcHJvLXByZXZpZXcifQ==', this)">
                             📋 复制链接
                         </button>
                     </div>
                     <div class="code-block"
                         style="margin-top: 12px; padding: 12px; background: #2c3e50; color: #ecf0f1; border-radius: 8px; font-family: monospace; font-size: 12px; overflow-x: auto;">
-                        <div style="color: #95a5a6; margin-bottom: 8px;">// 解码后的配置内容:</div>
+                        <div style="color: #cbd5e1; margin-bottom: 8px;">// 解码后的配置内容:</div>
                         {<br>
                         &nbsp;&nbsp;"GEMINI_API_KEY": "AIzaSyDtestkey123",<br>
                         &nbsp;&nbsp;"GEMINI_BASE_URL": "https://generativelanguage.googleapis.com/v1beta",<br>
@@ -512,7 +522,7 @@
                         <a href="ccswitch://v1/import?resource=mcp&apps=claude,codex&config=eyJtY3BTZXJ2ZXJzIjp7ImNvbnRleHQ3Ijp7ImNvbW1hbmQiOiJidW54IiwiYXJncyI6WyIteSIsIkB1cHN0YXNoL2NvbnRleHQ3LW1jcCIsIi0tYXBpLWtleSIsImN0eDdzay00ZGRkNGY2Ni1lNzUyLTQwMjItYjFmNi1jOGNmNjI3OWI4MGQiXSwiZW52Ijp7fX0sInNlcXVlbnRpYWwtdGhpbmtpbmciOnsiY29tbWFuZCI6Im5weCIsImFyZ3MiOlsiLXkiLCJAbW9kZWxjb250ZXh0cHJvdG9jb2wvc2VydmVyLXNlcXVlbnRpYWwtdGhpbmtpbmciXSwiZW52Ijp7fX19fQ==&enabled=true"
                             class="deep-link">📥 批量导入 2 个 MCP Servers</a>
                         <button class="deep-link"
-                            style="background: linear-gradient(135deg, #9b59b6 0%, #8e44ad 100%); cursor: pointer; border: none;"
+                            style="background: linear-gradient(135deg, #7d3c98 0%, #6c3483 100%); cursor: pointer; border: none;"
                             onclick="copyDeepLink('ccswitch://v1/import?resource=mcp&apps=claude,codex&config=eyJtY3BTZXJ2ZXJzIjp7ImNvbnRleHQ3Ijp7ImNvbW1hbmQiOiJidW54IiwiYXJncyI6WyIteSIsIkB1cHN0YXNoL2NvbnRleHQ3LW1jcCIsIi0tYXBpLWtleSIsImN0eDdzay00ZGRkNGY2Ni1lNzUyLTQwMjItYjFmNi1jOGNmNjI3OWI4MGQiXSwiZW52Ijp7fX0sInNlcXVlbnRpYWwtdGhpbmtpbmciOnsiY29tbWFuZCI6Im5weCIsImFyZ3MiOlsiLXkiLCJAbW9kZWxjb250ZXh0cHJvdG9jb2wvc2VydmVyLXNlcXVlbnRpYWwtdGhpbmtpbmciXSwiZW52Ijp7fX19fQ==&enabled=true', this)">📋
                             复制</button>
                     </div>
@@ -520,7 +530,7 @@
                     <!-- JSON 配置展示 -->
                     <div class="code-block"
                         style="margin-top: 12px; padding: 12px; background: #2c3e50; color: #ecf0f1; border-radius: 8px; font-family: monospace; font-size: 12px; overflow-x: auto;">
-                        <div style="color: #95a5a6; margin-bottom: 8px;">📦 批量 MCP 配置 JSON:</div>
+                        <div style="color: #cbd5e1; margin-bottom: 8px;">📦 批量 MCP 配置 JSON:</div>
                         <pre style="margin: 0; color: #a8d08d; line-height: 1.6;">{
   "mcpServers": {
     "context7": {
@@ -543,7 +553,7 @@
     }
   }
 }</pre>
-                        <div style="color: #95a5a6; margin-top: 8px; padding-top: 8px; border-top: 1px solid #34495e;">
+                        <div style="color: #cbd5e1; margin-top: 8px; padding-top: 8px; border-top: 1px solid #34495e;">
                             💡 <strong>批量导入说明</strong>: 一次性导入 2 个 MCP 服务器<br>
                             📦 <strong>服务器 1</strong>: context7 - Upstash Context7 MCP 服务器<br>
                             📦 <strong>服务器 2</strong>: sequential-thinking - 结构化思维推理服务器<br>
@@ -565,7 +575,7 @@
                         <a href="ccswitch://v1/import?resource=prompt&app=claude&name=代码审查专家&content=IyDku6PnoIHlrqHmn6XkuJPlrrYKCuS9oOaYr+S4gOS9jeaciee7j+mqjOeahOS7o+eggeWuoeafpeWRmO+8jOivt+WcqOS7o+eggeWuoeafpeWbnuWkjeeahOaXtuWAmeWBmuWQr+S4i+OAgg==&description=专注代码质量&enabled=true"
                             class="deep-link">📥 导入</a>
                         <button class="deep-link"
-                            style="background: linear-gradient(135deg, #9b59b6 0%, #8e44ad 100%); cursor: pointer; border: none;"
+                            style="background: linear-gradient(135deg, #7d3c98 0%, #6c3483 100%); cursor: pointer; border: none;"
                             onclick="copyDeepLink('ccswitch://v1/import?resource=prompt&app=claude&name=代码审查专家&content=IyDku6PnoIHlrqHmn6XkuJPlrrYKCuS9oOaYr+S4gOS9jeaciee7j+mqjOeahOS7o+eggeWuoeafpeWRmO+8jOivt+WcqOS7o+eggeWuoeafpeWbnuWkjeeahOaXtuWAmeWBmuWQr+S4i+OAgg==&description=专注代码质量&enabled=true', this)">📋
                             复制</button>
                     </div>
@@ -573,11 +583,11 @@
                     <!-- 内容解释 -->
                     <div class="code-block"
                         style="margin-top: 12px; padding: 12px; background: #2c3e50; color: #ecf0f1; border-radius: 8px; font-family: monospace; font-size: 12px; overflow-x: auto;">
-                        <div style="color: #95a5a6; margin-bottom: 8px;">📝 Prompt 内容:</div>
+                        <div style="color: #cbd5e1; margin-bottom: 8px;">📝 Prompt 内容:</div>
                         <div style="color: #a8d08d; white-space: pre-wrap; line-height: 1.6;"># 代码审查专家
 
                             你是一位有经验的代码审查员，请在代码审查回复的时候做启下。</div>
-                        <div style="color: #95a5a6; margin-top: 12px; padding-top: 8px; border-top: 1px solid #34495e;">
+                        <div style="color: #cbd5e1; margin-top: 12px; padding-top: 8px; border-top: 1px solid #34495e;">
                             • <strong>应用</strong>: Claude<br>
                             • <strong>描述</strong>: 专注代码质量<br>
                             • <strong>状态</strong>: 导入后立即启用
@@ -605,7 +615,7 @@
                             📥 导入 Skill 仓库示例
                         </a>
                         <button class="deep-link"
-                            style="background: linear-gradient(135deg, #9b59b6 0%, #8e44ad 100%); cursor: pointer; border: none;"
+                            style="background: linear-gradient(135deg, #7d3c98 0%, #6c3483 100%); cursor: pointer; border: none;"
                             onclick="copyDeepLink('ccswitch://v1/import?resource=skill&repo=example/claude-skills&branch=main&skills_path=skills&directory=my-skills', this)">
                             📋 复制链接
                         </button>
@@ -614,7 +624,7 @@
                     <!-- 内容解释 -->
                     <div class="code-block"
                         style="margin-top: 12px; padding: 12px; background: #2c3e50; color: #ecf0f1; border-radius: 8px; font-family: monospace; font-size: 12px; overflow-x: auto;">
-                        <div style="color: #95a5a6; margin-bottom: 8px;">🗂️ 将添加以下 Skill 仓库:</div>
+                        <div style="color: #cbd5e1; margin-bottom: 8px;">🗂️ 将添加以下 Skill 仓库:</div>
                         <div style="color: #52c41a; margin-bottom: 4px;">• <strong>GitHub 仓库</strong>:
                             example/claude-skills</div>
                         <div style="color: #a8d08d; margin-bottom: 4px;">• <strong>分支</strong>: main (默认分支)</div>
@@ -622,7 +632,7 @@
                             (仓库中技能文件所在的子目录)</div>
                         <div style="color: #a8d08d; margin-bottom: 4px;">• <strong>本地目录</strong>: my-skills (克隆到本地的目录名)
                         </div>
-                        <div style="color: #95a5a6; margin-top: 12px; padding-top: 8px; border-top: 1px solid #34495e;">
+                        <div style="color: #cbd5e1; margin-top: 12px; padding-top: 8px; border-top: 1px solid #34495e;">
                             💡 <strong>说明</strong>: 此操作会把仓库添加到 Skill 列表中。添加后，您可以在 Skills 管理界面选择安装具体的技能文件。<br>
                             🔧 <strong>应用</strong>: Claude (Skills 功能仅支持 Claude)
                         </div>
@@ -633,7 +643,7 @@
             <!--  深链接生成器 -->
             <div class="section">
                 <h2>🚀 深链接生成器</h2>
-                <p style="color: #7f8c8d; margin-bottom: 24px;">
+                <p style="color: #4b5563; margin-bottom: 24px;">
                     填写参数信息，自动生成深链接并导入到 CC Switch
                 </p>
                 <!-- MCP Servers 生成器 -->
@@ -641,13 +651,13 @@
                     <h3 style="color: #2c3e50; margin-bottom: 16px;">🔌 MCP Servers 导入生成器</h3>
 
                     <div class="form-group">
-                        <label>目标应用 *</label>
+                        <label for="mcpApps">目标应用 *</label>
                         <input type="text" id="mcpApps" placeholder="例如: claude,codex,gemini 或 claude" />
-                        <small style="color: #7f8c8d;">多个应用用逗号分隔</small>
+                        <small style="color: #4b5563;">多个应用用逗号分隔</small>
                     </div>
 
                     <div class="form-group">
-                        <label>MCP 配置 (JSON) *</label>
+                        <label for="mcpConfig">MCP 配置 (JSON) *</label>
                         <textarea id="mcpConfig" rows="8" placeholder='{
   "mcpServers": {
     "server-name": {
@@ -657,11 +667,11 @@
     }
   }
 }'></textarea>
-                        <small style="color: #7f8c8d;">完整的 MCP 配置 JSON</small>
+                        <small style="color: #4b5563;">完整的 MCP 配置 JSON</small>
                     </div>
 
                     <div class="form-group">
-                        <label>是否启用</label>
+                        <label for="mcpEnabled">是否启用</label>
                         <select id="mcpEnabled">
                             <option value="true">是 (enabled=true)</option>
                             <option value="false">否 (enabled=false)</option>
@@ -671,12 +681,12 @@
                     <button class="btn" onclick="generateMcpLink()">🎯 生成 MCP 深链接</button>
 
                     <div id="mcpResult" class="result-section" style="display: none;">
-                        <label>生成的深链接：</label>
+                        <strong style="display: block; margin-bottom: 8px; color: #2c3e50;">生成的深链接：</strong>
                         <div class="result-url" id="mcpUrl" onclick="selectText(this)"></div>
                         <div style="display: flex; gap: 10px; margin-top: 12px;">
                             <button class="btn" onclick="copyGeneratedLink('mcpUrl')">📋 复制链接</button>
                             <a id="mcpImportBtn" class="btn"
-                                style="background: linear-gradient(135deg, #27ae60 0%, #229954 100%); text-decoration: none;">
+                                style="background: linear-gradient(135deg, #1e7e34 0%, #155724 100%); text-decoration: none;">
                                 📥 立即导入
                             </a>
                         </div>
@@ -688,7 +698,7 @@
                     <h3 style="color: #2c3e50; margin-bottom: 16px;">💬 Prompt 导入生成器</h3>
 
                     <div class="form-group">
-                        <label>目标应用 *</label>
+                        <label for="promptApp">目标应用 *</label>
                         <select id="promptApp">
                             <option value="claude">Claude</option>
                             <option value="codex">Codex</option>
@@ -697,25 +707,25 @@
                     </div>
 
                     <div class="form-group">
-                        <label>提示词名称 *</label>
+                        <label for="promptName">提示词名称 *</label>
                         <input type="text" id="promptName" placeholder="例如: 代码审查专家" />
                     </div>
 
                     <div class="form-group">
-                        <label>提示词内容 *</label>
+                        <label for="promptContent">提示词内容 *</label>
                         <textarea id="promptContent" rows="6" placeholder="# 角色定义
 
 你是一位专业的..."></textarea>
-                        <small style="color: #7f8c8d;">支持 Markdown 格式，自动 Base64 编码</small>
+                        <small style="color: #4b5563;">支持 Markdown 格式，自动 Base64 编码</small>
                     </div>
 
                     <div class="form-group">
-                        <label>描述</label>
+                        <label for="promptDescription">描述</label>
                         <input type="text" id="promptDescription" placeholder="例如: 专注代码质量" />
                     </div>
 
                     <div class="form-group">
-                        <label>导入后是否启用</label>
+                        <label for="promptEnabled">导入后是否启用</label>
                         <select id="promptEnabled">
                             <option value="true">是 (将禁用其他提示词)</option>
                             <option value="false">否 (保持禁用状态)</option>
@@ -725,12 +735,12 @@
                     <button class="btn" onclick="generatePromptLink()">🎯 生成 Prompt 深链接</button>
 
                     <div id="promptResult" class="result-section" style="display: none;">
-                        <label>生成的深链接：</label>
+                        <strong style="display: block; margin-bottom: 8px; color: #2c3e50;">生成的深链接：</strong>
                         <div class="result-url" id="promptUrl" onclick="selectText(this)"></div>
                         <div style="display: flex; gap: 10px; margin-top: 12px;">
                             <button class="btn" onclick="copyGeneratedLink('promptUrl')">📋 复制链接</button>
                             <a id="promptImportBtn" class="btn"
-                                style="background: linear-gradient(135deg, #27ae60 0%, #229954 100%); text-decoration: none;">
+                                style="background: linear-gradient(135deg, #1e7e34 0%, #155724 100%); text-decoration: none;">
                                 📥 立即导入
                             </a>
                         </div>
@@ -742,37 +752,37 @@
                     <h3 style="color: #2c3e50; margin-bottom: 16px;">🛠️ Skill 仓库导入生成器</h3>
 
                     <div class="form-group">
-                        <label>GitHub 仓库 *</label>
+                        <label for="skillRepo">GitHub 仓库 *</label>
                         <input type="text" id="skillRepo" placeholder="例如: owner/repo-name" />
-                        <small style="color: #7f8c8d;">格式: 所有者/仓库名</small>
+                        <small style="color: #4b5563;">格式: 所有者/仓库名</small>
                     </div>
 
                     <div class="form-group">
-                        <label>分支</label>
+                        <label for="skillBranch">分支</label>
                         <input type="text" id="skillBranch" placeholder="main" value="main" />
                     </div>
 
                     <div class="form-group">
-                        <label>Skills 路径</label>
+                        <label for="skillPath">Skills 路径</label>
                         <input type="text" id="skillPath" placeholder="skills" value="skills" />
-                        <small style="color: #7f8c8d;">仓库中技能文件所在的子目录</small>
+                        <small style="color: #4b5563;">仓库中技能文件所在的子目录</small>
                     </div>
 
                     <div class="form-group">
-                        <label>本地目录名</label>
+                        <label for="skillDirectory">本地目录名</label>
                         <input type="text" id="skillDirectory" placeholder="my-skills" />
-                        <small style="color: #7f8c8d;">克隆到本地的目录名（可选）</small>
+                        <small style="color: #4b5563;">克隆到本地的目录名（可选）</small>
                     </div>
 
                     <button class="btn" onclick="generateSkillLink()">🎯 生成 Skill 深链接</button>
 
                     <div id="skillResult" class="result-section" style="display: none;">
-                        <label>生成的深链接：</label>
+                        <strong style="display: block; margin-bottom: 8px; color: #2c3e50;">生成的深链接：</strong>
                         <div class="result-url" id="skillUrl" onclick="selectText(this)"></div>
                         <div style="display: flex; gap: 10px; margin-top: 12px;">
                             <button class="btn" onclick="copyGeneratedLink('skillUrl')">📋 复制链接</button>
                             <a id="skillImportBtn" class="btn"
-                                style="background: linear-gradient(135deg, #27ae60 0%, #229954 100%); text-decoration: none;">
+                                style="background: linear-gradient(135deg, #1e7e34 0%, #155724 100%); text-decoration: none;">
                                 📥 立即导入
                             </a>
                         </div>
@@ -787,11 +797,11 @@
                 <div class="generator-section" style="background: #f5f5f5; border: 2px solid #95a5a6;">
                     <h3 style="color: #2c3e50; margin-bottom: 16px;">编码器 (UTF-8 → Base64)</h3>
                     <div class="form-group">
-                        <label>原始内容（UTF-8 文本）</label>
+                        <label for="encodeInput">原始内容（UTF-8 文本）</label>
                         <textarea id="encodeInput" rows="6" placeholder="输入要编码的文本...&#10;支持中文、JSON、TOML 等所有 UTF-8 字符"
                             style="font-family: monospace; font-size: 13px;"></textarea>
                     </div>
-                    <button class="btn" style="background: linear-gradient(135deg, #e74c3c 0%, #c0392b 100%);"
+                    <button class="btn" style="background: linear-gradient(135deg, #c0392b 0%, #962d22 100%);"
                         onclick="encodeToBase64()">
                         🔒 编码为 Base64
                     </button>
@@ -799,7 +809,7 @@
                         <strong>✅ 编码结果：</strong>
                         <div class="result-text" id="encodeOutput"></div>
                         <button class="btn btn-copy" onclick="copyEncoded()">📋 复制结果</button>
-                        <small style="color: #7f8c8d; display: block; margin-top: 8px;">
+                        <small style="color: #4b5563; display: block; margin-top: 8px;">
                             💡 可直接用于深链接的 config 或 content 参数
                         </small>
                     </div>
@@ -809,12 +819,12 @@
                     style="background: #f0f9ff; border: 2px solid #3498db; margin-top: 24px;">
                     <h3 style="color: #2c3e50; margin-bottom: 16px;">解码器 (Base64 → UTF-8)</h3>
                     <div class="form-group">
-                        <label>Base64 编码内容</label>
+                        <label for="decodeInput">Base64 编码内容</label>
                         <textarea id="decodeInput" rows="6"
                             placeholder="粘贴 Base64 编码的文本...&#10;例如: eyJlbnYiOnsiaGVsbG8iOiJ3b3JsZCJ9fQ=="
                             style="font-family: monospace; font-size: 13px;"></textarea>
                     </div>
-                    <button class="btn" style="background: linear-gradient(135deg, #27ae60 0%, #229954 100%);"
+                    <button class="btn" style="background: linear-gradient(135deg, #1e7e34 0%, #155724 100%);"
                         onclick="decodeFromBase64()">
                         🔓 解码为文本
                     </button>
@@ -823,7 +833,7 @@
                         <div class="result-text" id="decodeOutput" style="white-space: pre-wrap;"></div>
                         <button class="btn btn-copy" onclick="copyDecoded()">📋 复制结果</button>
                         <div id="jsonFormat" style="display: none; margin-top: 12px;">
-                            <button class="btn" style="background: linear-gradient(135deg, #9b59b6 0%, #8e44ad 100%);"
+                            <button class="btn" style="background: linear-gradient(135deg, #7d3c98 0%, #6c3483 100%);"
                                 onclick="formatJson()">
                                 ✨ 格式化 JSON
                             </button>
@@ -832,7 +842,7 @@
                 </div>
 
                 <div class="info-box" style="margin-top: 24px; background: #e8f4f8; border-left: 4px solid #3498db;">
-                    <h4 style="color: #2c3e50;">💡 使用建议</h4>
+                    <h3 style="color: #2c3e50;">💡 使用建议</h3>
                     <ul style="color: #2c3e50;">
                         <li><strong>编码配置文件</strong>：将 JSON 或 TOML 内容编码后用于 config 参数</li>
                         <li><strong>编码 Prompt</strong>：将 Markdown 提示词内容编码后用于 content 参数</li>
@@ -844,7 +854,7 @@
 
             <!-- 注意事项 -->
             <div class="info-box">
-                <h4>⚠️ 使用注意事项</h4>
+                <h2>⚠️ 使用注意事项</h2>
                 <ul>
                     <li><strong>首次点击</strong>：浏览器会询问是否允许打开 CC Switch，请点击"允许"或"打开"</li>
                     <li><strong>macOS 用户</strong>：可能需要在"系统设置" → "隐私与安全性"中允许应用</li>
@@ -857,15 +867,15 @@
             <!-- 深链接解析器 -->
             <div class="generator-section" style="background: #f0f9ff; border: 2px solid #3498db;">
                 <h2>🔍 深链接解析器</h2>
-                <p style="color: #7f8c8d; margin-bottom: 24px;">粘贴深链接 URL，查看解析结果</p>
+                <p style="color: #4b5563; margin-bottom: 24px;">粘贴深链接 URL，查看解析结果</p>
 
                 <div class="form-group">
-                    <label>深链接 URL</label>
+                    <label for="parseUrl">深链接 URL</label>
                     <textarea id="parseUrl" rows="3" placeholder="粘贴完整的 ccswitch:// 深链接..."
                         style="font-family: monospace; font-size: 13px;"></textarea>
                 </div>
 
-                <button class="btn" style="background: linear-gradient(135deg, #3498db 0%, #2980b9 100%);"
+                <button class="btn" style="background: linear-gradient(135deg, #1b6ca8 0%, #145388 100%);"
                     onclick="parseDeepLink()">
                     🔍 解析深链接
                 </button>
@@ -890,22 +900,22 @@
             <!-- 深链接生成器 -->
             <div class="generator-section">
                 <h2>🛠️ 深链接生成器</h2>
-                <p style="color: #7f8c8d; margin-bottom: 24px;">填写下方表单，生成您自己的深链接</p>
+                <p style="color: #4b5563; margin-bottom: 24px;">填写下方表单，生成您自己的深链接</p>
 
                 <!-- 导入模式切换 -->
                 <div class="form-group">
-                    <label>导入模式</label>
+                    <label for="importMode">导入模式</label>
                     <select id="importMode" onchange="toggleImportMode()">
                         <option value="url">URL 参数模式（传统）</option>
                         <option value="config">配置文件模式（v3.8+）</option>
                     </select>
-                    <small style="color: #7f8c8d; font-size: 12px; display: block; margin-top: 4px;">
+                    <small style="color: #4b5563; font-size: 12px; display: block; margin-top: 4px;">
                         URL 参数模式：直接在 URL 中传递参数 | 配置文件模式：使用 Base64 编码的 JSON/TOML
                     </small>
                 </div>
 
                 <div class="form-group">
-                    <label>应用类型 *</label>
+                    <label for="app">应用类型 *</label>
                     <select id="app" onchange="updateModelFields()">
                         <option value="claude">Claude Code</option>
                         <option value="codex">Codex</option>
@@ -914,9 +924,9 @@
                 </div>
 
                 <div class="form-group">
-                    <label>供应商名称 *</label>
+                    <label for="name">供应商名称 *</label>
                     <input type="text" id="name" placeholder="例如: Claude Official">
-                    <small style="color: #e74c3c; font-size: 12px; display: block; margin-top: 4px;">
+                    <small style="color: #b91c1c; font-size: 12px; display: block; margin-top: 4px;">
                         ⚠️ 唯一必填项
                     </small>
                 </div>
@@ -924,28 +934,28 @@
                 <!-- URL 参数模式字段 -->
                 <div id="urlModeFields">
                     <div class="form-group">
-                        <label>官网地址</label>
+                        <label for="homepage">官网地址</label>
                         <input type="url" id="homepage" placeholder="https://example.com（可选，配置文件模式可自动推断）">
                     </div>
 
                     <div class="form-group">
-                        <label>API 端点</label>
+                        <label for="endpoint">API 端点</label>
                         <input type="url" id="endpoint" placeholder="https://api.example.com/v1（配置文件模式可从配置提取）">
-                        <small style="color: #7f8c8d; font-size: 11px; display: block; margin-top: 4px;">
+                        <small style="color: #4b5563; font-size: 11px; display: block; margin-top: 4px;">
                             主 API 端点地址
                         </small>
                     </div>
 
                     <div class="form-group">
-                        <label>备用 API 端点（可选，逗号分隔）</label>
+                        <label for="extraEndpoints">备用 API 端点（可选，逗号分隔）</label>
                         <input type="text" id="extraEndpoints" placeholder="https://api2.example.com/v1, https://api3.example.com/v1">
-                        <small style="color: #7f8c8d; font-size: 11px; display: block; margin-top: 4px;">
+                        <small style="color: #4b5563; font-size: 11px; display: block; margin-top: 4px;">
                             多个备用端点用逗号分隔，导入后自动添加为自定义端点
                         </small>
                     </div>
 
                     <div class="form-group">
-                        <label>API Key</label>
+                        <label for="apiKey">API Key</label>
                         <input type="text" id="apiKey" placeholder="sk-xxxxx 或 AIzaSyXXXXX（配置文件模式可从配置提取）">
                     </div>
                 </div>
@@ -954,10 +964,10 @@
                 <div id="configModeFields" style="display: none;">
                     <!-- 通用/Claude/Gemini JSON 配置 -->
                     <div id="generalConfigGroup" class="form-group">
-                        <label id="configJsonLabel">配置文件内容（JSON）</label>
+                        <label id="configJsonLabel" for="configJson">配置文件内容（JSON）</label>
                         <textarea id="configJson" rows="12"
                             placeholder='输入 JSON 配置，例如：&#10;{&#10;  "env": {&#10;    "ANTHROPIC_AUTH_TOKEN": "sk-ant-xxx",&#10;    "ANTHROPIC_BASE_URL": "https://api.anthropic.com/v1",&#10;    "ANTHROPIC_MODEL": "claude-sonnet-4.5"&#10;  }&#10;}'></textarea>
-                        <small style="color: #7f8c8d; font-size: 12px; display: block; margin-top: 4px;">
+                        <small style="color: #4b5563; font-size: 12px; display: block; margin-top: 4px;">
                             配置文件将自动进行 Base64 编码
                         </small>
                     </div>
@@ -965,40 +975,42 @@
                     <!-- Codex 专用配置字段 -->
                     <div id="codexConfigGroup" style="display: none;">
                         <div class="form-group">
-                            <label>Codex 认证信息 (JSON)</label>
+                            <label for="codexAuthJson">Codex 认证信息 (JSON)</label>
                             <textarea id="codexAuthJson" rows="5"
                                 placeholder='{&#10;  "auth": {&#10;    "OPENAI_API_KEY": "sk-..."&#10;  }&#10;}'></textarea>
-                            <small style="color: #7f8c8d; font-size: 12px; display: block; margin-top: 4px;">
+                            <small style="color: #4b5563; font-size: 12px; display: block; margin-top: 4px;">
                                 包含 API Key 的认证信息 JSON 对象
                             </small>
                         </div>
                         <div class="form-group">
-                            <label>Codex 配置文件 (TOML)</label>
+                            <label for="codexConfigToml">Codex 配置文件 (TOML)</label>
                             <textarea id="codexConfigToml" rows="10"
                                 placeholder='[model_providers.openai]&#10;base_url = "..."&#10;&#10;[general]&#10;model = "..."'
                                 style="font-family: monospace;"></textarea>
-                            <small style="color: #7f8c8d; font-size: 12px; display: block; margin-top: 4px;">
+                            <small style="color: #4b5563; font-size: 12px; display: block; margin-top: 4px;">
                                 config.toml 的原始内容
                             </small>
                         </div>
                     </div>
 
-                    <div class="form-group">
-                        <label>URL 参数覆盖（可选）</label>
+                    <fieldset class="form-group" style="border: none; padding: 0; margin: 0 0 20px 0;">
+                        <legend style="display: block; margin-bottom: 8px; color: #2c3e50; font-weight: 500; font-size: 14px;">URL 参数覆盖（可选）</legend>
                         <div style="background: #fff3cd; padding: 12px; border-radius: 8px; margin-bottom: 8px;">
                             <p style="font-size: 12px; color: #856404; margin: 0;">
                                 💡 可以在下方填写 API Key、端点等参数来覆盖配置文件中的值。留空则完全使用配置文件。
                             </p>
                         </div>
+                        <label for="overrideApiKey">覆盖 API Key（可选）</label>
                         <input type="text" id="overrideApiKey" placeholder="覆盖配置文件中的 API Key（可选）">
-                        <input type="url" id="overrideEndpoint" placeholder="覆盖配置文件中的端点（可选）" style="margin-top: 8px;">
-                    </div>
+                        <label for="overrideEndpoint" style="margin-top: 8px;">覆盖端点（可选）</label>
+                        <input type="url" id="overrideEndpoint" placeholder="覆盖配置文件中的端点（可选）">
+                    </fieldset>
                 </div>
 
                 <div class="form-group">
-                    <label>默认模型（可选）</label>
+                    <label for="model">默认模型（可选）</label>
                     <input type="text" id="model" placeholder="例如: claude-haiku-4.1, gpt-5.1, gemini-3-pro-preview">
-                    <small style="color: #7f8c8d; font-size: 12px; display: block; margin-top: 4px;">
+                    <small style="color: #4b5563; font-size: 12px; display: block; margin-top: 4px;">
                         通用模型字段，适用于所有应用类型
                     </small>
                 </div>
@@ -1006,33 +1018,33 @@
                 <!-- Claude 专用字段 -->
                 <div id="claudeFields" style="display: block;">
                     <div style="background: #e8f4f8; padding: 16px; border-radius: 8px; margin: 16px 0;">
-                        <h4 style="color: #2c3e50; margin-bottom: 12px; font-size: 14px;">
+                        <h3 style="color: #2c3e50; margin-bottom: 12px; font-size: 14px;">
                             📋 Claude 专用模型字段（可选）
-                        </h4>
-                        <p style="color: #7f8c8d; font-size: 12px; margin-bottom: 12px;">
+                        </h3>
+                        <p style="color: #4b5563; font-size: 12px; margin-bottom: 12px;">
                             可以根据需要设置特定的模型字段，这些字段仅在 Claude 应用中生效
                         </p>
 
                         <div class="form-group">
-                            <label>Haiku 模型</label>
+                            <label for="haikuModel">Haiku 模型</label>
                             <input type="text" id="haikuModel" placeholder="claude-haiku-4.1">
-                            <small style="color: #7f8c8d; font-size: 11px; display: block; margin-top: 4px;">
+                            <small style="color: #4b5563; font-size: 11px; display: block; margin-top: 4px;">
                                 对应环境变量：ANTHROPIC_DEFAULT_HAIKU_MODEL
                             </small>
                         </div>
 
                         <div class="form-group">
-                            <label>Sonnet 模型</label>
+                            <label for="sonnetModel">Sonnet 模型</label>
                             <input type="text" id="sonnetModel" placeholder="claude-sonnet-4.5">
-                            <small style="color: #7f8c8d; font-size: 11px; display: block; margin-top: 4px;">
+                            <small style="color: #4b5563; font-size: 11px; display: block; margin-top: 4px;">
                                 对应环境变量：ANTHROPIC_DEFAULT_SONNET_MODEL
                             </small>
                         </div>
 
                         <div class="form-group">
-                            <label>Opus 模型</label>
+                            <label for="opusModel">Opus 模型</label>
                             <input type="text" id="opusModel" placeholder="claude-opus-4">
-                            <small style="color: #7f8c8d; font-size: 11px; display: block; margin-top: 4px;">
+                            <small style="color: #4b5563; font-size: 11px; display: block; margin-top: 4px;">
                                 对应环境变量：ANTHROPIC_DEFAULT_OPUS_MODEL
                             </small>
                         </div>
@@ -1040,15 +1052,15 @@
                 </div>
 
                 <div class="form-group">
-                    <label>图标（可选）</label>
+                    <label for="icon">图标（可选）</label>
                     <input type="text" id="icon" placeholder="例如: openai, anthropic, google">
-                    <small style="color: #7f8c8d; font-size: 12px; display: block; margin-top: 4px;">
+                    <small style="color: #4b5563; font-size: 12px; display: block; margin-top: 4px;">
                         图标名称，用于在界面中显示
                     </small>
                 </div>
 
                 <div class="form-group">
-                    <label>导入后是否设为当前供应商</label>
+                    <label for="enabled">导入后是否设为当前供应商</label>
                     <select id="enabled">
                         <option value="true">是 (立即切换到此供应商)</option>
                         <option value="false">否 (仅添加，不切换)</option>
@@ -1056,21 +1068,21 @@
                 </div>
 
                 <div class="form-group">
-                    <label>备注（可选）</label>
+                    <label for="notes">备注（可选）</label>
                     <textarea id="notes" rows="2" placeholder="例如: 公司专用账号"></textarea>
                 </div>
 
                 <!-- 用量查询配置 (v3.9+) -->
                 <div style="background: #f0fff4; padding: 16px; border-radius: 8px; margin: 16px 0; border: 2px solid #27ae60;">
-                    <h4 style="color: #27ae60; margin-bottom: 12px; font-size: 14px;">
+                    <h3 style="color: #166534; margin-bottom: 12px; font-size: 14px;">
                         📊 用量查询配置（v3.9+，可选）
-                    </h4>
-                    <p style="color: #7f8c8d; font-size: 12px; margin-bottom: 12px;">
+                    </h3>
+                    <p style="color: #4b5563; font-size: 12px; margin-bottom: 12px;">
                         配置用量查询脚本，可自动查询 API 余额
                     </p>
 
                     <div class="form-group">
-                        <label>启用用量查询</label>
+                        <label for="usageEnabled">启用用量查询</label>
                         <select id="usageEnabled">
                             <option value="">不配置</option>
                             <option value="true">启用</option>
@@ -1079,20 +1091,20 @@
                     </div>
 
                     <div class="form-group">
-                        <label>用量查询 Base URL</label>
+                        <label for="usageBaseUrl">用量查询 Base URL</label>
                         <input type="url" id="usageBaseUrl" placeholder="https://example.com（用于用量查询的基础 URL）">
-                        <small style="color: #7f8c8d; font-size: 11px; display: block; margin-top: 4px;">
+                        <small style="color: #4b5563; font-size: 11px; display: block; margin-top: 4px;">
                             用量查询接口的基础地址，必须与脚本中的请求 URL 同源
                         </small>
                     </div>
 
                     <div class="form-group">
-                        <label>用量查询专用 API Key（可选）</label>
+                        <label for="usageApiKey">用量查询专用 API Key（可选）</label>
                         <input type="text" id="usageApiKey" placeholder="留空则使用供应商的 API Key">
                     </div>
 
                     <div class="form-group">
-                        <label>用量查询脚本</label>
+                        <label for="usageScript">用量查询脚本</label>
                         <textarea id="usageScript" rows="12" style="font-family: monospace; font-size: 12px;"
                             placeholder='({
   request: {
@@ -1109,26 +1121,26 @@
     };
   }
 })'></textarea>
-                        <small style="color: #7f8c8d; font-size: 11px; display: block; margin-top: 4px;">
+                        <small style="color: #4b5563; font-size: 11px; display: block; margin-top: 4px;">
                             支持模板变量：{{baseUrl}}、{{apiKey}}、{{accessToken}}、{{userId}}
                         </small>
                     </div>
 
                     <div class="form-group">
-                        <label>自动查询间隔（分钟）</label>
+                        <label for="usageAutoInterval">自动查询间隔（分钟）</label>
                         <input type="number" id="usageAutoInterval" placeholder="30" min="0">
-                        <small style="color: #7f8c8d; font-size: 11px; display: block; margin-top: 4px;">
+                        <small style="color: #4b5563; font-size: 11px; display: block; margin-top: 4px;">
                             0 表示禁用自动查询
                         </small>
                     </div>
 
                     <div class="form-group">
-                        <label>Access Token（可选）</label>
+                        <label for="usageAccessToken">Access Token（可选）</label>
                         <input type="text" id="usageAccessToken" placeholder="某些 API 需要的访问令牌">
                     </div>
 
                     <div class="form-group">
-                        <label>User ID（可选）</label>
+                        <label for="usageUserId">User ID（可选）</label>
                         <input type="text" id="usageUserId" placeholder="某些 API 需要的用户 ID">
                     </div>
                 </div>
@@ -1146,7 +1158,7 @@
                     </div>
                 </div>
             </div>
-        </div>
+        </main>
     </div>
 
     <script>
@@ -1484,7 +1496,7 @@ requires_openai_auth = true`;
                 const btn = event.target;
                 const originalText = btn.textContent;
                 btn.textContent = '✅ 已复制！';
-                btn.style.background = 'linear-gradient(135deg, #27ae60 0%, #229954 100%)';
+                btn.style.background = 'linear-gradient(135deg, #1e7e34 0%, #155724 100%)';
 
                 setTimeout(() => {
                     btn.textContent = originalText;
@@ -1501,7 +1513,7 @@ requires_openai_auth = true`;
             navigator.clipboard.writeText(url).then(() => {
                 const originalText = button.textContent;
                 button.textContent = '✅ 已复制！';
-                button.style.background = 'linear-gradient(135deg, #27ae60 0%, #229954 100%)';
+                button.style.background = 'linear-gradient(135deg, #1e7e34 0%, #155724 100%)';
 
                 setTimeout(() => {
                     button.textContent = originalText;
@@ -1546,17 +1558,17 @@ requires_openai_auth = true`;
                 // 构建基本信息 HTML
                 let basicInfoHtml = `
                     <div style="background: #e8f4f8; padding: 16px; border-radius: 8px; border-left: 4px solid #3498db;">
-                        <h4 style="margin-bottom: 12px; color: #2c3e50;">📋 基本信息</h4>
+                        <h3 style="margin-bottom: 12px; font-size: 16px; color: #2c3e50;">📋 基本信息</h3>
                         <div style="display: grid; grid-template-columns: 120px 1fr; gap: 8px; font-size: 14px;">
-                            <div style="color: #7f8c8d;">协议版本:</div>
+                            <div style="color: #4b5563;">协议版本:</div>
                             <div style="font-weight: 600; color: #2c3e50;">${version}</div>
-                            <div style="color: #7f8c8d;">路径:</div>
+                            <div style="color: #4b5563;">路径:</div>
                             <div style="font-weight: 600; color: #2c3e50;">${path}</div>
-                            <div style="color: #7f8c8d;">资源类型:</div>
+                            <div style="color: #4b5563;">资源类型:</div>
                             <div style="font-weight: 600; color: #2c3e50;">${paramsObj.resource || '-'}</div>
-                            <div style="color: #7f8c8d;">应用类型:</div>
+                            <div style="color: #4b5563;">应用类型:</div>
                             <div style="font-weight: 600; color: #2c3e50; text-transform: capitalize;">${paramsObj.app || '-'}</div>
-                            <div style="color: #7f8c8d;">供应商名称:</div>
+                            <div style="color: #4b5563;">供应商名称:</div>
                             <div style="font-weight: 600; color: #2c3e50;">${paramsObj.name || '-'}</div>
                         </div>
                     </div>
@@ -1565,7 +1577,7 @@ requires_openai_auth = true`;
                 // 构建 URL 参数 HTML
                 let urlParamsHtml = `
                     <div style="background: #fff3cd; padding: 16px; border-radius: 8px; border-left: 4px solid #ffc107;">
-                        <h4 style="margin-bottom: 12px; color: #856404;">🔗 URL 参数</h4>
+                        <h3 style="margin-bottom: 12px; font-size: 16px; color: #856404;">🔗 URL 参数</h3>
                         <div style="display: grid; grid-template-columns: 150px 1fr; gap: 8px; font-size: 13px;">
                 `;
 
@@ -1603,7 +1615,7 @@ requires_openai_auth = true`;
                         endpoints.forEach((ep, idx) => {
                             const label = idx === 0 ? '🔹 主端点' : `└ 备用 ${idx}`;
                             urlParamsHtml += `
-                                <div style="margin-bottom: 4px; ${idx === 0 ? 'font-weight: 600;' : 'color: #a08040;'}">
+                                <div style="margin-bottom: 4px; ${idx === 0 ? 'font-weight: 600;' : 'color: #715000;'}">
                                     ${label}: ${ep}
                                 </div>
                             `;
@@ -1640,7 +1652,7 @@ requires_openai_auth = true`;
 
                         configHtml = `
                             <div style="background: #d1ecf1; padding: 16px; border-radius: 8px; border-left: 4px solid #17a2b8;">
-                                <h4 style="margin-bottom: 12px; color: #0c5460;">📄 配置文件内容 (${paramsObj.configFormat?.toUpperCase() || 'JSON'})</h4>
+                                <h3 style="margin-bottom: 12px; font-size: 16px; color: #0c5460;">📄 配置文件内容 (${paramsObj.configFormat?.toUpperCase() || 'JSON'})</h3>
                         `;
 
                         // 根据应用类型解析配置
@@ -1722,7 +1734,7 @@ requires_openai_auth = true`;
                     } catch (e) {
                         configHtml = `
                             <div style="background: #f8d7da; padding: 16px; border-radius: 8px; border-left: 4px solid #dc3545;">
-                                <h4 style="margin-bottom: 8px; color: #721c24;">❌ 配置文件解析失败</h4>
+                                <h3 style="margin-bottom: 8px; font-size: 16px; color: #721c24;">❌ 配置文件解析失败</h3>
                                 <div style="color: #721c24; font-size: 13px;">${e.message}</div>
                             </div>
                         `;
@@ -1734,49 +1746,49 @@ requires_openai_auth = true`;
                 if (paramsObj.usageEnabled || paramsObj.usageScript || paramsObj.usageBaseUrl) {
                     usageHtml = `
                         <div style="background: #f0fff4; padding: 16px; border-radius: 8px; border-left: 4px solid #27ae60; margin-top: 16px;">
-                            <h4 style="margin-bottom: 12px; color: #27ae60;">📊 用量查询配置 (v3.9+)</h4>
+                            <h3 style="margin-bottom: 12px; font-size: 16px; color: #166534;">📊 用量查询配置 (v3.9+)</h3>
                             <div style="display: grid; grid-template-columns: 150px 1fr; gap: 8px; font-size: 13px;">
                     `;
 
                     if (paramsObj.usageEnabled) {
                         usageHtml += `
-                            <div style="color: #27ae60; font-weight: 500;">启用状态:</div>
-                            <div style="color: #27ae60;">${paramsObj.usageEnabled === 'true' ? '✅ 已启用' : '❌ 已禁用'}</div>
+                            <div style="color: #166534; font-weight: 500;">启用状态:</div>
+                            <div style="color: #166534;">${paramsObj.usageEnabled === 'true' ? '✅ 已启用' : '❌ 已禁用'}</div>
                         `;
                     }
 
                     if (paramsObj.usageBaseUrl) {
                         usageHtml += `
-                            <div style="color: #27ae60; font-weight: 500;">Base URL:</div>
-                            <div style="color: #27ae60; word-break: break-all; font-family: monospace; font-size: 12px;">${paramsObj.usageBaseUrl}</div>
+                            <div style="color: #166534; font-weight: 500;">Base URL:</div>
+                            <div style="color: #166534; word-break: break-all; font-family: monospace; font-size: 12px;">${paramsObj.usageBaseUrl}</div>
                         `;
                     }
 
                     if (paramsObj.usageApiKey) {
                         usageHtml += `
-                            <div style="color: #27ae60; font-weight: 500;">API Key:</div>
-                            <div style="color: #27ae60; font-family: monospace; font-size: 12px;">${paramsObj.usageApiKey.substring(0, 10)}****</div>
+                            <div style="color: #166534; font-weight: 500;">API Key:</div>
+                            <div style="color: #166534; font-family: monospace; font-size: 12px;">${paramsObj.usageApiKey.substring(0, 10)}****</div>
                         `;
                     }
 
                     if (paramsObj.usageAutoInterval) {
                         usageHtml += `
-                            <div style="color: #27ae60; font-weight: 500;">自动查询间隔:</div>
-                            <div style="color: #27ae60;">${paramsObj.usageAutoInterval} 分钟</div>
+                            <div style="color: #166534; font-weight: 500;">自动查询间隔:</div>
+                            <div style="color: #166534;">${paramsObj.usageAutoInterval} 分钟</div>
                         `;
                     }
 
                     if (paramsObj.usageAccessToken) {
                         usageHtml += `
-                            <div style="color: #27ae60; font-weight: 500;">Access Token:</div>
-                            <div style="color: #27ae60; font-family: monospace; font-size: 12px;">${paramsObj.usageAccessToken.substring(0, 10)}****</div>
+                            <div style="color: #166534; font-weight: 500;">Access Token:</div>
+                            <div style="color: #166534; font-family: monospace; font-size: 12px;">${paramsObj.usageAccessToken.substring(0, 10)}****</div>
                         `;
                     }
 
                     if (paramsObj.usageUserId) {
                         usageHtml += `
-                            <div style="color: #27ae60; font-weight: 500;">User ID:</div>
-                            <div style="color: #27ae60; font-family: monospace; font-size: 12px;">${paramsObj.usageUserId}</div>
+                            <div style="color: #166534; font-weight: 500;">User ID:</div>
+                            <div style="color: #166534; font-family: monospace; font-size: 12px;">${paramsObj.usageUserId}</div>
                         `;
                     }
 
@@ -1796,7 +1808,7 @@ requires_openai_auth = true`;
                             const scriptContent = b64_to_utf8(scriptB64);
                             usageHtml += `
                                 <div style="margin-top: 12px;">
-                                    <div style="font-size: 12px; color: #27ae60; margin-bottom: 8px; font-weight: 600;">用量查询脚本:</div>
+                                    <div style="font-size: 12px; color: #166534; margin-bottom: 8px; font-weight: 600;">用量查询脚本:</div>
                                     <pre style="margin: 0; padding: 12px; background: #fff; border-radius: 6px; font-size: 11px; overflow-x: auto; white-space: pre-wrap; word-break: break-all; border: 1px solid #27ae60;">${scriptContent}</pre>
                                 </div>
                             `;
@@ -1923,7 +1935,7 @@ requires_openai_auth = true`;
                 const btn = event.target;
                 const originalText = btn.textContent;
                 btn.textContent = '✅ 已复制！';
-                btn.style.background = 'linear-gradient(135deg, #27ae60 0%, #229954 100%)';
+                btn.style.background = 'linear-gradient(135deg, #1e7e34 0%, #155724 100%)';
 
                 setTimeout(() => {
                     btn.textContent = originalText;
@@ -1942,7 +1954,7 @@ requires_openai_auth = true`;
                 const btn = event.target;
                 const originalText = btn.textContent;
                 btn.textContent = '✅ 已复制！';
-                btn.style.background = 'linear-gradient(135deg, #27ae60 0%, #229954 100%)';
+                btn.style.background = 'linear-gradient(135deg, #1e7e34 0%, #155724 100%)';
 
                 setTimeout(() => {
                     btn.textContent = originalText;
@@ -2152,7 +2164,7 @@ requires_openai_auth = true`;
                 const btn = event.target;
                 const originalText = btn.textContent;
                 btn.textContent = '✅ 已复制！';
-                btn.style.background = 'linear-gradient(135deg, #27ae60 0%, #229954 100%)';
+                btn.style.background = 'linear-gradient(135deg, #1e7e34 0%, #155724 100%)';
 
                 setTimeout(() => {
                     btn.textContent = originalText;
