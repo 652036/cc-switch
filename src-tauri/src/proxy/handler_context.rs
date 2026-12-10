@@ -96,17 +96,12 @@ impl RequestContext {
     ) -> Result<Self, ProxyError> {
         let start_time = Instant::now();
 
-        // 从数据库读取应用级代理配置（per-app）
-        let app_config = state
+        // 在单个阻塞读单元内合并读取应用级代理配置与整流/优化器配置，避免阻塞 Tokio worker
+        let (app_config, rectifier_config, optimizer_config, copilot_optimizer_config) = state
             .db
-            .get_proxy_config_for_app(app_type_str)
+            .run_blocking(move |db| db.load_request_context_configs(app_type_str))
             .await
             .map_err(|e| ProxyError::DatabaseError(e.to_string()))?;
-
-        // 从数据库读取整流器配置
-        let rectifier_config = state.db.get_rectifier_config().unwrap_or_default();
-        let optimizer_config = state.db.get_optimizer_config().unwrap_or_default();
-        let copilot_optimizer_config = state.db.get_copilot_optimizer_config().unwrap_or_default();
 
         let current_provider_id =
             crate::settings::get_current_provider(&app_type).unwrap_or_default();
@@ -131,10 +126,11 @@ impl RequestContext {
         );
 
         // 使用共享的 ProviderRouter 选择 Provider（熔断器状态跨请求保持）
-        // 注意：只在这里调用一次，结果传递给 forwarder，避免重复消耗 HalfOpen 名额
+        // 注意：只在这里调用一次，结果传递给 forwarder，避免重复消耗 HalfOpen 名额，
+        // 同时复用已加载的 app_config，避免重复查询 proxy_config。
         let providers = state
             .provider_router
-            .select_providers(app_type_str)
+            .select_providers_with_config(app_type_str, Some(&app_config))
             .await
             .map_err(|e| match e {
                 crate::error::AppError::AllProvidersCircuitOpen => {
@@ -244,6 +240,7 @@ impl RequestContext {
             self.copilot_optimizer_config.clone(),
             max_retries,
         )
+        .with_app_config(self.app_config.clone())
     }
 
     /// 获取 Provider 列表（用于故障转移）

@@ -21,36 +21,142 @@ impl Database {
         &self,
         app_type: &str,
     ) -> Result<IndexMap<String, Provider>, AppError> {
-        let conn = lock_conn!(self.conn);
-        let mut stmt = conn.prepare(
-            "SELECT id, name, settings_config, website_url, category, created_at, sort_index, notes, icon, icon_color, meta, in_failover_queue
-             FROM providers WHERE app_type = ?1
-             ORDER BY COALESCE(sort_index, 999999), created_at ASC, id ASC"
-        ).map_err(|e| AppError::Database(e.to_string()))?;
+        self.with_read_conn(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT id, name, settings_config, website_url, category, created_at, sort_index, notes, icon, icon_color, meta, in_failover_queue
+                 FROM providers WHERE app_type = ?1
+                 ORDER BY COALESCE(sort_index, 999999), created_at ASC, id ASC"
+            ).map_err(|e| AppError::Database(e.to_string()))?;
 
-        let provider_iter = stmt
-            .query_map(params![app_type], |row| {
-                let id: String = row.get(0)?;
-                let name: String = row.get(1)?;
-                let settings_config_str: String = row.get(2)?;
-                let website_url: Option<String> = row.get(3)?;
-                let category: Option<String> = row.get(4)?;
-                let created_at: Option<i64> = row.get(5)?;
-                let sort_index: Option<usize> = row.get(6)?;
-                let notes: Option<String> = row.get(7)?;
-                let icon: Option<String> = row.get(8)?;
-                let icon_color: Option<String> = row.get(9)?;
-                let meta_str: String = row.get(10)?;
-                let in_failover_queue: bool = row.get(11)?;
+            let provider_iter = stmt
+                .query_map(params![app_type], |row| {
+                    let id: String = row.get(0)?;
+                    let name: String = row.get(1)?;
+                    let settings_config_str: String = row.get(2)?;
+                    let website_url: Option<String> = row.get(3)?;
+                    let category: Option<String> = row.get(4)?;
+                    let created_at: Option<i64> = row.get(5)?;
+                    let sort_index: Option<usize> = row.get(6)?;
+                    let notes: Option<String> = row.get(7)?;
+                    let icon: Option<String> = row.get(8)?;
+                    let icon_color: Option<String> = row.get(9)?;
+                    let meta_str: String = row.get(10)?;
+                    let in_failover_queue: bool = row.get(11)?;
 
-                let settings_config =
-                    serde_json::from_str(&settings_config_str).unwrap_or(serde_json::Value::Null);
-                let meta: ProviderMeta = serde_json::from_str(&meta_str).unwrap_or_default();
+                    let settings_config =
+                        serde_json::from_str(&settings_config_str).unwrap_or(serde_json::Value::Null);
+                    let meta: ProviderMeta = serde_json::from_str(&meta_str).unwrap_or_default();
 
-                Ok((
-                    id,
-                    Provider {
-                        id: "".to_string(), // Placeholder, set below
+                    Ok((
+                        id,
+                        Provider {
+                            id: "".to_string(), // Placeholder, set below
+                            name,
+                            settings_config,
+                            website_url,
+                            category,
+                            created_at,
+                            sort_index,
+                            notes,
+                            meta: Some(meta),
+                            icon,
+                            icon_color,
+                            in_failover_queue,
+                        },
+                    ))
+                })
+                .map_err(|e| AppError::Database(e.to_string()))?;
+
+            let mut providers = IndexMap::new();
+            for provider_res in provider_iter {
+                let (id, mut provider) = provider_res.map_err(|e| AppError::Database(e.to_string()))?;
+                provider.id = id.clone();
+
+                let mut stmt_endpoints = conn.prepare(
+                    "SELECT url, added_at FROM provider_endpoints WHERE provider_id = ?1 AND app_type = ?2 ORDER BY added_at ASC, url ASC"
+                ).map_err(|e| AppError::Database(e.to_string()))?;
+
+                let endpoints_iter = stmt_endpoints
+                    .query_map(params![id, app_type], |row| {
+                        let url: String = row.get(0)?;
+                        let added_at: Option<i64> = row.get(1)?;
+                        Ok((
+                            url,
+                            crate::settings::CustomEndpoint {
+                                url: "".to_string(),
+                                added_at: added_at.unwrap_or(0),
+                                last_used: None,
+                            },
+                        ))
+                    })
+                    .map_err(|e| AppError::Database(e.to_string()))?;
+
+                let mut custom_endpoints = HashMap::new();
+                for ep_res in endpoints_iter {
+                    let (url, mut ep) = ep_res.map_err(|e| AppError::Database(e.to_string()))?;
+                    ep.url = url.clone();
+                    custom_endpoints.insert(url, ep);
+                }
+
+                if let Some(meta) = &mut provider.meta {
+                    meta.custom_endpoints = custom_endpoints;
+                }
+
+                providers.insert(id, provider);
+            }
+
+            Ok(providers)
+        })
+    }
+
+    pub fn get_current_provider(&self, app_type: &str) -> Result<Option<String>, AppError> {
+        self.with_read_conn(|conn| {
+            let mut stmt = conn
+                .prepare("SELECT id FROM providers WHERE app_type = ?1 AND is_current = 1 LIMIT 1")
+                .map_err(|e| AppError::Database(e.to_string()))?;
+
+            let mut rows = stmt
+                .query(params![app_type])
+                .map_err(|e| AppError::Database(e.to_string()))?;
+
+            if let Some(row) = rows.next().map_err(|e| AppError::Database(e.to_string()))? {
+                Ok(Some(
+                    row.get(0).map_err(|e| AppError::Database(e.to_string()))?,
+                ))
+            } else {
+                Ok(None)
+            }
+        })
+    }
+
+    pub fn get_provider_by_id(
+        &self,
+        id: &str,
+        app_type: &str,
+    ) -> Result<Option<Provider>, AppError> {
+        self.with_read_snapshot(|conn| {
+            let result = conn.query_row(
+                "SELECT name, settings_config, website_url, category, created_at, sort_index, notes, icon, icon_color, meta, in_failover_queue
+                 FROM providers WHERE id = ?1 AND app_type = ?2",
+                params![id, app_type],
+                |row| {
+                    let name: String = row.get(0)?;
+                    let settings_config_str: String = row.get(1)?;
+                    let website_url: Option<String> = row.get(2)?;
+                    let category: Option<String> = row.get(3)?;
+                    let created_at: Option<i64> = row.get(4)?;
+                    let sort_index: Option<usize> = row.get(5)?;
+                    let notes: Option<String> = row.get(6)?;
+                    let icon: Option<String> = row.get(7)?;
+                    let icon_color: Option<String> = row.get(8)?;
+                    let meta_str: String = row.get(9)?;
+                    let in_failover_queue: bool = row.get(10)?;
+
+                    let settings_config = serde_json::from_str(&settings_config_str).unwrap_or(serde_json::Value::Null);
+                    let meta: ProviderMeta = serde_json::from_str(&meta_str).unwrap_or_default();
+
+                    Ok(Provider {
+                        id: id.to_string(),
                         name,
                         settings_config,
                         website_url,
@@ -62,119 +168,16 @@ impl Database {
                         icon,
                         icon_color,
                         in_failover_queue,
-                    },
-                ))
-            })
-            .map_err(|e| AppError::Database(e.to_string()))?;
+                    })
+                },
+            );
 
-        let mut providers = IndexMap::new();
-        for provider_res in provider_iter {
-            let (id, mut provider) = provider_res.map_err(|e| AppError::Database(e.to_string()))?;
-            provider.id = id.clone();
-
-            let mut stmt_endpoints = conn.prepare(
-                "SELECT url, added_at FROM provider_endpoints WHERE provider_id = ?1 AND app_type = ?2 ORDER BY added_at ASC, url ASC"
-            ).map_err(|e| AppError::Database(e.to_string()))?;
-
-            let endpoints_iter = stmt_endpoints
-                .query_map(params![id, app_type], |row| {
-                    let url: String = row.get(0)?;
-                    let added_at: Option<i64> = row.get(1)?;
-                    Ok((
-                        url,
-                        crate::settings::CustomEndpoint {
-                            url: "".to_string(),
-                            added_at: added_at.unwrap_or(0),
-                            last_used: None,
-                        },
-                    ))
-                })
-                .map_err(|e| AppError::Database(e.to_string()))?;
-
-            let mut custom_endpoints = HashMap::new();
-            for ep_res in endpoints_iter {
-                let (url, mut ep) = ep_res.map_err(|e| AppError::Database(e.to_string()))?;
-                ep.url = url.clone();
-                custom_endpoints.insert(url, ep);
+            match result {
+                Ok(provider) => Ok(Some(provider)),
+                Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+                Err(e) => Err(AppError::Database(e.to_string())),
             }
-
-            if let Some(meta) = &mut provider.meta {
-                meta.custom_endpoints = custom_endpoints;
-            }
-
-            providers.insert(id, provider);
-        }
-
-        Ok(providers)
-    }
-
-    pub fn get_current_provider(&self, app_type: &str) -> Result<Option<String>, AppError> {
-        let conn = lock_conn!(self.conn);
-        let mut stmt = conn
-            .prepare("SELECT id FROM providers WHERE app_type = ?1 AND is_current = 1 LIMIT 1")
-            .map_err(|e| AppError::Database(e.to_string()))?;
-
-        let mut rows = stmt
-            .query(params![app_type])
-            .map_err(|e| AppError::Database(e.to_string()))?;
-
-        if let Some(row) = rows.next().map_err(|e| AppError::Database(e.to_string()))? {
-            Ok(Some(
-                row.get(0).map_err(|e| AppError::Database(e.to_string()))?,
-            ))
-        } else {
-            Ok(None)
-        }
-    }
-
-    pub fn get_provider_by_id(
-        &self,
-        id: &str,
-        app_type: &str,
-    ) -> Result<Option<Provider>, AppError> {
-        let conn = lock_conn!(self.conn);
-        let result = conn.query_row(
-            "SELECT name, settings_config, website_url, category, created_at, sort_index, notes, icon, icon_color, meta, in_failover_queue
-             FROM providers WHERE id = ?1 AND app_type = ?2",
-            params![id, app_type],
-            |row| {
-                let name: String = row.get(0)?;
-                let settings_config_str: String = row.get(1)?;
-                let website_url: Option<String> = row.get(2)?;
-                let category: Option<String> = row.get(3)?;
-                let created_at: Option<i64> = row.get(4)?;
-                let sort_index: Option<usize> = row.get(5)?;
-                let notes: Option<String> = row.get(6)?;
-                let icon: Option<String> = row.get(7)?;
-                let icon_color: Option<String> = row.get(8)?;
-                let meta_str: String = row.get(9)?;
-                let in_failover_queue: bool = row.get(10)?;
-
-                let settings_config = serde_json::from_str(&settings_config_str).unwrap_or(serde_json::Value::Null);
-                let meta: ProviderMeta = serde_json::from_str(&meta_str).unwrap_or_default();
-
-                Ok(Provider {
-                    id: id.to_string(),
-                    name,
-                    settings_config,
-                    website_url,
-                    category,
-                    created_at,
-                    sort_index,
-                    notes,
-                    meta: Some(meta),
-                    icon,
-                    icon_color,
-                    in_failover_queue,
-                })
-            },
-        );
-
-        match result {
-            Ok(provider) => Ok(Some(provider)),
-            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
-            Err(e) => Err(AppError::Database(e.to_string())),
-        }
+        })
     }
 
     pub fn save_provider(&self, app_type: &str, provider: &Provider) -> Result<(), AppError> {
