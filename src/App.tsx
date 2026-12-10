@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useState, useRef } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  useRef,
+  type CSSProperties,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
@@ -1201,7 +1207,15 @@ function App() {
         <div
           className="fixed top-0 left-0 right-0 z-[70] flex items-center justify-end px-2"
           data-tauri-drag-region
-          style={{ WebkitAppRegion: "drag", height: dragBarHeight } as any}
+          style={
+            {
+              WebkitAppRegion: "drag",
+              height: dragBarHeight,
+              // The custom Linux titlebar replaces window-manager controls.
+              // Keep it pointer-accessible when a dialog disables the page.
+              pointerEvents: useAppWindowControls ? "auto" : undefined,
+            } as CSSProperties
+          }
         >
           {useAppWindowControls && (
             <div
