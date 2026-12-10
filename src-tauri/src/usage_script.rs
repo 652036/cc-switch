@@ -1,6 +1,11 @@
+use regex::{Captures, Regex};
+use rquickjs::object::Accessor;
 use rquickjs::{Context, Function, Runtime};
 use serde_json::Value;
+use std::cell::Cell;
 use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::LazyLock;
 use url::{Host, Url};
 
 use crate::error::AppError;
@@ -19,9 +24,12 @@ pub async fn execute_usage_script(
     // 优先使用前端传递的 template_type
     let is_custom_template = template_type.map(|t| t == "custom").unwrap_or(false);
 
-    // 1. 替换模板变量，避免泄露敏感信息
-    let script_with_vars =
-        build_script_with_vars(script_code, api_key, base_url, access_token, user_id);
+    let variables = UsageVariables {
+        api_key,
+        base_url,
+        access_token,
+        user_id,
+    };
 
     // 2. 验证 base_url 的安全性（仅当提供了 base_url 时）
     // 自定义模板模式下，用户可能不使用模板变量，而是直接在脚本中写完整 URL
@@ -66,7 +74,7 @@ pub async fn execute_usage_script(
         Ok(runtime)
     }
 
-    let request_config = {
+    let (request_config, used_bindings) = {
         let runtime = create_script_runtime()?;
         let context = Context::full(&runtime).map_err(|e| {
             AppError::localized(
@@ -77,8 +85,9 @@ pub async fn execute_usage_script(
         })?;
 
         context.with(|ctx| {
+            let used_bindings = variables.bind(&ctx)?;
             // 执行用户代码，获取配置对象
-            let config: rquickjs::Object = ctx.eval(script_with_vars.clone()).map_err(|e| {
+            let config: rquickjs::Object = ctx.eval(script_code).map_err(|e| {
                 AppError::localized(
                     "usage_script.config_parse_failed",
                     format!("解析配置失败: {e}"),
@@ -121,24 +130,28 @@ pub async fn execute_usage_script(
                     )
                 })?;
 
-            Ok::<_, AppError>(request_json)
+            Ok::<_, AppError>((request_json, used_bindings.get()))
         })?
     }; // Runtime 和 Context 在这里被 drop
 
     // 4. 解析 request 配置
-    let request: RequestConfig = serde_json::from_str(&request_config).map_err(|e| {
+    let mut request: RequestConfig = serde_json::from_str(&request_config).map_err(|e| {
         AppError::localized(
             "usage_script.request_format_invalid",
             format!("request 配置格式错误: {e}"),
             format!("Invalid request config format: {e}"),
         )
     })?;
+    if !used_bindings {
+        variables.expand_request(&mut request);
+    }
 
     // 5. 验证请求 URL（HTTPS 强制 + 同源检查）
     validate_request_url(&request.url, base_url, is_custom_template)?;
 
-    // 6. 发送 HTTP 请求
-    let response_data = send_http_request(&request, timeout_secs).await?;
+    // 6. 发送 HTTP 请求（重定向目标同样受请求目标策略约束）
+    let response_data =
+        send_http_request(&request, timeout_secs, base_url, is_custom_template).await?;
 
     // 7. 在独立作用域中执行 extractor（确保 Runtime/Context 在函数结束前释放）
     let result: Value = {
@@ -153,7 +166,8 @@ pub async fn execute_usage_script(
 
         context.with(|ctx| {
             // 重新 eval 获取配置对象
-            let config: rquickjs::Object = ctx.eval(script_with_vars.clone()).map_err(|e| {
+            variables.bind(&ctx)?;
+            let config: rquickjs::Object = ctx.eval(script_code).map_err(|e| {
                 AppError::localized(
                     "usage_script.config_reparse_failed",
                     format!("重新解析配置失败: {e}"),
@@ -244,9 +258,46 @@ struct RequestConfig {
 }
 
 /// 发送 HTTP 请求
-async fn send_http_request(config: &RequestConfig, timeout_secs: u64) -> Result<String, AppError> {
-    // 使用全局 HTTP 客户端（已包含代理配置）
-    let client = crate::proxy::http_client::get();
+async fn send_http_request(
+    config: &RequestConfig,
+    timeout_secs: u64,
+    base_url: &str,
+    is_custom_template: bool,
+) -> Result<String, AppError> {
+    // 每次重定向都必须重新通过请求目标策略校验，防止 3xx 绕过 HTTPS / 同源限制
+    let redirect_base_url = base_url.to_string();
+    let redirect_policy = reqwest::redirect::Policy::custom(move |attempt| {
+        if attempt.previous().len() >= 10 {
+            return attempt.error(std::io::Error::other("Too many redirects"));
+        }
+        if let Err(err) = validate_request_url(
+            attempt.url().as_str(),
+            &redirect_base_url,
+            is_custom_template,
+        ) {
+            return attempt.error(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                err.to_string(),
+            ));
+        }
+        // Custom templates can pick the initial destination. Redirects retain the origin
+        // because credentials may travel in any header, the query string, or the body.
+        if !is_same_redirect_origin(attempt.previous().first(), attempt.url()) {
+            return attempt.error(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "Usage requests cannot redirect to a different origin",
+            ));
+        }
+        attempt.follow()
+    });
+    let client = crate::proxy::http_client::build_client_with_redirect_policy(redirect_policy)
+        .map_err(|e| {
+            AppError::localized(
+                "usage_script.http_client_failed",
+                format!("创建 HTTP 客户端失败: {e}"),
+                format!("Failed to build HTTP client: {e}"),
+            )
+        })?;
     // 约束超时范围，防止异常配置导致长时间阻塞（最小 2 秒，最大 30 秒）
     let request_timeout = std::time::Duration::from_secs(timeout_secs.clamp(2, 30));
 
@@ -275,10 +326,19 @@ async fn send_http_request(config: &RequestConfig, timeout_secs: u64) -> Result<
 
     // 发送请求
     let resp = req.send().await.map_err(|e| {
+        let detail = if e.is_redirect() {
+            use std::error::Error as _;
+            match e.source() {
+                Some(source) => format!("{e}: {source}"),
+                None => e.to_string(),
+            }
+        } else {
+            e.to_string()
+        };
         AppError::localized(
             "usage_script.request_failed",
-            format!("请求失败: {e}"),
-            format!("Request failed: {e}"),
+            format!("请求失败: {detail}"),
+            format!("Request failed: {detail}"),
         )
     })?;
 
@@ -309,6 +369,10 @@ async fn send_http_request(config: &RequestConfig, timeout_secs: u64) -> Result<
     }
 
     Ok(text)
+}
+
+fn is_same_redirect_origin(initial: Option<&Url>, destination: &Url) -> bool {
+    initial.is_some_and(|initial| initial.origin() == destination.origin())
 }
 
 /// 验证脚本返回值（支持单对象或数组）
@@ -421,26 +485,101 @@ fn validate_single_usage(result: &Value) -> Result<(), AppError> {
     Ok(())
 }
 
-/// 构建替换变量后的脚本，保持与旧版脚本的兼容性
-fn build_script_with_vars(
-    script_code: &str,
-    api_key: &str,
-    base_url: &str,
-    access_token: Option<&str>,
-    user_id: Option<&str>,
-) -> String {
-    let mut replaced = script_code
-        .replace("{{apiKey}}", api_key)
-        .replace("{{baseUrl}}", base_url);
+struct UsageVariables<'a> {
+    api_key: &'a str,
+    base_url: &'a str,
+    access_token: Option<&'a str>,
+    user_id: Option<&'a str>,
+}
 
-    if let Some(token) = access_token {
-        replaced = replaced.replace("{{accessToken}}", token);
-    }
-    if let Some(uid) = user_id {
-        replaced = replaced.replace("{{userId}}", uid);
+static USAGE_PLACEHOLDER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\{\{(apiKey|baseUrl|accessToken|userId)\}\}").expect("valid usage placeholder")
+});
+
+impl UsageVariables<'_> {
+    fn bind<'js>(&self, ctx: &rquickjs::Ctx<'js>) -> Result<Rc<Cell<bool>>, AppError> {
+        let accessed = Rc::new(Cell::new(false));
+        let bind = || {
+            let values = rquickjs::Object::new(ctx.clone())?;
+            for (name, value) in [
+                ("apiKey", self.api_key),
+                ("baseUrl", self.base_url),
+                ("accessToken", self.access_token.unwrap_or_default()),
+                ("userId", self.user_id.unwrap_or_default()),
+            ] {
+                let accessed = accessed.clone();
+                let value = value.to_owned();
+                values.prop(
+                    name,
+                    Accessor::from(move || {
+                        accessed.set(true);
+                        value.clone()
+                    })
+                    .enumerable(),
+                )?;
+            }
+            ctx.globals().set("usage", values)
+        };
+        bind().map_err(|e| {
+            AppError::localized(
+                "usage_script.variables_failed",
+                format!("无法配置用量脚本变量: {e}"),
+                format!("Unable to set usage script variables: {e}"),
+            )
+        })?;
+        // Values read from usage remain unchanged, even if they contain literal template markers.
+        Ok(accessed)
     }
 
-    replaced
+    fn expand(&self, value: &str) -> String {
+        USAGE_PLACEHOLDER
+            .replace_all(value, |parts: &Captures<'_>| {
+                let replacement = match &parts[1] {
+                    "apiKey" => Some(self.api_key),
+                    "baseUrl" => Some(self.base_url),
+                    "accessToken" => self.access_token,
+                    "userId" => self.user_id,
+                    _ => None,
+                };
+                replacement.unwrap_or(&parts[0]).to_owned()
+            })
+            .into_owned()
+    }
+
+    fn expand_request(&self, request: &mut RequestConfig) {
+        // Legacy placeholders are expanded only in data emitted by the request template.
+        request.url = self.expand(&request.url);
+        request.method = self.expand(&request.method);
+        for value in request.headers.values_mut() {
+            *value = self.expand(value);
+        }
+        if let Some(body) = request
+            .body
+            .as_mut()
+            .filter(|body| USAGE_PLACEHOLDER.is_match(body))
+        {
+            *body = match serde_json::from_str::<Value>(body) {
+                Ok(mut json) => {
+                    self.expand_json_strings(&mut json);
+                    json.to_string()
+                }
+                Err(_) => self.expand(body),
+            };
+        }
+    }
+
+    fn expand_json_strings(&self, value: &mut Value) {
+        match value {
+            Value::String(value) => *value = self.expand(value),
+            Value::Array(values) => values
+                .iter_mut()
+                .for_each(|value| self.expand_json_strings(value)),
+            Value::Object(values) => values
+                .values_mut()
+                .for_each(|value| self.expand_json_strings(value)),
+            _ => {}
+        }
+    }
 }
 
 /// 验证 base_url 的基本安全性
@@ -514,6 +653,15 @@ fn validate_request_url(
     })?;
 
     let is_request_loopback = is_loopback_host(&parsed_request);
+
+    // 仅允许 HTTP / HTTPS 协议
+    if !matches!(parsed_request.scheme(), "http" | "https") {
+        return Err(AppError::localized(
+            "usage_script.request_scheme_invalid",
+            format!("不支持的请求协议: {}", parsed_request.scheme()),
+            format!("Unsupported request scheme: {}", parsed_request.scheme()),
+        ));
+    }
 
     // 必须使用 HTTPS（允许 localhost 用于开发）
     // 自定义模板模式下，允许用户自行决定是否使用 HTTP（用户需自行承担安全风险）
@@ -724,5 +872,208 @@ mod tests {
             elapsed < std::time::Duration::from_secs(15),
             "interruption took too long: {elapsed:?}"
         );
+    }
+
+    #[test]
+    fn script_substitutions_are_treated_as_literal_data_in_quickjs() {
+        let script = r#"({
+            request: {
+                url: "{{baseUrl}}/v1/usage",
+                method: "GET",
+                headers: {
+                    "Authorization": "Bearer {{apiKey}}",
+                    "X-Single": '{{accessToken}}',
+                    "X-Template": `user:{{userId}}`
+                },
+                body: JSON.stringify({ query: ["{{apiKey}}"] })
+            },
+            extractor: function(response) { return response; }
+        })"#;
+
+        let special_api_key = r#"sk-"quoted"\line1
+line2-{{baseUrl}}"#;
+        let special_access_token = "tok-'single'\\end";
+        let special_user_id = "uid-`${1+1}`";
+        let base_url = "https://api.example.com";
+
+        let variables = UsageVariables {
+            api_key: special_api_key,
+            base_url,
+            access_token: Some(special_access_token),
+            user_id: Some(special_user_id),
+        };
+
+        let runtime = Runtime::new().expect("quickjs runtime");
+        let context = Context::full(&runtime).expect("quickjs context");
+        let request_json: String = context.with(|ctx| {
+            let config: rquickjs::Object = ctx.eval(script).expect("valid script");
+            let request: rquickjs::Object = config.get("request").expect("request object");
+            ctx.json_stringify(request)
+                .expect("stringify")
+                .expect("non-none json")
+                .get()
+                .expect("string")
+        });
+
+        let mut parsed: RequestConfig =
+            serde_json::from_str(&request_json).expect("deserialize request config");
+        assert_eq!(parsed.url, "{{baseUrl}}/v1/usage");
+        variables.expand_request(&mut parsed);
+        assert_eq!(parsed.url, "https://api.example.com/v1/usage");
+        assert_eq!(
+            parsed.headers.get("Authorization").map(String::as_str),
+            Some(format!("Bearer {special_api_key}").as_str())
+        );
+        assert_eq!(
+            parsed.headers.get("X-Single").map(String::as_str),
+            Some(special_access_token)
+        );
+        assert_eq!(
+            parsed.headers.get("X-Template").map(String::as_str),
+            Some("user:uid-`${1+1}`")
+        );
+        let body: Value = serde_json::from_str(parsed.body.as_deref().unwrap()).unwrap();
+        assert_eq!(body["query"][0], special_api_key);
+    }
+
+    #[test]
+    fn bound_usage_values_are_available_as_data_and_mark_typed_mode() {
+        let runtime = Runtime::new().expect("quickjs runtime");
+        let context = Context::full(&runtime).expect("quickjs context");
+        let variables = UsageVariables {
+            api_key: "example-{{baseUrl}}-key",
+            base_url: "https://api.example.test",
+            user_id: None,
+            access_token: None,
+        };
+        context.with(|ctx| {
+            let accessed = variables.bind(&ctx).expect("bind values");
+            assert!(!accessed.get());
+            let key: String = ctx.eval("usage.apiKey").expect("read bound string");
+            assert_eq!(key, variables.api_key);
+            assert!(accessed.get());
+        });
+    }
+
+    #[test]
+    fn redirects_require_the_original_scheme_host_and_effective_port() {
+        let initial = Url::parse("https://api.example.test/v1").unwrap();
+        for (destination, expected) in [
+            ("https://api.example.test:443/final", true),
+            ("https://api.example.test:8443/final", false),
+            ("http://api.example.test/final", false),
+            ("https://quota.example.test/final", false),
+        ] {
+            assert_eq!(
+                is_same_redirect_origin(Some(&initial), &Url::parse(destination).unwrap()),
+                expected,
+                "{destination}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn usage_script_redirects_enforce_requested_destination_policy() {
+        use axum::{http::StatusCode, response::Redirect, routing::get, Router};
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+
+        let target_hits = Arc::new(AtomicUsize::new(0));
+        let target_app = Router::new().route(
+            "/secret",
+            get({
+                let target_hits = target_hits.clone();
+                move || {
+                    let target_hits = target_hits.clone();
+                    async move {
+                        target_hits.fetch_add(1, Ordering::SeqCst);
+                        r#"{"isValid":true}"#
+                    }
+                }
+            }),
+        );
+        let target_listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("bind target listener");
+        let target_addr = target_listener.local_addr().expect("target addr");
+        let target_handle = tokio::spawn(async move {
+            axum::serve(target_listener, target_app)
+                .await
+                .expect("serve target");
+        });
+
+        let redirect_target = format!("http://{target_addr}/secret");
+        let origin_app = Router::new()
+            .route(
+                "/same-origin-redirect",
+                get(|| async { Redirect::temporary("/final") }),
+            )
+            .route(
+                "/final",
+                get(|| async { r#"{"isValid":true,"remaining":42}"# }),
+            )
+            .route(
+                "/cross-origin-redirect",
+                get({
+                    let redirect_target = redirect_target.clone();
+                    move || {
+                        let redirect_target = redirect_target.clone();
+                        async move {
+                            (
+                                StatusCode::TEMPORARY_REDIRECT,
+                                [(axum::http::header::LOCATION, redirect_target)],
+                            )
+                        }
+                    }
+                }),
+            );
+        let origin_listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("bind origin listener");
+        let origin_addr = origin_listener.local_addr().expect("origin addr");
+        let origin_handle = tokio::spawn(async move {
+            axum::serve(origin_listener, origin_app)
+                .await
+                .expect("serve origin");
+        });
+
+        let base_url = format!("http://{origin_addr}");
+
+        // Same-origin redirect should succeed.
+        let allowed_req = RequestConfig {
+            url: format!("{base_url}/same-origin-redirect"),
+            method: "GET".to_string(),
+            headers: HashMap::new(),
+            body: None,
+        };
+        let ok_body = send_http_request(&allowed_req, 5, &base_url, false)
+            .await
+            .expect("same-origin redirect should be allowed");
+        assert!(ok_body.contains("42"));
+
+        // Redirect to a different origin (different port) must be rejected by the destination policy.
+        let blocked_req = RequestConfig {
+            url: format!("{base_url}/cross-origin-redirect"),
+            method: "GET".to_string(),
+            headers: HashMap::new(),
+            body: None,
+        };
+        let err = send_http_request(&blocked_req, 5, &base_url, false)
+            .await
+            .expect_err("cross-origin redirect must be rejected");
+        assert!(
+            err.to_string().contains("端口") || err.to_string().contains("port"),
+            "unexpected error: {err}"
+        );
+        assert_eq!(
+            target_hits.load(Ordering::SeqCst),
+            0,
+            "disallowed redirect target must never be contacted"
+        );
+
+        origin_handle.abort();
+        target_handle.abort();
     }
 }

@@ -20,14 +20,14 @@ use super::{
 use crate::database::Database;
 use axum::{
     extract::{DefaultBodyLimit, State},
-    http::{header as http_header, HeaderMap as HttpHeaderMap},
+    http::{header as http_header, uri::Authority, HeaderMap as HttpHeaderMap, Method},
     middleware::{self, Next},
     response::Response,
     routing::{get, post},
     Router,
 };
 use hyper_util::rt::TokioIo;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use tokio::sync::{oneshot, RwLock};
 use tokio::task::JoinHandle;
@@ -39,18 +39,28 @@ struct ListenerAuth {
     access_token: Arc<str>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct ClientConnection {
     peer: SocketAddr,
     local: SocketAddr,
+    listener_ip: IpAddr,
 }
 
-fn bearer_token(headers: &HttpHeaderMap) -> Option<&str> {
-    let value = headers
-        .get(http_header::AUTHORIZATION)?
-        .to_str()
-        .ok()?
-        .trim();
+pub(crate) fn constant_time_eq(a: &str, b: &str) -> bool {
+    let a = a.as_bytes();
+    let b = b.as_bytes();
+    let max_len = a.len().max(b.len());
+    let mut diff = a.len() ^ b.len();
+    for i in 0..max_len {
+        let ab = a.get(i).copied().unwrap_or(0);
+        let bb = b.get(i).copied().unwrap_or(0);
+        diff |= usize::from(ab ^ bb);
+    }
+    std::hint::black_box(diff) == 0
+}
+
+fn bearer_token_from_value(value: &axum::http::HeaderValue) -> Option<&str> {
+    let value = value.to_str().ok()?.trim();
     value
         .strip_prefix("Bearer ")
         .or_else(|| value.strip_prefix("bearer "))
@@ -59,24 +69,53 @@ fn bearer_token(headers: &HttpHeaderMap) -> Option<&str> {
 }
 
 fn listener_token_matches(headers: &HttpHeaderMap, expected: &str) -> bool {
-    [
-        headers
-            .get(PROXY_ACCESS_TOKEN_HEADER)
-            .and_then(|value| value.to_str().ok())
-            .map(str::trim),
-        bearer_token(headers),
-        headers
-            .get("x-api-key")
-            .and_then(|value| value.to_str().ok())
-            .map(str::trim),
-        headers
-            .get("x-goog-api-key")
-            .and_then(|value| value.to_str().ok())
-            .map(str::trim),
-    ]
-    .into_iter()
-    .flatten()
-    .any(|token| token == expected)
+    let mut matched = false;
+
+    for value in headers.get_all(PROXY_ACCESS_TOKEN_HEADER) {
+        if let Some(token) = value.to_str().ok().map(str::trim) {
+            matched |= constant_time_eq(token, expected);
+        }
+    }
+
+    for value in headers.get_all(http_header::AUTHORIZATION) {
+        if let Some(token) = bearer_token_from_value(value) {
+            matched |= constant_time_eq(token, expected);
+        }
+    }
+
+    for name in ["x-api-key", "x-goog-api-key"] {
+        for value in headers.get_all(name) {
+            if let Some(token) = value.to_str().ok().map(str::trim) {
+                matched |= constant_time_eq(token, expected);
+            }
+        }
+    }
+
+    matched
+}
+
+fn strip_matching_header_values(
+    headers: &mut HttpHeaderMap,
+    header_name: axum::http::HeaderName,
+    is_match: impl Fn(&axum::http::HeaderValue) -> bool,
+) {
+    let mut kept = Vec::new();
+    let mut removed_any = false;
+
+    for value in headers.get_all(&header_name) {
+        if is_match(value) {
+            removed_any = true;
+        } else {
+            kept.push(value.clone());
+        }
+    }
+
+    if removed_any {
+        headers.remove(&header_name);
+        for value in kept {
+            headers.append(header_name.clone(), value);
+        }
+    }
 }
 
 fn remove_listener_credentials(request: &mut axum::extract::Request, expected: &str) {
@@ -84,40 +123,121 @@ fn remove_listener_credentials(request: &mut axum::extract::Request, expected: &
 
     // Claude Desktop performs its own bearer check with the same token.
     // Preserve that header until its route-specific validator consumes it.
-    if !request.uri().path().starts_with("/claude-desktop/")
-        && bearer_token(request.headers()).is_some_and(|token| token == expected)
+    if !request.uri().path().starts_with("/claude-desktop/") {
+        strip_matching_header_values(request.headers_mut(), http_header::AUTHORIZATION, |value| {
+            bearer_token_from_value(value).is_some_and(|token| constant_time_eq(token, expected))
+        });
+    }
+
+    for name in [
+        axum::http::HeaderName::from_static("x-api-key"),
+        axum::http::HeaderName::from_static("x-goog-api-key"),
+    ] {
+        strip_matching_header_values(request.headers_mut(), name, |value| {
+            value
+                .to_str()
+                .ok()
+                .is_some_and(|token| constant_time_eq(token.trim(), expected))
+        });
+    }
+}
+
+fn is_local_authority(authority: &Authority, local: SocketAddr) -> bool {
+    if authority.as_str().contains('@') || authority.port_u16().unwrap_or(80) != local.port() {
+        return false;
+    }
+    let host = authority.host();
+    (local.ip().to_canonical().is_loopback() && host.eq_ignore_ascii_case("localhost"))
+        || host
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .parse::<IpAddr>()
+            .is_ok_and(|ip| ip.to_canonical() == local.ip().to_canonical())
+}
+
+fn is_trusted_native_request(request: &axum::extract::Request) -> bool {
+    let Some(connection) = request.extensions().get::<ClientConnection>() else {
+        return false;
+    };
+    let peer_ip = connection.peer.ip().to_canonical();
+    let local_ip = connection.local.ip().to_canonical();
+    let listener_ip = connection.listener_ip.to_canonical();
+    let on_loopback = peer_ip.is_loopback() && local_ip.is_loopback();
+    // Native takeovers use the configured address, including concrete non-loopback binds.
+    let on_explicit_interface =
+        !listener_ip.is_unspecified() && listener_ip == local_ip && peer_ip == local_ip;
+    if !on_loopback && !on_explicit_interface {
+        return false;
+    }
+    let headers = request.headers();
+    // Node/Undici sends a lone cors mode on native fetch requests.
+    const FETCH_MODE: &str = "sec-fetch-mode";
+    let fetch_modes = headers.get_all(FETCH_MODE);
+    let mut fetch_modes = fetch_modes.iter();
+    if [
+        http_header::ORIGIN,
+        http_header::REFERER,
+        http_header::ACCESS_CONTROL_REQUEST_METHOD,
+    ]
+    .iter()
+    .any(|name| headers.contains_key(name))
+        || headers
+            .keys()
+            .any(|name| name.as_str().starts_with("sec-fetch-") && name.as_str() != FETCH_MODE)
+        || fetch_modes
+            .next()
+            .is_some_and(|mode| mode.as_bytes() != b"cors")
+        || fetch_modes.next().is_some()
     {
-        request.headers_mut().remove(http_header::AUTHORIZATION);
+        return false;
+    }
+    let hosts = headers.get_all(http_header::HOST);
+    let mut hosts = hosts.iter();
+    let Some(host) = hosts
+        .next()
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<Authority>().ok())
+    else {
+        return false;
+    };
+    if hosts.next().is_some()
+        || !is_local_authority(&host, connection.local)
+        || request
+            .uri()
+            .authority()
+            .is_some_and(|authority| !is_local_authority(authority, connection.local))
+    {
+        return false;
     }
 
-    for name in ["x-api-key", "x-goog-api-key"] {
-        let is_listener_token = request
-            .headers()
-            .get(name)
-            .and_then(|value| value.to_str().ok())
-            .is_some_and(|token| token.trim() == expected);
-        if is_listener_token {
-            request.headers_mut().remove(name);
+    // Browsers can send a simple form request without fetch metadata or a preflight.
+    match *request.method() {
+        Method::GET | Method::HEAD => true,
+        Method::POST => {
+            let content_types = headers.get_all(http_header::CONTENT_TYPE);
+            let mut content_types = content_types.iter();
+            let media_type = content_types
+                .next()
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.split(';').next())
+                .map(str::trim);
+            content_types.next().is_none()
+                && media_type.is_some_and(|value| value.eq_ignore_ascii_case("application/json"))
         }
+        _ => false,
     }
 }
 
-fn is_trusted_local_client(connection: Option<&ClientConnection>) -> bool {
-    connection.is_some_and(|connection| {
-        connection.peer.ip().is_loopback() || connection.peer.ip() == connection.local.ip()
-    })
-}
-
-async fn require_remote_access_token(
+async fn require_listener_access_token(
     State(auth): State<ListenerAuth>,
     mut request: axum::extract::Request,
     next: Next,
 ) -> Result<Response, ProxyError> {
-    if !is_trusted_local_client(request.extensions().get::<ClientConnection>())
+    if !is_trusted_native_request(&request)
         && !listener_token_matches(request.headers(), auth.access_token.as_ref())
     {
         return Err(ProxyError::AuthError(
-            "非回环客户端必须提供有效的代理访问令牌".to_string(),
+            "请提供有效的代理访问令牌".to_string(),
         ));
     }
 
@@ -258,10 +378,11 @@ impl ProxyServer {
                         };
 
                         let app = app.clone();
-                        let connection = ClientConnection {
+                        let connection = stream.local_addr().ok().map(|local| ClientConnection {
                             peer: remote_addr,
-                            local: stream.local_addr().unwrap_or(local_addr),
-                        };
+                            local,
+                            listener_ip: local_addr.ip(),
+                        });
                         tokio::spawn(async move {
                             // Peek raw TCP bytes to capture original header casing
                             // before hyper parses (and lowercases) the header names.
@@ -293,9 +414,10 @@ impl ProxyServer {
 
                                     // Insert our own header case map alongside hyper's internal one
                                     parts.extensions.insert(cases);
-                                    // Authentication uses the accepted socket peer, never a spoofable
-                                    // forwarding header, to preserve trusted loopback compatibility.
-                                    parts.extensions.insert(connection);
+                                    // Authentication uses socket addresses observed by the listener.
+                                    if let Some(connection) = connection {
+                                        parts.extensions.insert(connection);
+                                    }
 
                                     let body = axum::body::Body::new(body);
                                     let axum_req = http::Request::from_parts(parts, body);
@@ -494,7 +616,7 @@ impl ProxyServer {
                 ListenerAuth {
                     access_token: Arc::from(access_token),
                 },
-                require_remote_access_token,
+                require_listener_access_token,
             ));
 
         Router::new()
@@ -611,26 +733,159 @@ mod tests {
     }
 
     #[test]
-    fn only_same_host_peers_bypass_listener_auth() {
-        let loopback = ClientConnection {
-            peer: "127.0.0.1:42000".parse().expect("loopback peer"),
-            local: "127.0.0.1:15721".parse().expect("loopback listener"),
-        };
-        let local_interface = ClientConnection {
-            peer: "192.0.2.20:42000".parse().expect("local interface peer"),
-            local: "192.0.2.20:15721"
-                .parse()
-                .expect("local interface listener"),
-        };
-        let remote = ClientConnection {
-            peer: "192.0.2.10:42000".parse().expect("remote peer"),
-            local: "192.0.2.20:15721".parse().expect("reachable listener"),
-        };
+    fn constant_time_eq_checks_exact_equality() {
+        assert!(constant_time_eq("ccs-token-123", "ccs-token-123"));
+        assert!(constant_time_eq("", ""));
+        assert!(!constant_time_eq("ccs-token-123", "ccs-token-124"));
+        assert!(!constant_time_eq("ccs-token-123", "ccs-token-1234"));
+        assert!(!constant_time_eq("ccs-token-123", ""));
+    }
 
-        assert!(is_trusted_local_client(Some(&loopback)));
-        assert!(is_trusted_local_client(Some(&local_interface)));
-        assert!(!is_trusted_local_client(Some(&remote)));
-        assert!(!is_trusted_local_client(None));
+    #[test]
+    fn listener_auth_and_stripping_inspect_all_duplicate_header_values() {
+        let mut request = axum::extract::Request::builder()
+            .uri("/v1/responses")
+            .body(axum::body::Body::empty())
+            .expect("valid test request");
+        request.headers_mut().append(
+            header::AUTHORIZATION,
+            "Bearer upstream-chatgpt-token"
+                .parse()
+                .expect("valid upstream auth"),
+        );
+        request.headers_mut().append(
+            header::AUTHORIZATION,
+            "Bearer ccs-test-token"
+                .parse()
+                .expect("valid listener auth"),
+        );
+        request.headers_mut().append(
+            "x-api-key",
+            "other-api-key".parse().expect("valid other api key"),
+        );
+        request.headers_mut().append(
+            "x-api-key",
+            "ccs-test-token".parse().expect("valid listener api key"),
+        );
+        request.headers_mut().append(
+            "x-goog-api-key",
+            "ccs-test-token".parse().expect("valid listener goog key"),
+        );
+
+        assert!(listener_token_matches(request.headers(), "ccs-test-token"));
+
+        remove_listener_credentials(&mut request, "ccs-test-token");
+
+        let remaining_auth: Vec<&str> = request
+            .headers()
+            .get_all(header::AUTHORIZATION)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .collect();
+        assert_eq!(remaining_auth, vec!["Bearer upstream-chatgpt-token"]);
+
+        let remaining_api_keys: Vec<&str> = request
+            .headers()
+            .get_all("x-api-key")
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .collect();
+        assert_eq!(remaining_api_keys, vec!["other-api-key"]);
+
+        assert!(request.headers().get("x-goog-api-key").is_none());
+    }
+
+    #[test]
+    fn token_free_requests_require_native_sockets_and_local_authority() {
+        let make_connection = |peer: &str, local: &str, listener: &str| ClientConnection {
+            peer: peer.parse().unwrap(),
+            local: local.parse().unwrap(),
+            listener_ip: listener.parse().unwrap(),
+        };
+        let loopback = make_connection("127.0.0.1:42000", "127.0.0.1:15721", "127.0.0.1");
+        let local_interface = make_connection("192.0.2.20:42000", "192.0.2.20:15721", "192.0.2.20");
+        let remote = make_connection("192.0.2.10:42000", "192.0.2.20:15721", "192.0.2.20");
+        let wildcard = make_connection("192.0.2.20:42000", "192.0.2.20:15721", "0.0.0.0");
+        let wildcard_loopback = make_connection("127.0.0.1:42000", "127.0.0.1:15721", "0.0.0.0");
+        let ipv6_loopback = make_connection("[::1]:42000", "[::1]:15721", "::1");
+        let ipv6_interface = make_connection(
+            "[2001:db8::42]:42000",
+            "[2001:db8::42]:15721",
+            "2001:db8::42",
+        );
+
+        let make_request = |connection, method, host, media_type| {
+            axum::extract::Request::builder()
+                .uri("/v1/messages")
+                .method(method)
+                .header(header::HOST, host)
+                .header(header::CONTENT_TYPE, media_type)
+                .extension(connection)
+                .body(axum::body::Body::empty())
+                .expect("valid test request")
+        };
+        for (connection, host, allowed) in [
+            (loopback, "127.0.0.1:15721", true),
+            (loopback, "client.example.test:15721", false),
+            (loopback, "127.0.0.1:3000", false),
+            (local_interface, "192.0.2.20:15721", true),
+            (local_interface, "192.0.2.10:15721", false),
+            (local_interface, "192.0.2.20:3000", false),
+            (local_interface, "localhost:15721", false),
+            (wildcard, "192.0.2.20:15721", false),
+            (wildcard_loopback, "127.0.0.1:15721", true),
+            (remote, "192.0.2.20:15721", false),
+            (ipv6_loopback, "[::1]:15721", true),
+            (ipv6_interface, "[2001:db8::42]:15721", true),
+        ] {
+            let request = make_request(
+                connection,
+                Method::POST,
+                host,
+                "application/json; charset=utf-8",
+            );
+            assert_eq!(
+                is_trusted_native_request(&request),
+                allowed,
+                "{connection:?} {host}"
+            );
+        }
+        assert!(is_trusted_native_request(&make_request(
+            loopback,
+            Method::GET,
+            "localhost:15721",
+            "text/plain"
+        )));
+        assert!(!is_trusted_native_request(&make_request(
+            local_interface,
+            Method::POST,
+            "192.0.2.20:15721",
+            "text/plain"
+        )));
+
+        for (connection, host) in [
+            (loopback, "127.0.0.1:15721"),
+            (local_interface, "192.0.2.20:15721"),
+        ] {
+            let mut native_fetch = make_request(connection, Method::POST, host, "application/json");
+            native_fetch
+                .headers_mut()
+                .insert("sec-fetch-mode", "cors".parse().unwrap());
+            assert!(is_trusted_native_request(&native_fetch));
+            for (name, value) in [
+                ("origin", "http://localhost:15721"),
+                ("origin", "https://browser.example.test"),
+                ("sec-fetch-mode", "navigate"),
+                ("sec-fetch-site", "cross-site"),
+            ] {
+                let mut browser = make_request(connection, Method::POST, host, "application/json");
+                browser
+                    .headers_mut()
+                    .insert("sec-fetch-mode", "cors".parse().unwrap());
+                browser.headers_mut().insert(name, value.parse().unwrap());
+                assert!(!is_trusted_native_request(&browser), "{name}: {value}");
+            }
+        }
     }
 
     #[tokio::test]
