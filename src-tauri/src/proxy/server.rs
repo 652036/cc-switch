@@ -20,14 +20,14 @@ use super::{
 use crate::database::Database;
 use axum::{
     extract::{DefaultBodyLimit, State},
-    http::{header as http_header, HeaderMap as HttpHeaderMap},
+    http::{header as http_header, uri::Authority, HeaderMap as HttpHeaderMap, Method},
     middleware::{self, Next},
     response::Response,
     routing::{get, post},
     Router,
 };
 use hyper_util::rt::TokioIo;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use tokio::sync::{oneshot, RwLock};
 use tokio::task::JoinHandle;
@@ -141,22 +141,89 @@ fn remove_listener_credentials(request: &mut axum::extract::Request, expected: &
     }
 }
 
-fn is_trusted_local_client(connection: Option<&ClientConnection>) -> bool {
-    connection.is_some_and(|connection| {
-        connection.peer.ip().is_loopback() || connection.peer.ip() == connection.local.ip()
-    })
+fn is_local_authority(authority: &Authority, local: SocketAddr) -> bool {
+    if authority.as_str().contains('@') || authority.port_u16().unwrap_or(80) != local.port() {
+        return false;
+    }
+    let host = authority.host();
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .parse::<IpAddr>()
+            .is_ok_and(|ip| ip.to_canonical() == local.ip().to_canonical())
 }
 
-async fn require_remote_access_token(
+fn is_trusted_loopback_request(request: &axum::extract::Request) -> bool {
+    let Some(connection) = request.extensions().get::<ClientConnection>() else {
+        return false;
+    };
+    if !connection.peer.ip().to_canonical().is_loopback()
+        || !connection.local.ip().to_canonical().is_loopback()
+    {
+        return false;
+    }
+    let headers = request.headers();
+    if [
+        http_header::ORIGIN,
+        http_header::REFERER,
+        http_header::ACCESS_CONTROL_REQUEST_METHOD,
+    ]
+    .iter()
+    .any(|name| headers.contains_key(name))
+        || headers
+            .keys()
+            .any(|name| name.as_str().starts_with("sec-fetch-"))
+    {
+        return false;
+    }
+    let hosts = headers.get_all(http_header::HOST);
+    let mut hosts = hosts.iter();
+    let Some(host) = hosts
+        .next()
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<Authority>().ok())
+    else {
+        return false;
+    };
+    if hosts.next().is_some()
+        || !is_local_authority(&host, connection.local)
+        || request
+            .uri()
+            .authority()
+            .is_some_and(|authority| !is_local_authority(authority, connection.local))
+    {
+        return false;
+    }
+
+    // Browsers can send a simple form request without fetch metadata or a preflight.
+    match *request.method() {
+        Method::GET | Method::HEAD => true,
+        Method::POST => {
+            let content_types = headers.get_all(http_header::CONTENT_TYPE);
+            let mut content_types = content_types.iter();
+            let media_type = content_types
+                .next()
+                .and_then(|value| value.to_str().ok())
+                .and_then(|value| value.split(';').next())
+                .map(str::trim);
+            content_types.next().is_none()
+                && media_type.is_some_and(|value| value.eq_ignore_ascii_case("application/json"))
+        }
+        _ => false,
+    }
+}
+
+async fn require_listener_access_token(
     State(auth): State<ListenerAuth>,
     mut request: axum::extract::Request,
     next: Next,
 ) -> Result<Response, ProxyError> {
-    if !is_trusted_local_client(request.extensions().get::<ClientConnection>())
+    if !is_trusted_loopback_request(&request)
         && !listener_token_matches(request.headers(), auth.access_token.as_ref())
     {
         return Err(ProxyError::AuthError(
-            "非回环客户端必须提供有效的代理访问令牌".to_string(),
+            "请提供有效的代理访问令牌".to_string(),
         ));
     }
 
@@ -533,7 +600,7 @@ impl ProxyServer {
                 ListenerAuth {
                     access_token: Arc::from(access_token),
                 },
-                require_remote_access_token,
+                require_listener_access_token,
             ));
 
         Router::new()
@@ -713,7 +780,7 @@ mod tests {
     }
 
     #[test]
-    fn only_same_host_peers_bypass_listener_auth() {
+    fn token_free_requests_require_native_loopback_and_local_authority() {
         let loopback = ClientConnection {
             peer: "127.0.0.1:42000".parse().expect("loopback peer"),
             local: "127.0.0.1:15721".parse().expect("loopback listener"),
@@ -729,10 +796,57 @@ mod tests {
             local: "192.0.2.20:15721".parse().expect("reachable listener"),
         };
 
-        assert!(is_trusted_local_client(Some(&loopback)));
-        assert!(is_trusted_local_client(Some(&local_interface)));
-        assert!(!is_trusted_local_client(Some(&remote)));
-        assert!(!is_trusted_local_client(None));
+        let make_request = |method, host, media_type| {
+            axum::extract::Request::builder()
+                .uri("/v1/messages")
+                .method(method)
+                .header(header::HOST, host)
+                .header(header::CONTENT_TYPE, media_type)
+                .extension(loopback)
+                .body(axum::body::Body::empty())
+                .expect("valid test request")
+        };
+        let native = make_request(
+            Method::POST,
+            "127.0.0.1:15721",
+            "application/json; charset=utf-8",
+        );
+        assert!(is_trusted_loopback_request(&native));
+        assert!(is_trusted_loopback_request(&make_request(
+            Method::GET,
+            "localhost:15721",
+            "text/plain"
+        )));
+        assert!(!is_trusted_loopback_request(&make_request(
+            Method::POST,
+            "client.example.test:15721",
+            "application/json"
+        )));
+        assert!(!is_trusted_loopback_request(&make_request(
+            Method::POST,
+            "127.0.0.1:3000",
+            "application/json"
+        )));
+        assert!(!is_trusted_loopback_request(&make_request(
+            Method::POST,
+            "127.0.0.1:15721",
+            "text/plain"
+        )));
+
+        for (name, value) in [
+            ("origin", "http://localhost:15721"),
+            ("origin", "https://browser.example.test"),
+            ("sec-fetch-mode", "navigate"),
+        ] {
+            let mut browser = make_request(Method::POST, "127.0.0.1:15721", "application/json");
+            browser.headers_mut().insert(name, value.parse().unwrap());
+            assert!(!is_trusted_loopback_request(&browser), "{name}: {value}");
+        }
+        for connection in [local_interface, remote] {
+            let mut request = make_request(Method::POST, "127.0.0.1:15721", "application/json");
+            request.extensions_mut().insert(connection);
+            assert!(!is_trusted_loopback_request(&request));
+        }
     }
 
     #[tokio::test]
