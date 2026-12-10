@@ -1,7 +1,13 @@
 import { useState } from "react";
 import { FormProvider, useForm } from "react-hook-form";
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { FullScreenPanel } from "@/components/common/FullScreenPanel";
 import { EnvWarningBanner } from "@/components/env/EnvWarningBanner";
 import { AppSwitcher } from "@/components/AppSwitcher";
@@ -9,6 +15,12 @@ import { ProviderActions } from "@/components/providers/ProviderActions";
 import { EndpointField } from "@/components/providers/forms/shared/EndpointField";
 import { UsageTrendChart } from "@/components/usage/UsageTrendChart";
 import MarkdownEditor from "@/components/MarkdownEditor";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 
 const mockUseUsageTrends = vi.fn();
 
@@ -45,7 +57,18 @@ describe("Accessibility batch regressions", () => {
               isOpen={open}
               title="Settings Dialog"
               onClose={() => setOpen(false)}
-              footer={<button type="button">Save</button>}
+              footer={
+                <>
+                  <button type="button">Save</button>
+                  <input type="hidden" name="recordType" value="settings" />
+                  <button type="button" tabIndex={-1}>
+                    Programmatic action
+                  </button>
+                  <div hidden>
+                    <button type="button">Hidden action</button>
+                  </div>
+                </>
+              }
             >
               <button type="button">Middle action</button>
             </FullScreenPanel>
@@ -61,25 +84,77 @@ describe("Accessibility batch regressions", () => {
       const dialog = screen.getByRole("dialog", { name: "Settings Dialog" });
       expect(dialog).toHaveAttribute("aria-modal", "true");
 
-      const buttons = within(dialog).getAllByRole("button");
-      const firstButton = buttons[0];
-      const lastButton = buttons[buttons.length - 1];
+      const firstButton = within(dialog).getAllByRole("button")[0];
+      const lastButton = within(dialog).getByRole("button", { name: "Save" });
 
       // Shift+Tab from first button wraps to last button
       firstButton.focus();
-      fireEvent.keyDown(dialog, { key: "Tab", shiftKey: true });
+      fireEvent.keyDown(firstButton, { key: "Tab", shiftKey: true });
+      expect(document.activeElement).toBe(lastButton);
+
+      trigger.focus();
       expect(document.activeElement).toBe(lastButton);
 
       // Tab from last button wraps to first button
-      fireEvent.keyDown(dialog, { key: "Tab" });
+      fireEvent.keyDown(lastButton, { key: "Tab" });
       expect(document.activeElement).toBe(firstButton);
 
       // Escape closes and restores focus to trigger
       fireEvent.keyDown(document, { key: "Escape" });
       await waitFor(() => {
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+        expect(document.activeElement).toBe(trigger);
       });
-      expect(document.activeElement).toBe(trigger);
+    });
+
+    it("allows nested dialogs to trap focus and handle Escape independently", async () => {
+      const onClose = vi.fn();
+      render(
+        <FullScreenPanel isOpen title="Settings Dialog" onClose={onClose}>
+          <input aria-label="Settings name" />
+          <Dialog>
+            <DialogTrigger>Open confirmation</DialogTrigger>
+            <DialogContent aria-describedby={undefined}>
+              <DialogTitle>Confirmation</DialogTitle>
+              <button type="button">Confirm</button>
+              <button type="button">Cancel</button>
+            </DialogContent>
+          </Dialog>
+        </FullScreenPanel>,
+      );
+
+      const nameInput = screen.getByRole("textbox", { name: "Settings name" });
+      nameInput.focus();
+      fireEvent.keyDown(nameInput, { key: "Escape" });
+      expect(onClose).not.toHaveBeenCalled();
+
+      const trigger = screen.getByRole("button", { name: "Open confirmation" });
+      trigger.focus();
+      fireEvent.click(trigger);
+      const confirmation = await screen.findByRole("dialog", {
+        name: "Confirmation",
+      });
+      const first = within(confirmation).getByRole("button", {
+        name: "Confirm",
+      });
+      const last = within(confirmation).getByRole("button", { name: "Cancel" });
+
+      last.focus();
+      expect(document.activeElement).toBe(last);
+      fireEvent.keyDown(last, { key: "Tab" });
+      expect(document.activeElement).toBe(first);
+
+      fireEvent.keyDown(first, { key: "Escape" });
+      await waitFor(() => {
+        expect(
+          screen.queryByRole("dialog", { name: "Confirmation" }),
+        ).toBeNull();
+        expect(document.activeElement).toBe(trigger);
+      });
+      expect(
+        screen.getByRole("dialog", { name: "Settings Dialog" }),
+      ).toBeVisible();
+      expect(onClose).not.toHaveBeenCalled();
     });
   });
 
@@ -113,7 +188,9 @@ describe("Accessibility batch regressions", () => {
       fireEvent.click(toggleBtn!);
       expect(toggleBtn).toHaveAttribute("aria-expanded", "true");
 
-      const closeBtn = within(alert).getByRole("button", { name: /关闭|Close/i });
+      const closeBtn = within(alert).getByRole("button", {
+        name: /关闭|Close/i,
+      });
       fireEvent.click(closeBtn);
       expect(onDismiss).toHaveBeenCalledTimes(1);
     });
@@ -169,7 +246,9 @@ describe("Accessibility batch regressions", () => {
       );
 
       const moveUpBtn = screen.getByRole("button", { name: /上移|Move up/i });
-      const moveDownBtn = screen.getByRole("button", { name: /下移|Move down/i });
+      const moveDownBtn = screen.getByRole("button", {
+        name: /下移|Move down/i,
+      });
 
       expect(moveUpBtn).toBeDisabled();
       expect(moveDownBtn).not.toBeDisabled();

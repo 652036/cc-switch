@@ -1,5 +1,6 @@
 import React from "react";
 import { createPortal } from "react-dom";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { ArrowLeft } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -65,8 +66,6 @@ export const FullScreenPanel: React.FC<FullScreenPanelProps> = ({
   motionPreset = "fade",
 }) => {
   const { t } = useTranslation();
-  const titleId = React.useId();
-  const panelRef = React.useRef<HTMLDivElement>(null);
   const previousFocusRef = React.useRef<HTMLElement | null>(null);
   const prefersReducedMotion = useReducedMotion();
   const shouldSlideFromRight =
@@ -74,198 +73,137 @@ export const FullScreenPanel: React.FC<FullScreenPanelProps> = ({
 
   React.useEffect(() => {
     if (!isOpen) return;
-
-    previousFocusRef.current =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-
     lockBodyScroll();
-
-    const frameId = window.requestAnimationFrame(() => {
-      const panel = panelRef.current;
-      if (!panel) return;
-      if (!panel.contains(document.activeElement)) {
-        panel.focus({ preventScroll: true });
-      }
-    });
-
-    return () => {
-      window.cancelAnimationFrame(frameId);
-      unlockBodyScroll();
-      const prev = previousFocusRef.current;
-      if (prev && prev.isConnected) {
-        prev.focus({ preventScroll: true });
-      }
-      previousFocusRef.current = null;
-    };
-  }, [isOpen]);
-
-  // ESC 键关闭面板
-  const onCloseRef = React.useRef(onClose);
-
-  React.useEffect(() => {
-    onCloseRef.current = onClose;
-  }, [onClose]);
-
-  React.useEffect(() => {
-    if (!isOpen) return;
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Tab") {
-        const panel = panelRef.current;
-        if (!panel) return;
-        const focusable = Array.from(
-          panel.querySelectorAll<HTMLElement>(
-            'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
-          ),
-        ).filter(
-          (el) =>
-            !el.hasAttribute("disabled") &&
-            el.getAttribute("aria-hidden") !== "true",
-        );
-        if (focusable.length === 0) {
-          event.preventDefault();
-          panel.focus();
-          return;
-        }
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        if (event.shiftKey) {
-          if (
-            document.activeElement === first ||
-            document.activeElement === panel
-          ) {
-            event.preventDefault();
-            last.focus();
-          }
-        } else if (document.activeElement === last) {
-          event.preventDefault();
-          first.focus();
-        }
-        return;
-      }
-
-      if (event.key === "Escape") {
-        // 子组件（例如 Radix 的 Select/Dialog/Dropdown）如果已经消费了 ESC，就不要再关闭整个面板
-        if (event.defaultPrevented) {
-          return;
-        }
-
-        if (isTextEditableTarget(event.target)) {
-          return; // 让输入框自己处理 ESC（比如清空、失焦等）
-        }
-
-        event.stopPropagation(); // 阻止事件继续冒泡到 window，避免触发 App.tsx 的全局监听
-        onCloseRef.current();
-      }
-    };
-
-    // 使用冒泡阶段监听，让子组件（如 Radix UI）优先处理 ESC
-    window.addEventListener("keydown", handleKeyDown, false);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown, false);
-    };
+    return unlockBodyScroll;
   }, [isOpen]);
 
   return createPortal(
-    <AnimatePresence>
-      {isOpen && (
-        <motion.div
-          ref={panelRef}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby={titleId}
-          tabIndex={-1}
-          initial={
-            prefersReducedMotion
-              ? false
-              : shouldSlideFromRight
-                ? { x: "100%" }
-                : { opacity: 0 }
-          }
-          animate={shouldSlideFromRight ? { x: 0 } : { opacity: 1 }}
-          exit={shouldSlideFromRight ? { x: "100%" } : { opacity: 0 }}
-          transition={
-            shouldSlideFromRight
-              ? { duration: 0.26, ease: [0.22, 1, 0.36, 1] }
-              : { duration: prefersReducedMotion ? 0 : 0.2 }
-          }
-          className="fixed inset-0 z-[60] flex flex-col"
-          style={{ backgroundColor: "hsl(var(--background))" }}
-        >
-          {/* Drag region - match App.tsx. Linux 上 DRAG_BAR_HEIGHT=0，
-              直接跳过整个元素；macOS 保留 28px 拖拽占位。 */}
-          {DRAG_BAR_HEIGHT > 0 && (
-            <div
-              data-tauri-drag-region
-              style={
-                {
-                  WebkitAppRegion: "drag",
-                  height: DRAG_BAR_HEIGHT,
-                } as React.CSSProperties
+    <DialogPrimitive.Root
+      open={isOpen}
+      onOpenChange={(open) => !open && onClose()}
+    >
+      <AnimatePresence>
+        {isOpen && (
+          <DialogPrimitive.Content
+            asChild
+            forceMount
+            aria-modal="true"
+            aria-describedby={undefined}
+            onOpenAutoFocus={() => {
+              const active = document.activeElement;
+              previousFocusRef.current =
+                active instanceof HTMLElement ? active : null;
+            }}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              const opener = previousFocusRef.current;
+              previousFocusRef.current = null;
+              // A newly opened dialog may already own focus.
+              if (
+                opener?.isConnected &&
+                document.activeElement === document.body
+              ) {
+                opener.focus({ preventScroll: true });
               }
-            />
-          )}
-
-          {/* Header - match App.tsx */}
-          <div
-            className="flex-shrink-0 flex items-center"
-            {...DRAG_REGION_ATTR}
-            style={
-              {
-                ...DRAG_REGION_STYLE,
-                backgroundColor: "hsl(var(--background))",
-                height: HEADER_HEIGHT,
-              } as React.CSSProperties
-            }
+            }}
+            onEscapeKeyDown={(event) => {
+              if (isTextEditableTarget(event.target)) event.preventDefault();
+            }}
+            onInteractOutside={(event) => event.preventDefault()}
           >
-            <div
-              className="px-6 w-full flex items-center gap-4"
-              {...DRAG_REGION_ATTR}
-              style={{ ...DRAG_REGION_STYLE } as React.CSSProperties}
-            >
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                onClick={onClose}
-                aria-label={t("common.back")}
-                className="rounded-lg select-none"
-                style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}
-              >
-                <ArrowLeft aria-hidden="true" className="h-4 w-4" />
-              </Button>
-              <h2
-                id={titleId}
-                className="text-lg font-semibold text-foreground select-none"
-              >
-                {title}
-              </h2>
-            </div>
-          </div>
-
-          {/* Content */}
-          <div className="flex-1 min-h-0 overflow-y-auto scroll-overlay visible-scrollbars">
-            <div className={cn("px-6 py-6 space-y-6 w-full", contentClassName)}>
-              {children}
-            </div>
-          </div>
-
-          {/* Footer */}
-          {footer && (
-            <div
-              className="flex-shrink-0 py-4 border-t border-border-default"
+            <motion.div
+              initial={
+                prefersReducedMotion
+                  ? false
+                  : shouldSlideFromRight
+                    ? { x: "100%" }
+                    : { opacity: 0 }
+              }
+              animate={shouldSlideFromRight ? { x: 0 } : { opacity: 1 }}
+              exit={shouldSlideFromRight ? { x: "100%" } : { opacity: 0 }}
+              transition={
+                shouldSlideFromRight
+                  ? { duration: 0.26, ease: [0.22, 1, 0.36, 1] }
+                  : { duration: prefersReducedMotion ? 0 : 0.2 }
+              }
+              className="fixed inset-0 z-[60] flex flex-col"
               style={{ backgroundColor: "hsl(var(--background))" }}
             >
-              <div className="px-6 flex items-center justify-end gap-3">
-                {footer}
+              {/* Drag region - match App.tsx. Linux 上 DRAG_BAR_HEIGHT=0，
+              直接跳过整个元素；macOS 保留 28px 拖拽占位。 */}
+              {DRAG_BAR_HEIGHT > 0 && (
+                <div
+                  data-tauri-drag-region
+                  style={
+                    {
+                      WebkitAppRegion: "drag",
+                      height: DRAG_BAR_HEIGHT,
+                    } as React.CSSProperties
+                  }
+                />
+              )}
+
+              {/* Header - match App.tsx */}
+              <div
+                className="flex-shrink-0 flex items-center"
+                {...DRAG_REGION_ATTR}
+                style={
+                  {
+                    ...DRAG_REGION_STYLE,
+                    backgroundColor: "hsl(var(--background))",
+                    height: HEADER_HEIGHT,
+                  } as React.CSSProperties
+                }
+              >
+                <div
+                  className="px-6 w-full flex items-center gap-4"
+                  {...DRAG_REGION_ATTR}
+                  style={{ ...DRAG_REGION_STYLE } as React.CSSProperties}
+                >
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    onClick={onClose}
+                    aria-label={t("common.back")}
+                    className="rounded-lg select-none"
+                    style={
+                      { WebkitAppRegion: "no-drag" } as React.CSSProperties
+                    }
+                  >
+                    <ArrowLeft aria-hidden="true" className="h-4 w-4" />
+                  </Button>
+                  <DialogPrimitive.Title className="text-lg font-semibold text-foreground select-none">
+                    {title}
+                  </DialogPrimitive.Title>
+                </div>
               </div>
-            </div>
-          )}
-        </motion.div>
-      )}
-    </AnimatePresence>,
+
+              {/* Content */}
+              <div className="flex-1 min-h-0 overflow-y-auto scroll-overlay visible-scrollbars">
+                <div
+                  className={cn("px-6 py-6 space-y-6 w-full", contentClassName)}
+                >
+                  {children}
+                </div>
+              </div>
+
+              {/* Footer */}
+              {footer && (
+                <div
+                  className="flex-shrink-0 py-4 border-t border-border-default"
+                  style={{ backgroundColor: "hsl(var(--background))" }}
+                >
+                  <div className="px-6 flex items-center justify-end gap-3">
+                    {footer}
+                  </div>
+                </div>
+              )}
+            </motion.div>
+          </DialogPrimitive.Content>
+        )}
+      </AnimatePresence>
+    </DialogPrimitive.Root>,
     document.body,
   );
 };
