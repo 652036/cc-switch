@@ -12,6 +12,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FullScreenPanel } from "@/components/common/FullScreenPanel";
+import { ListItemRowActions } from "@/components/common/ListItemRow";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import MarkdownEditor from "@/components/MarkdownEditor";
 import {
@@ -357,31 +358,39 @@ const DailyMemoryPanel: React.FC<DailyMemoryPanelProps> = ({
         <div className="space-y-4">
           {/* Header with path, search, and create button */}
           <div className="flex items-center justify-between gap-2">
-            <p
-              className="text-sm text-muted-foreground shrink-0 cursor-pointer hover:text-foreground transition-colors inline-flex items-center gap-1"
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-auto px-1.5 py-0.5 -ml-1.5 text-sm font-normal text-muted-foreground shrink-0 hover:text-foreground hover:bg-transparent inline-flex items-center gap-1"
               onClick={() => workspaceApi.openDirectory("memory")}
               title={t("workspace.openDirectory")}
+              aria-label={`${t("workspace.openDirectory")}: ~/.openclaw/workspace/memory/`}
             >
               ~/.openclaw/workspace/memory/
-              <FolderOpen className="w-3.5 h-3.5" />
-            </p>
+              <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />
+            </Button>
             <div className="flex items-center gap-1.5">
               <Button
+                type="button"
                 variant="ghost"
                 size="icon"
                 className="h-8 w-8"
                 onClick={isSearchOpen ? closeSearch : openSearch}
+                aria-expanded={isSearchOpen}
+                aria-label={t("workspace.dailyMemory.searchScopeHint")}
                 title={t("workspace.dailyMemory.searchScopeHint")}
               >
-                <Search className="w-4 h-4" />
+                <Search className="w-4 h-4" aria-hidden="true" />
               </Button>
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 onClick={handleCreateToday}
                 className="gap-1.5"
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                 {t("workspace.dailyMemory.createToday")}
               </Button>
             </div>
@@ -408,15 +417,21 @@ const DailyMemoryPanel: React.FC<DailyMemoryPanelProps> = ({
                       className="pl-8 pr-8 h-8 text-sm"
                     />
                     {searchTerm && (
-                      <button
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
                         onClick={() => handleSearchChange("")}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                        aria-label={t("common.clear")}
+                        title={t("common.clear")}
+                        className="absolute right-1 top-1/2 -translate-y-1/2 h-6 w-6 text-muted-foreground hover:text-foreground"
                       >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
+                        <X className="w-3.5 h-3.5" aria-hidden="true" />
+                      </Button>
                     )}
                   </div>
                   <Button
+                    type="button"
                     variant="ghost"
                     size="sm"
                     onClick={closeSearch}
@@ -446,46 +461,55 @@ const DailyMemoryPanel: React.FC<DailyMemoryPanelProps> = ({
             ) : (
               <div className="space-y-2">
                 {searchResults.map((result) => (
-                  <button
+                  <div
                     key={result.filename}
-                    onClick={() => openFile(result.filename)}
-                    className="w-full flex items-start gap-3 p-4 rounded-xl border border-border bg-card hover:bg-accent/50 transition-colors text-left group"
+                    className="group flex items-start gap-2 rounded-xl border border-border bg-card hover:bg-accent/50 transition-colors"
                   >
-                    <div className="mt-0.5 text-muted-foreground group-hover:text-foreground transition-colors">
-                      <Calendar className="w-4 h-4" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium text-sm text-foreground">
-                          {result.date}
-                        </span>
-                        <span className="text-xs text-muted-foreground">
-                          {formatFileSize(result.sizeBytes)}
-                        </span>
-                        {result.matchCount > 0 && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-primary/10 text-primary font-medium">
-                            {t("workspace.dailyMemory.matchCount", {
-                              count: result.matchCount,
-                            })}
+                    <button
+                      type="button"
+                      onClick={() => openFile(result.filename)}
+                      className="flex min-w-0 flex-1 items-start gap-3 p-4 text-left rounded-xl focus-ring"
+                    >
+                      <div className="mt-0.5 text-muted-foreground group-hover:text-foreground transition-colors">
+                        <Calendar className="w-4 h-4" aria-hidden="true" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium text-sm text-foreground">
+                            {result.date}
                           </span>
+                          <span className="text-xs text-muted-foreground">
+                            {formatFileSize(result.sizeBytes)}
+                          </span>
+                          {result.matchCount > 0 && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-primary/10 text-primary font-medium">
+                              {t("workspace.dailyMemory.matchCount", {
+                                count: result.matchCount,
+                              })}
+                            </span>
+                          )}
+                        </div>
+                        {result.snippet && (
+                          <p className="text-xs text-muted-foreground mt-1 line-clamp-2 whitespace-pre-line">
+                            {result.snippet}
+                          </p>
                         )}
                       </div>
-                      {result.snippet && (
-                        <p className="text-xs text-muted-foreground mt-1 line-clamp-2 whitespace-pre-line">
-                          {result.snippet}
-                        </p>
-                      )}
-                    </div>
-                    <div
-                      className="opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setDeletingFile(result.filename);
-                      }}
-                    >
-                      <Trash2 className="w-4 h-4 text-muted-foreground hover:text-destructive transition-colors" />
-                    </div>
-                  </button>
+                    </button>
+                    <ListItemRowActions className="pt-3 pr-3">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                        onClick={() => setDeletingFile(result.filename)}
+                        aria-label={t("common.delete")}
+                        title={t("common.delete")}
+                      >
+                        <Trash2 className="w-4 h-4" aria-hidden="true" />
+                      </Button>
+                    </ListItemRowActions>
+                  </div>
                 ))}
               </div>
             )
@@ -502,39 +526,48 @@ const DailyMemoryPanel: React.FC<DailyMemoryPanelProps> = ({
           ) : (
             <div className="space-y-2">
               {files.map((file) => (
-                <button
+                <div
                   key={file.filename}
-                  onClick={() => openFile(file.filename)}
-                  className="w-full flex items-start gap-3 p-4 rounded-xl border border-border bg-card hover:bg-accent/50 transition-colors text-left group"
+                  className="group flex items-start gap-2 rounded-xl border border-border bg-card hover:bg-accent/50 transition-colors"
                 >
-                  <div className="mt-0.5 text-muted-foreground group-hover:text-foreground transition-colors">
-                    <Calendar className="w-4 h-4" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="font-medium text-sm text-foreground">
-                        {file.date}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {formatFileSize(file.sizeBytes)}
-                      </span>
-                    </div>
-                    {file.preview && (
-                      <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
-                        {file.preview}
-                      </p>
-                    )}
-                  </div>
-                  <div
-                    className="opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setDeletingFile(file.filename);
-                    }}
+                  <button
+                    type="button"
+                    onClick={() => openFile(file.filename)}
+                    className="flex min-w-0 flex-1 items-start gap-3 p-4 text-left rounded-xl focus-ring"
                   >
-                    <Trash2 className="w-4 h-4 text-muted-foreground hover:text-destructive transition-colors" />
-                  </div>
-                </button>
+                    <div className="mt-0.5 text-muted-foreground group-hover:text-foreground transition-colors">
+                      <Calendar className="w-4 h-4" aria-hidden="true" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium text-sm text-foreground">
+                          {file.date}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          {formatFileSize(file.sizeBytes)}
+                        </span>
+                      </div>
+                      {file.preview && (
+                        <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
+                          {file.preview}
+                        </p>
+                      )}
+                    </div>
+                  </button>
+                  <ListItemRowActions className="pt-3 pr-3">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 text-muted-foreground hover:text-destructive"
+                      onClick={() => setDeletingFile(file.filename)}
+                      aria-label={t("common.delete")}
+                      title={t("common.delete")}
+                    >
+                      <Trash2 className="w-4 h-4" aria-hidden="true" />
+                    </Button>
+                  </ListItemRowActions>
+                </div>
               ))}
             </div>
           )}

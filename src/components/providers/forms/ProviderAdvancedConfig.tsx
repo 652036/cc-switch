@@ -5,13 +5,17 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { cn } from "@/lib/utils";
 export type PricingModelSourceOption = "inherit" | "request" | "response";
 
 interface ProviderPricingConfig {
@@ -41,57 +45,59 @@ export function ProviderAdvancedConfig({
   return (
     <div className="space-y-4">
       {/* 计费配置 */}
-      <div className="rounded-lg border border-border/50 bg-muted/20">
-        <button
-          type="button"
-          className="flex w-full items-center justify-between p-4 hover:bg-muted/30 transition-colors"
-          onClick={() => setIsPricingConfigOpen(!isPricingConfigOpen)}
-        >
-          <div className="flex items-center gap-3">
-            <Coins className="h-4 w-4 text-muted-foreground" />
-            <span className="font-medium">
-              {t("providerAdvanced.pricingConfig", {
-                defaultValue: "计费配置",
-              })}
-            </span>
-          </div>
-          <div className="flex items-center gap-3">
-            <div
-              className="flex items-center gap-2"
-              onClick={(e) => e.stopPropagation()}
+      <Collapsible
+        open={isPricingConfigOpen}
+        onOpenChange={setIsPricingConfigOpen}
+        className="rounded-lg border border-border/50 bg-muted/20"
+      >
+        <div className="flex items-center justify-between gap-3 p-4 hover:bg-muted/30 transition-colors rounded-t-lg">
+          <CollapsibleTrigger asChild>
+            <button
+              type="button"
+              className="flex min-w-0 flex-1 items-center gap-3 text-left rounded-md focus-ring"
             >
-              <Label
-                htmlFor="pricing-config-enabled"
-                className="text-sm text-muted-foreground"
-              >
-                {t("providerAdvanced.useCustomPricing", {
-                  defaultValue: "使用单独配置",
-                })}
-              </Label>
-              <Switch
-                id="pricing-config-enabled"
-                checked={pricingConfig.enabled}
-                onCheckedChange={(checked) => {
-                  onPricingConfigChange({ ...pricingConfig, enabled: checked });
-                  if (checked) setIsPricingConfigOpen(true);
-                }}
+              <Coins
+                className="h-4 w-4 shrink-0 text-muted-foreground"
+                aria-hidden="true"
               />
-            </div>
-            {isPricingConfigOpen ? (
-              <ChevronDown className="h-4 w-4 text-muted-foreground" />
-            ) : (
-              <ChevronRight className="h-4 w-4 text-muted-foreground" />
-            )}
+              <span className="font-medium">
+                {t("providerAdvanced.pricingConfig", {
+                  defaultValue: "计费配置",
+                })}
+              </span>
+              {isPricingConfigOpen ? (
+                <ChevronDown
+                  className="h-4 w-4 shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                />
+              ) : (
+                <ChevronRight
+                  className="h-4 w-4 shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                />
+              )}
+            </button>
+          </CollapsibleTrigger>
+          <div className="flex shrink-0 items-center gap-2">
+            <Label
+              htmlFor="pricing-config-enabled"
+              className="text-sm text-muted-foreground"
+            >
+              {t("providerAdvanced.useCustomPricing", {
+                defaultValue: "使用单独配置",
+              })}
+            </Label>
+            <Switch
+              id="pricing-config-enabled"
+              checked={pricingConfig.enabled}
+              onCheckedChange={(checked) => {
+                onPricingConfigChange({ ...pricingConfig, enabled: checked });
+                if (checked) setIsPricingConfigOpen(true);
+              }}
+            />
           </div>
-        </button>
-        <div
-          className={cn(
-            "overflow-hidden transition-all duration-200",
-            isPricingConfigOpen
-              ? "max-h-[500px] opacity-100"
-              : "max-h-0 opacity-0",
-          )}
-        >
+        </div>
+        <CollapsibleContent>
           <div className="border-t border-border/50 p-4 space-y-4">
             <p className="text-sm text-muted-foreground">
               {t("providerAdvanced.pricingConfigDesc", {
@@ -180,8 +186,8 @@ export function ProviderAdvancedConfig({
               </div>
             </div>
           </div>
-        </div>
-      </div>
+        </CollapsibleContent>
+      </Collapsible>
     </div>
   );
 }

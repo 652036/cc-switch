@@ -1492,6 +1492,8 @@
     "autoSelect": "Auto Select",
     "testSpeed": "Test",
     "testing": "Testing",
+    "addEndpoint": "Add endpoint",
+    "removeEndpoint": "Remove endpoint",
     "addEndpointPlaceholder": "https://api.example.com",
     "done": "Done",
     "noEndpoints": "No endpoints",

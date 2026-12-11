@@ -547,8 +547,14 @@ const EndpointSpeedTest: React.FC<EndpointSpeedTestProps> = ({
               onClick={handleAddEndpoint}
               variant="outline"
               size="icon"
+              aria-label={t("endpointTest.addEndpoint", {
+                defaultValue: "添加端点",
+              })}
+              title={t("endpointTest.addEndpoint", {
+                defaultValue: "添加端点",
+              })}
             >
-              <Plus className="h-4 w-4" />
+              <Plus className="h-4 w-4" aria-hidden="true" />
             </Button>
           </div>
           {addError && (
@@ -569,70 +575,84 @@ const EndpointSpeedTest: React.FC<EndpointSpeedTestProps> = ({
               return (
                 <div
                   key={entry.id}
-                  onClick={() => handleSelect(entry.url)}
-                  className={`group flex cursor-pointer items-center justify-between px-3 py-2.5 rounded-lg border transition text-foreground ${
+                  className={`group flex items-center gap-1 rounded-lg border transition text-foreground ${
                     isSelected
                       ? "border-primary/70 bg-primary/5 shadow-sm"
                       : "border-border-default bg-background hover:bg-muted"
                   }`}
                 >
-                  <div className="flex min-w-0 flex-1 items-center gap-3">
-                    {/* 选择指示器 */}
-                    <div
-                      className={`h-1.5 w-1.5 flex-shrink-0 rounded-full transition ${
-                        isSelected
-                          ? "bg-blue-500 dark:bg-blue-400"
-                          : "bg-gray-300 dark:bg-gray-700"
-                      }`}
-                    />
+                  <button
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => handleSelect(entry.url)}
+                    className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left focus-ring"
+                  >
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
+                      {/* 选择指示器 */}
+                      <div
+                        className={`h-1.5 w-1.5 flex-shrink-0 rounded-full transition ${
+                          isSelected
+                            ? "bg-blue-500 dark:bg-blue-400"
+                            : "bg-gray-300 dark:bg-gray-700"
+                        }`}
+                      />
 
-                    {/* 内容 */}
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm text-foreground">
-                        {entry.url}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* 右侧信息 */}
-                  <div className="flex items-center gap-2">
-                    {latency !== null ? (
-                      <div className="text-right">
-                        <div
-                          className={`font-mono text-sm font-medium ${
-                            latency < 300
-                              ? "text-emerald-600 dark:text-emerald-400"
-                              : latency < 500
-                                ? "text-yellow-600 dark:text-yellow-400"
-                                : latency < 800
-                                  ? "text-orange-600 dark:text-orange-400"
-                                  : "text-red-600 dark:text-red-400"
-                          }`}
-                        >
-                          {latency}ms
+                      {/* 内容 */}
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm text-foreground">
+                          {entry.url}
                         </div>
                       </div>
-                    ) : isTesting ? (
-                      <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
-                    ) : entry.error ? (
-                      <div className="text-xs text-gray-400">
-                        {t("endpointTest.failed")}
-                      </div>
-                    ) : (
-                      <div className="text-xs text-gray-400">—</div>
-                    )}
+                    </div>
 
-                    <button
-                      type="button"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        handleRemoveEndpoint(entry);
-                      }}
-                      className="opacity-0 transition hover:text-red-600 group-hover:opacity-100 dark:hover:text-red-400"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  </div>
+                    {/* 右侧延迟信息 */}
+                    <div className="flex shrink-0 items-center">
+                      {latency !== null ? (
+                        <div className="text-right">
+                          <div
+                            className={`font-mono text-sm font-medium ${
+                              latency < 300
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : latency < 500
+                                  ? "text-yellow-600 dark:text-yellow-400"
+                                  : latency < 800
+                                    ? "text-orange-600 dark:text-orange-400"
+                                    : "text-red-600 dark:text-red-400"
+                            }`}
+                          >
+                            {latency}ms
+                          </div>
+                        </div>
+                      ) : isTesting ? (
+                        <Loader2
+                          className="h-4 w-4 animate-spin text-gray-400"
+                          aria-hidden="true"
+                        />
+                      ) : entry.error ? (
+                        <div className="text-xs text-gray-400">
+                          {t("endpointTest.failed")}
+                        </div>
+                      ) : (
+                        <div className="text-xs text-gray-400">—</div>
+                      )}
+                    </div>
+                  </button>
+
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => handleRemoveEndpoint(entry)}
+                    aria-label={t("endpointTest.removeEndpoint", {
+                      defaultValue: "移除端点",
+                    })}
+                    title={t("endpointTest.removeEndpoint", {
+                      defaultValue: "移除端点",
+                    })}
+                    className="mr-1.5 h-7 w-7 shrink-0 focus-reveal hover:text-red-600 dark:hover:text-red-400"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </Button>
                 </div>
               );
             })}

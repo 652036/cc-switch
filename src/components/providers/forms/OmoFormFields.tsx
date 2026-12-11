@@ -153,75 +153,85 @@ function ModelCombobox({
     : selectModelText;
 
   return (
-    <Popover modal open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <ComboboxTrigger aria-expanded={open} className="flex-1 h-8 w-auto">
-          <span className={cn("truncate", !value && "text-muted-foreground")}>
-            {selectedLabel || placeholderText}
-          </span>
-          <span className="flex items-center shrink-0 ml-1 gap-0.5">
-            {value && (
-              <X
-                className="h-3.5 w-3.5 opacity-50 hover:opacity-100 cursor-pointer"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onChange("");
-                }}
-              />
-            )}
-            <ChevronsUpDown className="h-3.5 w-3.5 opacity-50" />
-          </span>
-        </ComboboxTrigger>
-      </PopoverTrigger>
-      <PopoverContent
-        side="bottom"
-        align="start"
-        sideOffset={6}
-        avoidCollisions={true}
-        collisionPadding={8}
-        className="z-[1000] w-[var(--radix-popover-trigger-width)] p-0 border-border-default"
-      >
-        <Command
-          label={t("omo.searchModel", {
-            defaultValue: "Search model...",
-          })}
+    <div className="flex flex-1 min-w-0 items-center gap-1">
+      <Popover modal open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <ComboboxTrigger
+            aria-expanded={open}
+            className="flex-1 min-w-0 h-8 w-auto"
+          >
+            <span className={cn("truncate", !value && "text-muted-foreground")}>
+              {selectedLabel || placeholderText}
+            </span>
+            <ChevronsUpDown
+              className="h-3.5 w-3.5 shrink-0 ml-1 opacity-50"
+              aria-hidden="true"
+            />
+          </ComboboxTrigger>
+        </PopoverTrigger>
+        <PopoverContent
+          side="bottom"
+          align="start"
+          sideOffset={6}
+          avoidCollisions={true}
+          collisionPadding={8}
+          className="z-[1000] w-[var(--radix-popover-trigger-width)] p-0 border-border-default"
         >
-          <CommandInput
-            placeholder={t("omo.searchModel", {
+          <Command
+            label={t("omo.searchModel", {
               defaultValue: "Search model...",
             })}
-          />
-          <CommandList>
-            <CommandEmpty>
-              {t("omo.noEnabledModels", {
-                defaultValue: "No configured models",
+          >
+            <CommandInput
+              placeholder={t("omo.searchModel", {
+                defaultValue: "Search model...",
               })}
-            </CommandEmpty>
-            <CommandGroup>
-              {options.map((option) => (
-                <CommandItem
-                  key={option.value}
-                  value={option.value}
-                  keywords={[option.label]}
-                  onSelect={() => {
-                    onChange(option.value);
-                    setOpen(false);
-                  }}
-                >
-                  <Check
-                    className={cn(
-                      "mr-2 h-4 w-4",
-                      value === option.value ? "opacity-100" : "opacity-0",
-                    )}
-                  />
-                  {option.label}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </CommandList>
-        </Command>
-      </PopoverContent>
-    </Popover>
+            />
+            <CommandList>
+              <CommandEmpty>
+                {t("omo.noEnabledModels", {
+                  defaultValue: "No configured models",
+                })}
+              </CommandEmpty>
+              <CommandGroup>
+                {options.map((option) => (
+                  <CommandItem
+                    key={option.value}
+                    value={option.value}
+                    keywords={[option.label]}
+                    onSelect={() => {
+                      onChange(option.value);
+                      setOpen(false);
+                    }}
+                  >
+                    <Check
+                      className={cn(
+                        "mr-2 h-4 w-4",
+                        value === option.value ? "opacity-100" : "opacity-0",
+                      )}
+                    />
+                    {option.label}
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            </CommandList>
+          </Command>
+        </PopoverContent>
+      </Popover>
+      {value && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="h-8 w-8 shrink-0 text-muted-foreground hover:text-foreground"
+          onClick={() => onChange("")}
+          aria-label={t("common.clear", { defaultValue: "Clear" })}
+          title={t("common.clear", { defaultValue: "Clear" })}
+        >
+          <X className="h-3.5 w-3.5" aria-hidden="true" />
+        </Button>
+      )}
+    </div>
   );
 }
 
@@ -1068,18 +1078,25 @@ export function OmoFormFields({
     badge?: React.ReactNode | string;
     action?: React.ReactNode;
   }) => (
-    <button
-      type="button"
-      className="flex items-center justify-between w-full py-2 px-3 text-left"
-      onClick={onToggle}
-    >
-      <div className="flex items-center gap-2">
+    <div className="flex items-center justify-between gap-2 w-full py-2 px-3">
+      <button
+        type="button"
+        aria-expanded={isOpen}
+        className="flex flex-1 min-w-0 items-center gap-2 text-left rounded-md focus-ring"
+        onClick={onToggle}
+      >
         {isOpen ? (
-          <ChevronDown className="h-4 w-4 text-muted-foreground" />
+          <ChevronDown
+            className="h-4 w-4 shrink-0 text-muted-foreground"
+            aria-hidden="true"
+          />
         ) : (
-          <ChevronRight className="h-4 w-4 text-muted-foreground" />
+          <ChevronRight
+            className="h-4 w-4 shrink-0 text-muted-foreground"
+            aria-hidden="true"
+          />
         )}
-        <Label className="text-sm font-semibold cursor-pointer">{title}</Label>
+        <span className="text-sm font-semibold">{title}</span>
         {typeof badge === "string" ? (
           <Badge variant="outline" className="text-[10px] h-5">
             {badge}
@@ -1087,9 +1104,9 @@ export function OmoFormFields({
         ) : (
           badge
         )}
-      </div>
-      {action && <div onClick={(e) => e.stopPropagation()}>{action}</div>}
-    </button>
+      </button>
+      {action && <div className="shrink-0">{action}</div>}
+    </div>
   );
 
   const renderModelSection = ({

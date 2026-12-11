@@ -264,6 +264,10 @@ html[data-window-active="false"] .status-heartbeat {
     @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:forced-colors:outline focus-visible:forced-colors:outline-2 focus-visible:forced-colors:outline-offset-2 focus-visible:forced-colors:outline-[Highlight];
   }
 
+  .focus-reveal {
+    @apply opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:opacity-100;
+  }
+
   .scroll-overlay {
     scrollbar-gutter: stable both-edges;
     padding-right: 0.5rem;

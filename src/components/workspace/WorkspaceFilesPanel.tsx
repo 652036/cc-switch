@@ -17,6 +17,7 @@ import {
   FolderOpen,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { workspaceApi } from "@/lib/api/workspace";
 import WorkspaceFileEditor from "./WorkspaceFileEditor";
 import DailyMemoryPanel from "./DailyMemoryPanel";
@@ -84,14 +85,18 @@ const WorkspaceFilesPanel: React.FC = () => {
 
   return (
     <div className="px-6 pt-4 pb-8">
-      <p
-        className="text-sm text-muted-foreground mb-6 cursor-pointer hover:text-foreground transition-colors inline-flex items-center gap-1"
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="h-auto px-1.5 py-0.5 -ml-1.5 mb-6 text-sm font-normal text-muted-foreground hover:text-foreground hover:bg-transparent inline-flex items-center gap-1"
         onClick={() => workspaceApi.openDirectory("workspace")}
         title={t("workspace.openDirectory")}
+        aria-label={`${t("workspace.openDirectory")}: ~/.openclaw/workspace/`}
       >
         ~/.openclaw/workspace/
-        <FolderOpen className="w-3.5 h-3.5" />
-      </p>
+        <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />
+      </Button>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {WORKSPACE_FILES.map((file) => {
@@ -101,8 +106,9 @@ const WorkspaceFilesPanel: React.FC = () => {
           return (
             <button
               key={file.filename}
+              type="button"
               onClick={() => setEditingFile(file.filename)}
-              className="flex items-start gap-3 p-4 rounded-xl border border-border bg-card hover:bg-accent/50 transition-colors text-left group"
+              className="flex items-start gap-3 p-4 rounded-xl border border-border bg-card hover:bg-accent/50 transition-colors text-left group focus-ring"
             >
               <div className="mt-0.5 text-muted-foreground group-hover:text-foreground transition-colors">
                 <Icon className="w-5 h-5" />
@@ -128,8 +134,9 @@ const WorkspaceFilesPanel: React.FC = () => {
 
         {/* Daily Memory — inline with workspace files */}
         <button
+          type="button"
           onClick={() => setShowDailyMemory(true)}
-          className="flex items-start gap-3 p-4 rounded-xl border border-border bg-card hover:bg-accent/50 transition-colors text-left group"
+          className="flex items-start gap-3 p-4 rounded-xl border border-border bg-card hover:bg-accent/50 transition-colors text-left group focus-ring"
         >
           <div className="mt-0.5 text-muted-foreground group-hover:text-foreground transition-colors">
             <Calendar className="w-5 h-5" />

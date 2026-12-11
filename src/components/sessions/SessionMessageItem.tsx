@@ -66,7 +66,7 @@ export const SessionMessageItem = memo(function SessionMessageItem({
             label={t("sessionManager.copyMessage", {
               defaultValue: "复制内容",
             })}
-            className="absolute top-2 right-2 size-6 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+            className="absolute top-2 right-2 size-6 focus-reveal"
             onClick={() => onCopy(message.content)}
           >
             <Copy className="size-3" />
@@ -98,7 +98,7 @@ export const SessionMessageItem = memo(function SessionMessageItem({
           type="button"
           aria-expanded={expanded}
           onClick={() => setExpanded((v) => !v)}
-          className="flex items-center gap-1 mt-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
+          className="flex items-center gap-1 mt-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors rounded focus-ring"
         >
           {expanded ? (
             <>
