@@ -256,18 +256,19 @@ export function ModelsDevPickerDialog({
                 ) : (
                   <div className="divide-y divide-border/30">
                     {visible.map((entry) => (
-                      <div
+                      <button
                         key={entry.key}
-                        role="button"
+                        type="button"
                         aria-pressed={selected?.key === entry.key}
                         onClick={() => toggleEntry(entry)}
-                        className={`flex cursor-pointer items-center gap-3 px-3 py-2 ${
+                        className={`flex w-full cursor-pointer items-center gap-3 px-3 py-2 text-left focus-ring ${
                           selected?.key === entry.key
                             ? "bg-accent/50"
                             : "hover:bg-muted/40"
                         }`}
                       >
                         <Check
+                          aria-hidden="true"
                           className={`h-4 w-4 shrink-0 text-primary ${
                             selected?.key === entry.key
                               ? "visible"
@@ -307,7 +308,7 @@ export function ModelsDevPickerDialog({
                             </div>
                           ))}
                         </div>
-                      </div>
+                      </button>
                     ))}
                     {filtered.length > visible.length && (
                       <div className="px-3 py-2 text-center text-xs text-muted-foreground">

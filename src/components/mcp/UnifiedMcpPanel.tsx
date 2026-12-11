@@ -21,7 +21,10 @@ import { toast } from "sonner";
 import { isMcpAppId, MCP_APP_IDS } from "@/config/appConfig";
 import { AppCountBar } from "@/components/common/AppCountBar";
 import { AppToggleGroup } from "@/components/common/AppToggleGroup";
-import { ListItemRow } from "@/components/common/ListItemRow";
+import {
+  ListItemRow,
+  ListItemRowActions,
+} from "@/components/common/ListItemRow";
 import { ManagementListSearch } from "@/components/common/ManagementListSearch";
 
 function getMcpSearchText(id: string, server: McpServer): string {
@@ -417,10 +420,11 @@ const UnifiedMcpListItem: React.FC<UnifiedMcpListItemProps> = ({
             <button
               type="button"
               onClick={openDocs}
-              className="text-muted-foreground/60 hover:text-foreground flex-shrink-0"
+              className="text-muted-foreground/60 hover:text-foreground flex-shrink-0 rounded focus-ring"
+              aria-label={t("mcp.presets.docs")}
               title={t("mcp.presets.docs")}
             >
-              <ExternalLink size={12} />
+              <ExternalLink size={12} aria-hidden="true" />
             </button>
           )}
         </div>
@@ -446,7 +450,7 @@ const UnifiedMcpListItem: React.FC<UnifiedMcpListItemProps> = ({
         disabled={disabled}
       />
 
-      <div className="flex items-center gap-0.5 flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+      <ListItemRowActions>
         <Button
           type="button"
           variant="ghost"
@@ -454,9 +458,10 @@ const UnifiedMcpListItem: React.FC<UnifiedMcpListItemProps> = ({
           className="h-7 w-7 disabled:opacity-100"
           onClick={() => onEdit(id)}
           disabled={disabled}
+          aria-label={t("common.edit")}
           title={t("common.edit")}
         >
-          <Edit3 size={14} />
+          <Edit3 size={14} aria-hidden="true" />
         </Button>
         <Button
           type="button"
@@ -465,11 +470,12 @@ const UnifiedMcpListItem: React.FC<UnifiedMcpListItemProps> = ({
           className="h-7 w-7 hover:text-red-500 hover:bg-red-100 disabled:opacity-100 dark:hover:text-red-400 dark:hover:bg-red-500/10"
           onClick={() => onDelete(id)}
           disabled={disabled}
+          aria-label={t("common.delete")}
           title={t("common.delete")}
         >
-          <Trash2 size={14} />
+          <Trash2 size={14} aria-hidden="true" />
         </Button>
-      </div>
+      </ListItemRowActions>
     </ListItemRow>
   );
 };

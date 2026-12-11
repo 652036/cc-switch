@@ -1492,6 +1492,8 @@
     "autoSelect": "自动选择",
     "testSpeed": "测速",
     "testing": "测速中",
+    "addEndpoint": "添加端点",
+    "removeEndpoint": "移除端点",
     "addEndpointPlaceholder": "https://api.example.com",
     "done": "完成",
     "noEndpoints": "暂无端点",

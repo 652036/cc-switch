@@ -37,7 +37,10 @@ import { toast } from "sonner";
 import { SKILLS_APP_IDS } from "@/config/appConfig";
 import { AppCountBar } from "@/components/common/AppCountBar";
 import { AppToggleGroup } from "@/components/common/AppToggleGroup";
-import { ListItemRow } from "@/components/common/ListItemRow";
+import {
+  ListItemRow,
+  ListItemRowActions,
+} from "@/components/common/ListItemRow";
 import { ManagementListSearch } from "@/components/common/ManagementListSearch";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
@@ -844,10 +847,7 @@ const InstalledSkillListItem: React.FC<InstalledSkillListItemProps> = ({
         disabled={actionsDisabled}
       />
 
-      <div
-        className="flex-shrink-0 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
-        style={hasUpdate ? { opacity: 1 } : undefined}
-      >
+      <ListItemRowActions alwaysVisible={hasUpdate}>
         {hasUpdate && onUpdate && (
           <Button
             type="button"
@@ -859,12 +859,13 @@ const InstalledSkillListItem: React.FC<InstalledSkillListItemProps> = ({
             )}
             onClick={onUpdate}
             disabled={actionsDisabled || isUpdating}
+            aria-label={t("skills.update")}
             title={t("skills.update")}
           >
             {isUpdating ? (
-              <Loader2 size={14} className="animate-spin" />
+              <Loader2 size={14} className="animate-spin" aria-hidden="true" />
             ) : (
-              <RefreshCw size={14} />
+              <RefreshCw size={14} aria-hidden="true" />
             )}
           </Button>
         )}
@@ -875,11 +876,12 @@ const InstalledSkillListItem: React.FC<InstalledSkillListItemProps> = ({
           className="h-7 w-7 hover:text-red-500 hover:bg-red-100 disabled:opacity-100 dark:hover:text-red-400 dark:hover:bg-red-500/10"
           onClick={onUninstall}
           disabled={actionsDisabled}
+          aria-label={t("skills.uninstall")}
           title={t("skills.uninstall")}
         >
-          <Trash2 size={14} />
+          <Trash2 size={14} aria-hidden="true" />
         </Button>
-      </div>
+      </ListItemRowActions>
     </ListItemRow>
   );
 };
