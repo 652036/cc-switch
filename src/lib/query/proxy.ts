@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import type {
   GlobalProxyConfig,
   AppProxyConfig,
+  ProxyStatus,
   ProxyTakeoverStatus,
 } from "@/types/proxy";
 
@@ -20,10 +21,13 @@ export const proxyKeys = {
 /**
  * 获取代理服务器状态
  */
-export function useProxyStatusQuery() {
-  return useQuery({
+export function useProxyStatusQuery<TData = ProxyStatus>(options?: {
+  select?: (data: ProxyStatus) => TData;
+}) {
+  return useQuery<ProxyStatus, Error, TData>({
     queryKey: proxyKeys.status,
     queryFn: () => proxyApi.getProxyStatus(),
+    select: options?.select,
     // 仅在服务运行时轮询
     refetchInterval: (query) => (query.state.data?.running ? 2000 : false),
     // 保持之前的数据，避免闪烁

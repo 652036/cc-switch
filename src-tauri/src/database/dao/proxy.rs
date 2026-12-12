@@ -747,7 +747,7 @@ impl Database {
                 last_success_at: None,
                 last_failure_at: None,
                 last_error: None,
-                updated_at: chrono::Utc::now().to_rfc3339(),
+                updated_at: "1970-01-01T00:00:00Z".to_string(),
             }),
         }
     }
@@ -1180,6 +1180,33 @@ mod tests {
                 ..
             }
         ));
+
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_get_provider_health_missing_row_has_stable_updated_at() -> Result<(), AppError> {
+        let db = Database::memory()?;
+
+        let first = db.get_provider_health("missing-provider", "claude").await?;
+        let second = db.get_provider_health("missing-provider", "claude").await?;
+
+        assert_eq!(first.updated_at, "1970-01-01T00:00:00Z");
+        assert_eq!(second.updated_at, first.updated_at);
+        assert!(first.is_healthy);
+        assert_eq!(first.consecutive_failures, 0);
+
+        let provider = crate::provider::Provider::with_id(
+            "missing-provider".to_string(),
+            "Test Provider".to_string(),
+            serde_json::json!({}),
+            None,
+        );
+        db.save_provider("claude", &provider)?;
+        db.update_provider_health("missing-provider", "claude", true, None)
+            .await?;
+        let persisted = db.get_provider_health("missing-provider", "claude").await?;
+        assert_ne!(persisted.updated_at, "1970-01-01T00:00:00Z");
 
         Ok(())
     }

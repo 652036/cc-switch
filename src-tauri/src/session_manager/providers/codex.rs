@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use crate::codex_config::{get_codex_config_dir, read_codex_config_text};
 use crate::codex_state_db::codex_state_db_paths;
-use crate::session_manager::{SessionMessage, SessionMeta};
+use crate::session_manager::{cache, SessionMessage, SessionMeta};
 
 use super::utils::{
     extract_text, parse_timestamp_to_ms, path_basename, read_head_tail_lines, truncate_summary,
@@ -53,6 +53,27 @@ fn scan_sessions_in_roots(roots: &[PathBuf]) -> Vec<SessionMeta> {
     scan_sessions_in_roots_with_titles(roots, &thread_titles)
 }
 
+fn apply_codex_title(
+    meta: Option<SessionMeta>,
+    fallback_title: Option<String>,
+    thread_titles: &HashMap<String, String>,
+) -> Option<SessionMeta> {
+    let mut meta = meta?;
+    meta.title = thread_titles
+        .get(&meta.session_id)
+        .map(|t| truncate_summary(t, TITLE_MAX_CHARS))
+        .or(fallback_title);
+    Some(meta)
+}
+
+#[cfg(test)]
+pub(crate) fn scan_sessions_in_roots_for_bench(
+    roots: &[PathBuf],
+    thread_titles: &HashMap<String, String>,
+) -> Vec<SessionMeta> {
+    scan_sessions_in_roots_with_titles(roots, thread_titles)
+}
+
 fn scan_sessions_in_roots_with_titles(
     roots: &[PathBuf],
     thread_titles: &HashMap<String, String>,
@@ -62,13 +83,39 @@ fn scan_sessions_in_roots_with_titles(
         collect_jsonl_files(root, &mut files);
     }
 
+    let empty_titles = HashMap::new();
+    let mut seen_paths = HashSet::with_capacity(files.len());
     let mut sessions = Vec::new();
     for path in files {
-        if let Some(meta) = parse_session_with_titles(&path, thread_titles) {
+        seen_paths.insert(path.clone());
+        let fp = cache::file_fingerprint(&path);
+        let (base_meta, fallback_title) = if let Some(fp) = fp {
+            if let Some(cached) = cache::get_titled_file_meta(PROVIDER_ID, &path, fp) {
+                cached
+            } else {
+                let parsed = parse_session_with_titles(&path, &empty_titles);
+                let fallback = parsed.as_ref().and_then(|m| m.title.clone());
+                cache::put_titled_file_meta(
+                    PROVIDER_ID,
+                    path,
+                    fp,
+                    parsed.clone(),
+                    fallback.clone(),
+                );
+                (parsed, fallback)
+            }
+        } else {
+            let parsed = parse_session_with_titles(&path, &empty_titles);
+            let fallback = parsed.as_ref().and_then(|m| m.title.clone());
+            (parsed, fallback)
+        };
+
+        if let Some(meta) = apply_codex_title(base_meta, fallback_title, thread_titles) {
             sessions.push(meta);
         }
     }
 
+    cache::prune_titled_provider_files(PROVIDER_ID, &seen_paths);
     sessions
 }
 
@@ -91,8 +138,11 @@ fn load_thread_titles_from_paths(
 }
 
 fn load_thread_titles_from_session_index(index_path: &Path) -> HashMap<String, String> {
-    if !index_path.exists() {
+    let Some(fp) = cache::file_fingerprint(index_path) else {
         return HashMap::new();
+    };
+    if let Some(cached) = cache::get_file_index(index_path, fp) {
+        return cached;
     }
 
     let file = match File::open(index_path) {
@@ -123,12 +173,17 @@ fn load_thread_titles_from_session_index(index_path: &Path) -> HashMap<String, S
         }
     }
 
+    cache::put_file_index(index_path.to_path_buf(), fp, titles.clone());
     titles
 }
 
 fn load_thread_titles_from_db(db_path: &Path) -> HashMap<String, String> {
     if !db_path.exists() {
         return HashMap::new();
+    }
+    let fp = cache::sqlite_fingerprint(db_path);
+    if let Some(cached) = cache::get_sqlite_title_index(db_path, fp) {
+        return cached;
     }
 
     let conn = match Connection::open_with_flags(
@@ -188,7 +243,8 @@ fn load_thread_titles_from_db(db_path: &Path) -> HashMap<String, String> {
         }
     };
 
-    rows.flatten()
+    let titles: HashMap<String, String> = rows
+        .flatten()
         .filter_map(|(id, title)| {
             let id = id.trim();
             let title = title.trim();
@@ -198,7 +254,10 @@ fn load_thread_titles_from_db(db_path: &Path) -> HashMap<String, String> {
                 Some((id.to_string(), title.to_string()))
             }
         })
-        .collect()
+        .collect();
+
+    cache::put_sqlite_title_index(db_path.to_path_buf(), fp, titles.clone());
+    titles
 }
 
 pub fn load_messages(path: &Path) -> Result<Vec<SessionMessage>, String> {

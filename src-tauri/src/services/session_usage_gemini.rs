@@ -37,9 +37,27 @@ struct GeminiTokens {
 }
 
 /// 同步 Gemini 使用数据（从 JSON 会话日志）
+#[allow(dead_code)]
 pub fn sync_gemini_usage(db: &Database) -> Result<SessionSyncResult, AppError> {
-    let gemini_dir = get_gemini_dir();
+    let cursors = crate::services::session_usage::load_sync_cursors(db)?;
+    sync_gemini_usage_with_cursors(db, &cursors)
+}
 
+const GEMINI_INSERT_BATCH_SIZE: usize = 1000;
+
+struct ParsedGeminiMessage {
+    request_id: String,
+    tokens: GeminiTokens,
+    model: String,
+    session_id: Option<String>,
+    timestamp: Option<String>,
+}
+
+pub(crate) fn sync_gemini_usage_with_cursors(
+    db: &Database,
+    cursors: &std::collections::HashMap<String, crate::services::session_usage::SyncCursor>,
+) -> Result<SessionSyncResult, AppError> {
+    let gemini_dir = get_gemini_dir();
     let files = collect_gemini_session_files(&gemini_dir);
 
     let mut result = SessionSyncResult {
@@ -55,13 +73,14 @@ pub fn sync_gemini_usage(db: &Database) -> Result<SessionSyncResult, AppError> {
         return Ok(result);
     }
 
-    let cursors = crate::services::session_usage::load_sync_cursors(db)?;
+    let mut pricing_cache: std::collections::HashMap<String, Option<ModelPricing>> =
+        std::collections::HashMap::new();
 
     for file_path in &files {
         let last_modified = cursors
             .get(file_path.to_string_lossy().as_ref())
             .map_or(0, |c| c.last_modified);
-        match sync_single_gemini_file(db, file_path, last_modified) {
+        match sync_single_gemini_file(db, file_path, last_modified, &mut pricing_cache) {
             Ok((imported, skipped)) => {
                 result.imported += imported;
                 result.skipped += skipped;
@@ -135,6 +154,7 @@ fn sync_single_gemini_file(
     db: &Database,
     file_path: &Path,
     last_modified: i64,
+    pricing_cache: &mut std::collections::HashMap<String, Option<ModelPricing>>,
 ) -> Result<(u32, u32), AppError> {
     let file_path_str = file_path.to_string_lossy().to_string();
 
@@ -148,7 +168,7 @@ fn sync_single_gemini_file(
         return Ok((0, 0));
     }
 
-    // 读取并解析整个 JSON 文件
+    // 读取并解析整个 JSON 文件（不持有 db.conn 锁）
     let content = fs::read_to_string(file_path)
         .map_err(|e| AppError::Config(format!("无法读取文件: {e}")))?;
     let value: serde_json::Value = serde_json::from_str(&content)
@@ -166,10 +186,7 @@ fn sync_single_gemini_file(
         None => return Ok((0, 0)),
     };
 
-    let mut imported: u32 = 0;
-    let mut skipped: u32 = 0;
-    let mut gemini_msg_count: i64 = 0;
-
+    let mut parsed_messages = Vec::new();
     for msg in messages {
         // 只处理 type == "gemini" 的消息
         if msg.get("type").and_then(|t| t.as_str()) != Some("gemini") {
@@ -187,39 +204,83 @@ fn sync_single_gemini_file(
             continue; // 跳过全零的空 token 消息
         }
 
-        gemini_msg_count += 1;
-
         // 提取消息 ID 和模型
         let message_id = msg.get("id").and_then(|v| v.as_str()).unwrap_or("unknown");
         let model = msg
             .get("model")
             .and_then(|v| v.as_str())
-            .unwrap_or("unknown");
-        let timestamp = msg.get("timestamp").and_then(|v| v.as_str());
+            .unwrap_or("unknown")
+            .to_string();
+        let timestamp = msg
+            .get("timestamp")
+            .and_then(|v| v.as_str())
+            .map(str::to_string);
 
         // 生成唯一 request_id
         let session_id_str = session_id.as_deref().unwrap_or("unknown");
         let request_id = format!("gemini_session:{session_id_str}:{message_id}");
 
-        match insert_gemini_session_entry(
-            db,
-            &request_id,
-            &tokens,
+        parsed_messages.push(ParsedGeminiMessage {
+            request_id,
+            tokens,
             model,
-            session_id.as_deref(),
+            session_id: session_id.clone(),
             timestamp,
-        ) {
-            Ok(true) => imported += 1,
-            Ok(false) => skipped += 1,
-            Err(e) => {
-                log::warn!("[GEMINI-SYNC] 插入失败 ({}): {e}", request_id);
-                skipped += 1;
-            }
-        }
+        });
     }
 
-    // 更新同步状态
-    update_sync_state(db, &file_path_str, file_modified, gemini_msg_count)?;
+    let gemini_msg_count = parsed_messages.len() as i64;
+    if parsed_messages.is_empty() {
+        update_sync_state(db, &file_path_str, file_modified, gemini_msg_count)?;
+        return Ok((0, 0));
+    }
+
+    let mut imported: u32 = 0;
+    let mut skipped: u32 = 0;
+    let batch_count = parsed_messages.len().div_ceil(GEMINI_INSERT_BATCH_SIZE);
+
+    for (batch_idx, batch) in parsed_messages.chunks(GEMINI_INSERT_BATCH_SIZE).enumerate() {
+        let is_last_batch = batch_idx + 1 == batch_count;
+        let conn = lock_conn!(db.conn);
+        let tx = conn
+            .unchecked_transaction()
+            .map_err(|e| AppError::Database(format!("开启 Gemini 会话写入事务失败: {e}")))?;
+
+        let mut batch_imported = 0u32;
+        let mut batch_skipped = 0u32;
+        for msg in batch {
+            match insert_gemini_session_entry_on_conn(
+                &tx,
+                &msg.request_id,
+                &msg.tokens,
+                &msg.model,
+                msg.session_id.as_deref(),
+                msg.timestamp.as_deref(),
+                pricing_cache,
+            ) {
+                Ok(true) => batch_imported += 1,
+                Ok(false) => batch_skipped += 1,
+                Err(e) => {
+                    log::warn!("[GEMINI-SYNC] 插入失败 ({}): {e}", msg.request_id);
+                    batch_skipped += 1;
+                }
+            }
+        }
+
+        if is_last_batch {
+            crate::services::session_usage::update_sync_state_on_conn(
+                &tx,
+                &file_path_str,
+                file_modified,
+                gemini_msg_count,
+            )?;
+        }
+
+        tx.commit()
+            .map_err(|e| AppError::Database(format!("提交 Gemini 会话写入事务失败: {e}")))?;
+        imported += batch_imported;
+        skipped += batch_skipped;
+    }
 
     Ok((imported, skipped))
 }
@@ -234,7 +295,7 @@ fn parse_gemini_tokens(tokens: &serde_json::Value) -> GeminiTokens {
     }
 }
 
-/// 插入单条 Gemini 会话记录到 proxy_request_logs
+#[cfg(test)]
 fn insert_gemini_session_entry(
     db: &Database,
     request_id: &str,
@@ -244,7 +305,28 @@ fn insert_gemini_session_entry(
     timestamp: Option<&str>,
 ) -> Result<bool, AppError> {
     let conn = lock_conn!(db.conn);
+    let mut pricing_cache = std::collections::HashMap::new();
+    insert_gemini_session_entry_on_conn(
+        &conn,
+        request_id,
+        tokens,
+        model,
+        session_id,
+        timestamp,
+        &mut pricing_cache,
+    )
+}
 
+/// 在调用方持有的连接/事务上插入单条 Gemini 会话记录到 proxy_request_logs
+fn insert_gemini_session_entry_on_conn(
+    conn: &rusqlite::Connection,
+    request_id: &str,
+    tokens: &GeminiTokens,
+    model: &str,
+    session_id: Option<&str>,
+    timestamp: Option<&str>,
+    pricing_cache: &mut std::collections::HashMap<String, Option<ModelPricing>>,
+) -> Result<bool, AppError> {
     let created_at = timestamp
         .and_then(|ts| {
             chrono::DateTime::parse_from_rfc3339(ts)
@@ -270,7 +352,7 @@ fn insert_gemini_session_entry(
         cache_creation_tokens: 0,
         created_at,
     };
-    if should_skip_session_insert(&conn, request_id, &dedup_key)? {
+    if should_skip_session_insert(conn, request_id, &dedup_key)? {
         return Ok(false);
     }
 
@@ -284,7 +366,10 @@ fn insert_gemini_session_entry(
         message_id: None,
     };
 
-    let pricing = find_gemini_pricing(&conn, model);
+    let pricing = pricing_cache
+        .entry(model.to_string())
+        .or_insert_with(|| find_gemini_pricing(conn, model))
+        .clone();
     let multiplier = Decimal::from(1);
     let (input_cost, output_cost, cache_read_cost, cache_creation_cost, total_cost) = match pricing
     {
@@ -308,8 +393,9 @@ fn insert_gemini_session_entry(
     };
 
     // 使用 UPSERT：新记录插入，已存在记录更新 token 和费用（Gemini 全量重读可能携带更新值）
-    conn.execute(
-        "INSERT INTO proxy_request_logs (
+    let mut stmt = conn
+        .prepare_cached(
+            "INSERT INTO proxy_request_logs (
             request_id, provider_id, app_type, model, request_model,
             input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens,
             input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_creation_cost_usd, total_cost_usd,
@@ -330,33 +416,34 @@ fn insert_gemini_session_entry(
            OR output_tokens != excluded.output_tokens
            OR cache_read_tokens != excluded.cache_read_tokens
            OR model != excluded.model",
-        rusqlite::params![
-            request_id,
-            "_gemini_session",   // provider_id
-            "gemini",            // app_type
-            model,
-            model,               // request_model = model
-            tokens.input,
-            output_tokens,
-            tokens.cached,
-            0i64,                // cache_creation_tokens
-            input_cost,
-            output_cost,
-            cache_read_cost,
-            cache_creation_cost,
-            total_cost,
-            0i64,                // latency_ms
-            Option::<i64>::None, // first_token_ms
-            200i64,              // status_code
-            Option::<String>::None, // error_message
-            session_id.map(|s| s.to_string()),
-            Some("gemini_session"), // provider_type
-            1i64,                // is_streaming
-            "1.0",               // cost_multiplier
-            created_at,
-            "gemini_session",    // data_source
-        ],
-    )
+        )
+        .map_err(|e| AppError::Database(format!("准备 Gemini 会话日志语句失败: {e}")))?;
+    stmt.execute(rusqlite::params![
+        request_id,
+        "_gemini_session", // provider_id
+        "gemini",          // app_type
+        model,
+        model, // request_model = model
+        tokens.input,
+        output_tokens,
+        tokens.cached,
+        0i64, // cache_creation_tokens
+        input_cost,
+        output_cost,
+        cache_read_cost,
+        cache_creation_cost,
+        total_cost,
+        0i64,                   // latency_ms
+        Option::<i64>::None,    // first_token_ms
+        200i64,                 // status_code
+        Option::<String>::None, // error_message
+        session_id.map(|s| s.to_string()),
+        Some("gemini_session"), // provider_type
+        1i64,                   // is_streaming
+        "1.0",                  // cost_multiplier
+        created_at,
+        "gemini_session", // data_source
+    ])
     .map_err(|e| AppError::Database(format!("插入 Gemini 会话日志失败: {e}")))?;
 
     // changes() > 0 表示新插入或已更新，== 0 表示值完全相同（无实际变更）

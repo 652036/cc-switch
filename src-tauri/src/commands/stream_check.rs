@@ -6,12 +6,19 @@
 use crate::app_config::AppType;
 use crate::commands::copilot::CopilotAuthState;
 use crate::error::AppError;
+use crate::provider::Provider;
 use crate::services::stream_check::{
     HealthStatus, StreamCheckConfig, StreamCheckResult, StreamCheckService,
 };
 use crate::store::AppState;
+use futures::future::join_all;
+use indexmap::IndexMap;
 use std::collections::HashSet;
+use std::sync::Arc;
 use tauri::State;
+use tokio::sync::Semaphore;
+
+const MAX_CONCURRENT_STREAM_CHECKS: usize = 8;
 
 /// 连通性检查（单个供应商）
 #[tauri::command]
@@ -70,44 +77,97 @@ pub async fn stream_check_all_providers(
         None
     };
 
-    let mut results = Vec::new();
-    for (id, provider) in providers {
-        // Official OAuth providers intentionally have no user-configured probe
-        // target. Never turn their runtime adapter defaults into unauthenticated
-        // network probes against first-party endpoints.
-        if provider.category.as_deref() == Some("official") {
-            continue;
-        }
-        if let Some(ids) = &allowed_ids {
-            if !ids.contains(&id) {
-                continue;
-            }
-        }
+    let checked = check_providers_concurrently(
+        providers,
+        allowed_ids.as_ref(),
+        &app_type,
+        &config,
+        &copilot_state,
+    )
+    .await?;
 
-        let base_url_override =
-            resolve_copilot_base_url_override(&provider, &copilot_state).await?;
-        let result =
-            StreamCheckService::check_with_retry(&app_type, &provider, &config, base_url_override)
-                .await
-                .unwrap_or_else(|e| StreamCheckResult {
-                    status: HealthStatus::Failed,
-                    success: false,
-                    message: e.to_string(),
-                    response_time_ms: None,
-                    http_status: None,
-                    model_used: String::new(),
-                    tested_at: chrono::Utc::now().timestamp(),
-                    retry_count: 0,
-                    error_category: None,
-                });
-
-        let _ = state
-            .db
-            .save_stream_check_log(&id, &provider.name, app_type.as_str(), &result);
-
-        results.push((id, result));
+    if !checked.is_empty() {
+        let log_entries: Vec<(&str, &str, &str, &StreamCheckResult)> = checked
+            .iter()
+            .map(|(id, name, result)| (id.as_str(), name.as_str(), app_type.as_str(), result))
+            .collect();
+        let _ = state.db.save_stream_check_logs(&log_entries);
     }
 
+    Ok(checked
+        .into_iter()
+        .map(|(id, _name, result)| (id, result))
+        .collect())
+}
+
+async fn check_providers_concurrently(
+    providers: IndexMap<String, Provider>,
+    allowed_ids: Option<&HashSet<String>>,
+    app_type: &AppType,
+    config: &StreamCheckConfig,
+    copilot_state: &CopilotAuthState,
+) -> Result<Vec<(String, String, StreamCheckResult)>, AppError> {
+    let eligible: Vec<(String, Provider)> = providers
+        .into_iter()
+        .filter(|(id, provider)| {
+            // Official OAuth providers intentionally have no user-configured probe
+            // target. Never turn their runtime adapter defaults into unauthenticated
+            // network probes against first-party endpoints.
+            if provider.category.as_deref() == Some("official") {
+                return false;
+            }
+            if let Some(ids) = allowed_ids {
+                if !ids.contains(id) {
+                    return false;
+                }
+            }
+            true
+        })
+        .collect();
+
+    if eligible.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let semaphore = Arc::new(Semaphore::new(MAX_CONCURRENT_STREAM_CHECKS));
+    let futures = eligible.into_iter().map(|(id, provider)| {
+        let semaphore = Arc::clone(&semaphore);
+        async move {
+            let _permit = semaphore
+                .acquire_owned()
+                .await
+                .map_err(|e| AppError::Message(format!("stream check semaphore closed: {e}")))?;
+
+            let base_url_override =
+                resolve_copilot_base_url_override(&provider, copilot_state).await?;
+            let result = StreamCheckService::check_with_retry(
+                app_type,
+                &provider,
+                config,
+                base_url_override,
+            )
+            .await
+            .unwrap_or_else(|e| StreamCheckResult {
+                status: HealthStatus::Failed,
+                success: false,
+                message: e.to_string(),
+                response_time_ms: None,
+                http_status: None,
+                model_used: String::new(),
+                tested_at: chrono::Utc::now().timestamp(),
+                retry_count: 0,
+                error_category: None,
+            });
+
+            Ok::<(String, String, StreamCheckResult), AppError>((id, provider.name, result))
+        }
+    });
+
+    let settled = join_all(futures).await;
+    let mut results = Vec::with_capacity(settled.len());
+    for item in settled {
+        results.push(item?);
+    }
     Ok(results)
 }
 
@@ -130,7 +190,7 @@ pub fn save_stream_check_config(
 /// `is_full_url` 的供应商已是完整地址，无需解析。
 async fn resolve_copilot_base_url_override(
     provider: &crate::provider::Provider,
-    copilot_state: &State<'_, CopilotAuthState>,
+    copilot_state: &CopilotAuthState,
 ) -> Result<Option<String>, AppError> {
     let is_copilot = is_copilot_provider(provider);
     let is_full_url = provider
@@ -143,7 +203,7 @@ async fn resolve_copilot_base_url_override(
         return Ok(None);
     }
 
-    let auth_manager = copilot_state.0.read().await;
+    let auth_manager = &copilot_state.0;
     let account_id = provider
         .meta
         .as_ref()
@@ -245,5 +305,115 @@ mod tests {
             provider.meta.as_ref().and_then(|meta| meta.is_full_url),
             Some(true)
         );
+    }
+
+    #[tokio::test]
+    async fn check_providers_concurrently_preserves_order_filters_and_runs_in_parallel() {
+        use super::check_providers_concurrently;
+        use crate::app_config::AppType;
+        use crate::commands::copilot::CopilotAuthState;
+        use crate::proxy::providers::copilot_auth::CopilotAuthManager;
+        use crate::services::stream_check::StreamCheckConfig;
+        use indexmap::IndexMap;
+        use std::collections::HashSet;
+        use std::sync::Arc;
+        use std::time::{Duration, Instant};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let mut servers = Vec::new();
+        for _ in 0..5 {
+            let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+            let addr = listener.local_addr().expect("addr");
+            let handle = tokio::spawn(async move {
+                if let Ok((mut socket, _)) = listener.accept().await {
+                    let mut buf = [0u8; 512];
+                    let _ = socket.read(&mut buf).await;
+                    tokio::time::sleep(Duration::from_millis(150)).await;
+                    let _ = socket
+                        .write_all(
+                            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK",
+                        )
+                        .await;
+                }
+            });
+            servers.push((format!("http://{addr}"), handle));
+        }
+
+        let mut providers = IndexMap::new();
+        // Official provider should be filtered out
+        let mut official = Provider::with_id(
+            "official-1".to_string(),
+            "Official".to_string(),
+            json!({}),
+            None,
+        );
+        official.category = Some("official".to_string());
+        providers.insert("official-1".to_string(), official);
+
+        for (idx, (base_url, _)) in servers.iter().enumerate() {
+            let id = format!("p{idx}");
+            let p = Provider::with_id(
+                id.clone(),
+                format!("Provider {idx}"),
+                json!({
+                    "env": {
+                        "ANTHROPIC_BASE_URL": base_url,
+                        "ANTHROPIC_AUTH_TOKEN": "sk-test"
+                    }
+                }),
+                None,
+            );
+            providers.insert(id, p);
+        }
+
+        // Extra provider excluded by allowed_ids
+        let excluded = Provider::with_id(
+            "excluded".to_string(),
+            "Excluded".to_string(),
+            json!({
+                "env": {
+                    "ANTHROPIC_BASE_URL": "http://127.0.0.1:1",
+                    "ANTHROPIC_AUTH_TOKEN": "sk-test"
+                }
+            }),
+            None,
+        );
+        providers.insert("excluded".to_string(), excluded);
+
+        let allowed: HashSet<String> = (0..5).map(|i| format!("p{i}")).collect();
+        let temp_dir = tempfile::tempdir().expect("tempdir");
+        let copilot_state = CopilotAuthState(Arc::new(CopilotAuthManager::new(
+            temp_dir.path().to_path_buf(),
+        )));
+        let config = StreamCheckConfig {
+            timeout_secs: 3,
+            max_retries: 0,
+            ..StreamCheckConfig::default()
+        };
+
+        let start = Instant::now();
+        let results = check_providers_concurrently(
+            providers,
+            Some(&allowed),
+            &AppType::Claude,
+            &config,
+            &copilot_state,
+        )
+        .await
+        .expect("check_providers_concurrently");
+        let elapsed = start.elapsed();
+
+        for (_, handle) in servers {
+            let _ = handle.await;
+        }
+
+        let ids: Vec<&str> = results.iter().map(|(id, _, _)| id.as_str()).collect();
+        assert_eq!(ids, vec!["p0", "p1", "p2", "p3", "p4"]);
+        assert!(
+            elapsed < Duration::from_millis(650),
+            "5 x 150ms concurrent probes should finish well under 750ms sequential time, took {elapsed:?}"
+        );
+        eprintln!("[bench] check_providers_concurrently (5 x 150ms mock providers): {elapsed:?}");
     }
 }

@@ -194,6 +194,18 @@ pub async fn toggle_mcp_app(
     McpService::toggle_app(&state, &server_id, app_ty, enabled).map_err(|e| e.to_string())
 }
 
+/// 批量切换多个 MCP 服务器在指定应用的启用状态
+#[tauri::command]
+pub async fn bulk_toggle_mcp_app(
+    state: State<'_, AppState>,
+    server_ids: Vec<String>,
+    app: String,
+    enabled: bool,
+) -> Result<Vec<String>, String> {
+    let app_ty = AppType::from_str(&app).map_err(|e| e.to_string())?;
+    McpService::bulk_toggle_app(&state, &server_ids, app_ty, enabled).map_err(|e| e.to_string())
+}
+
 /// 从所有应用导入 MCP 服务器（复用已有的导入逻辑）
 #[tauri::command]
 pub async fn import_mcp_from_apps(state: State<'_, AppState>) -> Result<usize, String> {

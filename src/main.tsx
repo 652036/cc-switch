@@ -5,7 +5,7 @@ import { DatabaseUpgrade } from "./components/DatabaseUpgrade";
 import { UpdateProvider } from "./contexts/UpdateContext";
 import "./index.css";
 // 导入国际化配置
-import i18n from "./i18n";
+import i18n, { i18nReady } from "./i18n";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "@/components/theme-provider";
 import { queryClient } from "@/lib/query";
@@ -86,6 +86,9 @@ try {
 }
 
 async function bootstrap() {
+  // 等待当前活动语言包加载完成，确保错误弹窗与首屏渲染不出现缺失翻译键
+  await i18nReady;
+
   // 启动早期主动查询后端初始化错误，避免事件竞态
   try {
     const initError = (await invoke(

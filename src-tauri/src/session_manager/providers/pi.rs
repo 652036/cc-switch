@@ -62,6 +62,7 @@ struct SessionHeader {
 struct SessionTree {
     header: SessionHeader,
     active_entry_indexes: HashSet<usize>,
+    #[allow(dead_code)]
     summary: SessionSummary,
 }
 
@@ -230,16 +231,37 @@ pub fn scan_sessions() -> Vec<SessionMeta> {
 fn scan_sessions_in_root(root: &Path, layout: SessionLayout) -> Vec<SessionMeta> {
     let mut files = Vec::new();
     collect_jsonl_files(root, layout, &mut files, true);
-    files
-        .into_iter()
-        .filter_map(|path| match parse_session(&path) {
+    let mut seen_paths = HashSet::with_capacity(files.len());
+    let mut sessions = Vec::new();
+    for path in files {
+        let fp = crate::session_manager::cache::file_fingerprint(&path);
+        seen_paths.insert(path.clone());
+        if let Some(fp) = fp {
+            if let Some(cached) =
+                crate::session_manager::cache::get_file_meta(PROVIDER_ID, &path, fp)
+            {
+                if let Some(meta) = cached {
+                    sessions.push(meta);
+                }
+                continue;
+            }
+        }
+        let parsed = match parse_session(&path) {
             Ok(session) => Some(session),
             Err(error) => {
                 log::debug!("Skipping invalid Pi session {}: {error}", path.display());
                 None
             }
-        })
-        .collect()
+        };
+        if let Some(fp) = fp {
+            crate::session_manager::cache::put_file_meta(PROVIDER_ID, path, fp, parsed.clone());
+        }
+        if let Some(session) = parsed {
+            sessions.push(session);
+        }
+    }
+    crate::session_manager::cache::prune_provider_files(PROVIDER_ID, &seen_paths);
+    sessions
 }
 
 pub fn load_messages(path: &Path) -> Result<Vec<SessionMessage>, String> {
@@ -325,9 +347,7 @@ fn parse_session(path: &Path) -> Result<SessionMeta, String> {
         .to_str()
         .ok_or_else(|| "Pi session path is not valid UTF-8".to_string())?
         .to_string();
-    let SessionTree {
-        header, summary, ..
-    } = read_tree(&source)?;
+    let (header, summary) = read_summary(&source)?;
     let title = summary.explicit_name.flatten().or_else(|| {
         summary
             .first_user_message
@@ -355,6 +375,40 @@ fn parse_session(path: &Path) -> Result<SessionMeta, String> {
             crate::session_manager::terminal::shell_escape(&source_path)
         )),
     })
+}
+
+/// Lightweight summary reader for list scans: extracts header and summary fields
+/// without allocating the `parents` map or `active_entry_indexes` set.
+fn read_summary(path: &Path) -> Result<(SessionHeader, SessionSummary), String> {
+    validate_file_size(path)?;
+    let reader = BufReader::new(
+        File::open(path).map_err(|error| format!("Failed to open Pi session: {error}"))?,
+    );
+    let mut header = None;
+    let mut entry_index = 0usize;
+    let mut summary = SessionSummary::default();
+    for line in reader.lines() {
+        let line = line.map_err(|error| format!("Failed to read Pi session: {error}"))?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let Ok(value) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        if header.is_none() {
+            header = Some(parse_header(&value)?);
+            continue;
+        }
+        entry_index += 1;
+        if entry_index > MAX_TREE_ENTRIES {
+            return Err(format!(
+                "Pi session exceeds the {MAX_TREE_ENTRIES}-entry safety limit"
+            ));
+        }
+        update_session_summary(&mut summary, &value);
+    }
+    let header = header.ok_or_else(|| "Pi session has no valid header".to_string())?;
+    Ok((header, summary))
 }
 
 fn read_tree(path: &Path) -> Result<SessionTree, String> {
@@ -1102,5 +1156,30 @@ mod tests {
             SessionLayout::ProjectDirectories
         )
         .expect("delete project session"));
+    }
+
+    #[test]
+    fn read_summary_matches_read_tree_parity() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let path = temp.path().join("branching.jsonl");
+        let lines = vec![
+            r#"{"type":"session","version":3,"id":"pi-parity-1","timestamp":"2026-03-01T10:00:00Z","cwd":"/tmp/pi-proj"}"#,
+            r#"{"type":"message","id":"m1","parentId":null,"timestamp":"2026-03-01T10:00:01Z","message":{"role":"user","content":"First user prompt"}}"#,
+            r#"{"type":"message","id":"m2","parentId":"m1","timestamp":"2026-03-01T10:00:02Z","message":{"role":"assistant","content":"Assistant reply"}}"#,
+            r#"{"type":"session_info","id":"si1","parentId":"m2","timestamp":"2026-03-01T10:00:03Z","name":"Explicit Pi Title"}"#,
+            r#"{"type":"message","id":"m3","parentId":"m1","timestamp":"2026-03-01T10:00:04Z","message":{"role":"user","content":"Branched follow-up"}}"#,
+        ];
+        fs::write(&path, lines.join("\n") + "\n").expect("write");
+
+        let (summary_header, summary) = read_summary(&path).expect("read_summary");
+        let tree = read_tree(&path).expect("read_tree");
+
+        assert_eq!(summary_header.id, tree.header.id);
+        assert_eq!(summary_header.cwd, tree.header.cwd);
+        assert_eq!(summary_header.timestamp, tree.header.timestamp);
+        assert_eq!(summary.explicit_name, tree.summary.explicit_name);
+        assert_eq!(summary.first_user_message, tree.summary.first_user_message);
+        assert_eq!(summary.last_message, tree.summary.last_message);
+        assert_eq!(summary.last_active_at, tree.summary.last_active_at);
     }
 }

@@ -12,6 +12,7 @@ import {
 import type { McpServer } from "@/types";
 
 const toggleAppMock = vi.hoisted(() => vi.fn());
+const bulkToggleAppMock = vi.hoisted(() => vi.fn());
 const upsertServerMock = vi.hoisted(() => vi.fn());
 const deleteServerMock = vi.hoisted(() => vi.fn());
 const importFromAppsMock = vi.hoisted(() => vi.fn());
@@ -19,6 +20,7 @@ const importFromAppsMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api/mcp", () => ({
   mcpApi: {
     toggleApp: toggleAppMock,
+    bulkToggleApp: bulkToggleAppMock,
     upsertUnifiedServer: upsertServerMock,
     deleteUnifiedServer: deleteServerMock,
     importFromApps: importFromAppsMock,
@@ -36,23 +38,22 @@ function createWrapper(queryClient: QueryClient) {
 describe("MCP management mutation hooks", () => {
   beforeEach(() => {
     toggleAppMock.mockReset();
+    bulkToggleAppMock.mockReset();
     upsertServerMock.mockReset();
     deleteServerMock.mockReset();
     importFromAppsMock.mockReset();
   });
 
-  it("runs bulk writes serially and invalidates the list once", async () => {
-    let releaseFirst: (() => void) | undefined;
+  it("runs bulk toggle in a single IPC call and invalidates the list once", async () => {
+    let releaseBulk: ((value: string[]) => void) | undefined;
     let releaseInvalidation: (() => void) | undefined;
-    const firstPending = new Promise<void>((resolve) => {
-      releaseFirst = resolve;
+    const bulkPending = new Promise<string[]>((resolve) => {
+      releaseBulk = resolve;
     });
     const invalidationPending = new Promise<void>((resolve) => {
       releaseInvalidation = resolve;
     });
-    toggleAppMock.mockImplementation(async (serverId: string) => {
-      if (serverId === "alpha") await firstPending;
-    });
+    bulkToggleAppMock.mockImplementation(() => bulkPending);
     const queryClient = new QueryClient({
       defaultOptions: { mutations: { retry: false } },
     });
@@ -72,19 +73,17 @@ describe("MCP management mutation hooks", () => {
       });
     });
 
-    await waitFor(() => expect(toggleAppMock).toHaveBeenCalledTimes(1));
-    releaseFirst?.();
-    await waitFor(() => expect(toggleAppMock).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(bulkToggleAppMock).toHaveBeenCalledTimes(1));
+    releaseBulk?.(["alpha", "beta"]);
     await waitFor(() => expect(invalidateSpy).toHaveBeenCalledTimes(1));
     expect(result.current.isPending).toBe(true);
     releaseInvalidation?.();
-    await act(async () => {
-      await mutation;
-    });
+    const resolved = await act(async () => await mutation);
 
-    expect(toggleAppMock.mock.calls).toEqual([
-      ["alpha", "claude", true],
-      ["beta", "claude", true],
+    expect(resolved).toEqual({ succeeded: ["alpha", "beta"], failed: [] });
+    expect(toggleAppMock).not.toHaveBeenCalled();
+    expect(bulkToggleAppMock.mock.calls).toEqual([
+      [["alpha", "beta"], "claude", true],
     ]);
     expect(invalidateSpy).toHaveBeenCalledTimes(1);
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["mcp", "all"] });

@@ -114,6 +114,72 @@ impl Database {
         .map_err(|e| AppError::Database(e.to_string()))
     }
 
+    /// Atomically update one application's flag for multiple server IDs in a single
+    /// SQLite transaction and return the updated authoritative rows.
+    pub fn update_mcp_servers_app_enabled_batch(
+        &self,
+        ids: &[String],
+        app: &AppType,
+        enabled: bool,
+    ) -> Result<Vec<McpServer>, AppError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let conn = lock_conn!(self.conn);
+        let column = match app {
+            AppType::Claude => Some("enabled_claude"),
+            AppType::Codex => Some("enabled_codex"),
+            AppType::Gemini => Some("enabled_gemini"),
+            AppType::GrokBuild => Some("enabled_grokbuild"),
+            AppType::OpenCode => Some("enabled_opencode"),
+            AppType::Hermes => Some("enabled_hermes"),
+            AppType::ClaudeDesktop | AppType::OpenClaw | AppType::Pi => None,
+        };
+
+        let tx = conn
+            .unchecked_transaction()
+            .map_err(|e| AppError::Database(e.to_string()))?;
+
+        let mut updated = Vec::with_capacity(ids.len());
+        {
+            let mut update_stmt = if let Some(col) = column {
+                Some(
+                    tx.prepare(&format!("UPDATE mcp_servers SET {col} = ?1 WHERE id = ?2"))
+                        .map_err(|e| AppError::Database(e.to_string()))?,
+                )
+            } else {
+                None
+            };
+            let mut select_stmt = tx
+                .prepare(&format!("{MCP_SERVER_SELECT} WHERE id = ?1"))
+                .map_err(|e| AppError::Database(e.to_string()))?;
+
+            for id in ids {
+                if let Some(stmt) = update_stmt.as_mut() {
+                    let affected = stmt
+                        .execute(params![enabled, id])
+                        .map_err(|e| AppError::Database(e.to_string()))?;
+                    if affected == 0 {
+                        continue;
+                    }
+                }
+                if let Some(server) = select_stmt
+                    .query_row(params![id], |row| {
+                        row_to_mcp_server(row).map(|(_, server)| server)
+                    })
+                    .optional()
+                    .map_err(|e| AppError::Database(e.to_string()))?
+                {
+                    updated.push(server);
+                }
+            }
+        }
+
+        tx.commit().map_err(|e| AppError::Database(e.to_string()))?;
+        Ok(updated)
+    }
+
     /// 保存 MCP 服务器
     pub fn save_mcp_server(&self, server: &McpServer) -> Result<(), AppError> {
         let conn = lock_conn!(self.conn);

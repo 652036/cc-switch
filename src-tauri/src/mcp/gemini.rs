@@ -118,14 +118,7 @@ pub fn sync_single_server_to_gemini(
     if !should_sync_gemini_mcp() {
         return Ok(());
     }
-    // 读取现有的 MCP 配置
-    let mut current = crate::gemini_mcp::read_mcp_servers_map()?;
-
-    // 添加/更新当前服务器
-    current.insert(id.to_string(), server_spec.clone());
-
-    // 写回
-    crate::gemini_mcp::set_mcp_servers_map(&current)
+    crate::gemini_mcp::patch_mcp_servers_map(&[(id, server_spec)], &[]).map(|_| ())
 }
 
 /// 从 Gemini live 配置中移除单个 MCP 服务器
@@ -133,12 +126,24 @@ pub fn remove_server_from_gemini(id: &str) -> Result<(), AppError> {
     if !should_sync_gemini_mcp() {
         return Ok(());
     }
-    // 读取现有的 MCP 配置
-    let mut current = crate::gemini_mcp::read_mcp_servers_map()?;
+    crate::gemini_mcp::patch_mcp_servers_map(&[], &[id]).map(|_| ())
+}
 
-    // 移除指定服务器
-    current.remove(id);
-
-    // 写回
-    crate::gemini_mcp::set_mcp_servers_map(&current)
+/// 批量将受管 MCP 服务器投影到 Gemini live 配置（单次读、单次原子写，无变更跳过写盘）
+pub fn project_servers_to_gemini(
+    servers: &indexmap::IndexMap<String, crate::app_config::McpServer>,
+) -> Result<(), AppError> {
+    if !should_sync_gemini_mcp() {
+        return Ok(());
+    }
+    let mut upserts: Vec<(&str, &Value)> = Vec::new();
+    let mut removes: Vec<&str> = Vec::new();
+    for server in servers.values() {
+        if server.apps.gemini {
+            upserts.push((server.id.as_str(), &server.server));
+        } else {
+            removes.push(server.id.as_str());
+        }
+    }
+    crate::gemini_mcp::patch_mcp_servers_map(&upserts, &removes).map(|_| ())
 }

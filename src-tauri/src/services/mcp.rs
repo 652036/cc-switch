@@ -223,26 +223,49 @@ impl McpService {
     }
 
     fn project_servers_to_app(
-        state: &AppState,
+        _state: &AppState,
         servers: &IndexMap<String, McpServer>,
         app: &AppType,
     ) -> Result<(), AppError> {
-        if matches!(
-            app,
-            AppType::OpenClaw | AppType::ClaudeDesktop | AppType::Pi
-        ) {
-            return Ok(());
+        match app {
+            AppType::Claude => mcp::project_servers_to_claude(servers),
+            AppType::Codex => mcp::project_servers_to_codex(servers),
+            AppType::Gemini => mcp::project_servers_to_gemini(servers),
+            AppType::GrokBuild => mcp::project_servers_to_grokbuild(servers),
+            AppType::OpenCode => mcp::project_servers_to_opencode(servers),
+            AppType::Hermes => mcp::project_servers_to_hermes(servers),
+            AppType::OpenClaw | AppType::ClaudeDesktop | AppType::Pi => Ok(()),
+        }
+    }
+
+    /// 批量切换多个 MCP 服务器在指定应用的启用状态（单事务 + 单次批量配置投影）
+    pub fn bulk_toggle_app(
+        state: &AppState,
+        server_ids: &[String],
+        app: AppType,
+        enabled: bool,
+    ) -> Result<Vec<String>, AppError> {
+        if server_ids.is_empty() {
+            return Ok(Vec::new());
         }
 
-        for server in servers.values() {
-            if server.apps.is_enabled_for(app) {
-                Self::sync_server_to_app(state, server, app)?;
-            } else {
-                Self::remove_server_from_app(state, &server.id, app)?;
-            }
+        let updated_servers = state
+            .db
+            .update_mcp_servers_app_enabled_batch(server_ids, &app, enabled)?;
+        if updated_servers.is_empty() {
+            return Ok(Vec::new());
         }
 
-        Ok(())
+        let mut subset: IndexMap<String, McpServer> =
+            IndexMap::with_capacity(updated_servers.len());
+        let mut succeeded = Vec::with_capacity(updated_servers.len());
+        for server in updated_servers {
+            succeeded.push(server.id.clone());
+            subset.insert(server.id.clone(), server);
+        }
+
+        Self::project_servers_to_app(state, &subset, &app)?;
+        Ok(succeeded)
     }
 
     // ========================================================================
@@ -283,14 +306,14 @@ impl McpService {
     #[deprecated(since = "3.7.0", note = "Use sync_all_enabled instead")]
     pub fn sync_enabled(state: &AppState, app: AppType) -> Result<(), AppError> {
         let servers = Self::get_all_servers(state)?;
-
-        for server in servers.values() {
-            if server.apps.is_enabled_for(&app) {
-                Self::sync_server_to_app(state, server, &app)?;
-            }
+        let enabled_only: IndexMap<String, McpServer> = servers
+            .into_iter()
+            .filter(|(_, server)| server.apps.is_enabled_for(&app))
+            .collect();
+        if enabled_only.is_empty() {
+            return Ok(());
         }
-
-        Ok(())
+        Self::project_servers_to_app(state, &enabled_only, &app)
     }
 
     /// 从 Claude 导入 MCP（v3.7.0 已更新为统一结构）
