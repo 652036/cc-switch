@@ -15,7 +15,7 @@ export function LanguageSettings({ value, onChange }: LanguageSettingsProps) {
   return (
     <section className="space-y-2">
       <header className="space-y-1">
-        <h3 className="text-sm font-medium">{t("settings.language")}</h3>
+        <h2 className="text-sm font-medium">{t("settings.language")}</h2>
         <p className="text-xs text-muted-foreground">
           {t("settings.languageHint")}
         </p>

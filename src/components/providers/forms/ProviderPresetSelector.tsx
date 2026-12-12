@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Label } from "@/components/ui/label";
-import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { StatusRegion } from "@/components/ui/status-region";
 import { ClaudeIcon, CodexIcon, GeminiIcon } from "@/components/BrandIcons";
 import {
   ArrowUpAZ,
@@ -342,11 +343,9 @@ export function ProviderPresetSelector({
               autoFocus
             />
           )}
-          <Button
-            type="button"
+          <IconButton
             variant="ghost"
-            size="icon"
-            aria-label={t("providerPreset.searchAriaLabel", {
+            label={t("providerPreset.searchAriaLabel", {
               defaultValue: "Search provider presets",
             })}
             aria-pressed={searchOpen}
@@ -364,13 +363,11 @@ export function ProviderPresetSelector({
             }
           >
             <Search className="size-4" />
-          </Button>
+          </IconButton>
 
-          <Button
-            type="button"
+          <IconButton
             variant="ghost"
-            size="icon"
-            aria-label={t("providerPreset.sortAriaLabel", {
+            label={t("providerPreset.sortAriaLabel", {
               defaultValue: "Toggle preset sorting",
             })}
             aria-pressed={sortMode === PresetSortMode.NameAsc}
@@ -391,7 +388,7 @@ export function ProviderPresetSelector({
             }
           >
             <ArrowUpAZ className="size-4" />
-          </Button>
+          </IconButton>
         </div>
       </div>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2">
@@ -409,11 +406,11 @@ export function ProviderPresetSelector({
         </button>
 
         {visiblePresetEntries.length === 0 && (
-          <div className="col-span-full rounded-md border border-dashed border-border-default px-3 py-2 text-xs text-muted-foreground">
+          <StatusRegion className="col-span-full rounded-md border border-dashed border-border-default px-3 py-2 text-xs text-muted-foreground">
             {t("providerPreset.noSearchResults", {
               defaultValue: "No matching presets.",
             })}
-          </div>
+          </StatusRegion>
         )}
 
         {visiblePresetEntries.map((entry) => {

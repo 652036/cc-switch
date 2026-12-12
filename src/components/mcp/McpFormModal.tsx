@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from "react";
+import React, { useMemo, useState, useEffect, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Save, Plus, AlertCircle, ChevronDown, ChevronUp } from "lucide-react";
@@ -45,6 +45,16 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
   defaultEnabledApps = ["claude", "codex", "gemini", "grokbuild"],
 }) => {
   const { t } = useTranslation();
+  const idPrefix = useId();
+  const titleInputId = `${idPrefix}-title`;
+  const titleErrorId = `${idPrefix}-title-error`;
+  const nameInputId = `${idPrefix}-name`;
+  const descriptionInputId = `${idPrefix}-description`;
+  const tagsInputId = `${idPrefix}-tags`;
+  const homepageInputId = `${idPrefix}-homepage`;
+  const docsInputId = `${idPrefix}-docs`;
+  const configLabelId = `${idPrefix}-config-label`;
+  const configErrorId = `${idPrefix}-config-error`;
   const { formatTomlError, validateTomlConfig, validateJsonConfig } =
     useMcpValidation();
 
@@ -493,30 +503,47 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
             {/* ID (标题) */}
             <div>
               <div className="flex items-center justify-between mb-2">
-                <label className="block text-sm font-medium text-foreground">
+                <label
+                  htmlFor={titleInputId}
+                  className="block text-sm font-medium text-foreground"
+                >
                   {t("mcp.form.title")} <span className="text-red-500">*</span>
                 </label>
                 {!isEditing && idError && (
-                  <span className="text-xs text-red-500 dark:text-red-400">
+                  <span
+                    id={titleErrorId}
+                    role="alert"
+                    aria-atomic="true"
+                    className="text-xs text-red-500 dark:text-red-400"
+                  >
                     {idError}
                   </span>
                 )}
               </div>
               <Input
+                id={titleInputId}
                 type="text"
                 placeholder={t("mcp.form.titlePlaceholder")}
                 value={formId}
                 onChange={(e) => handleIdChange(e.target.value)}
                 disabled={isEditing}
+                aria-invalid={!isEditing && Boolean(idError)}
+                aria-describedby={
+                  !isEditing && idError ? titleErrorId : undefined
+                }
               />
             </div>
 
             {/* Name */}
             <div>
-              <label className="block text-sm font-medium text-foreground mb-2">
+              <label
+                htmlFor={nameInputId}
+                className="block text-sm font-medium text-foreground mb-2"
+              >
                 {t("mcp.form.name")}
               </label>
               <Input
+                id={nameInputId}
                 type="text"
                 placeholder={t("mcp.form.namePlaceholder")}
                 value={formName}
@@ -648,10 +675,14 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
             {showMetadata && (
               <>
                 <div>
-                  <label className="block text-sm font-medium text-foreground mb-2">
+                  <label
+                    htmlFor={descriptionInputId}
+                    className="block text-sm font-medium text-foreground mb-2"
+                  >
                     {t("mcp.form.description")}
                   </label>
                   <Input
+                    id={descriptionInputId}
                     type="text"
                     placeholder={t("mcp.form.descriptionPlaceholder")}
                     value={formDescription}
@@ -660,10 +691,14 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-foreground mb-2">
+                  <label
+                    htmlFor={tagsInputId}
+                    className="block text-sm font-medium text-foreground mb-2"
+                  >
                     {t("mcp.form.tags")}
                   </label>
                   <Input
+                    id={tagsInputId}
                     type="text"
                     placeholder={t("mcp.form.tagsPlaceholder")}
                     value={formTags}
@@ -672,10 +707,14 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-foreground mb-2">
+                  <label
+                    htmlFor={homepageInputId}
+                    className="block text-sm font-medium text-foreground mb-2"
+                  >
                     {t("mcp.form.homepage")}
                   </label>
                   <Input
+                    id={homepageInputId}
                     type="text"
                     placeholder={t("mcp.form.homepagePlaceholder")}
                     value={formHomepage}
@@ -684,10 +723,14 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-foreground mb-2">
+                  <label
+                    htmlFor={docsInputId}
+                    className="block text-sm font-medium text-foreground mb-2"
+                  >
                     {t("mcp.form.docs")}
                   </label>
                   <Input
+                    id={docsInputId}
                     type="text"
                     placeholder={t("mcp.form.docsPlaceholder")}
                     value={formDocs}
@@ -701,7 +744,10 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
           {/* 下半部分：JSON 配置编辑器 - 自适应剩余高度 */}
           <div className="glass rounded-xl p-6 border border-white/10 flex flex-col flex-1 min-h-0">
             <div className="flex items-center justify-between mb-4 flex-shrink-0">
-              <label className="text-sm font-medium text-foreground">
+              <label
+                id={configLabelId}
+                className="text-sm font-medium text-foreground"
+              >
                 {useToml ? t("mcp.form.tomlConfig") : t("mcp.form.jsonConfig")}
               </label>
               {(isEditing || selectedPreset === -1) && (
@@ -719,6 +765,9 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
                 <JsonEditor
                   value={formConfig}
                   onChange={handleConfigChange}
+                  ariaLabelledBy={configLabelId}
+                  ariaInvalid={Boolean(configError)}
+                  ariaDescribedBy={configError ? configErrorId : undefined}
                   placeholder={
                     useToml
                       ? t("mcp.form.tomlPlaceholder")
@@ -732,8 +781,13 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
                 />
               </div>
               {configError && (
-                <div className="flex items-center gap-2 mt-2 text-red-500 dark:text-red-400 text-sm flex-shrink-0">
-                  <AlertCircle size={16} />
+                <div
+                  id={configErrorId}
+                  role="alert"
+                  aria-atomic="true"
+                  className="flex items-center gap-2 mt-2 text-red-500 dark:text-red-400 text-sm flex-shrink-0"
+                >
+                  <AlertCircle size={16} aria-hidden="true" />
                   <span>{configError}</span>
                 </div>
               )}

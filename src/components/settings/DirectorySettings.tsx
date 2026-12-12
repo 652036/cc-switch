@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { FolderSearch, Undo2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/button";
 import { useTranslation } from "react-i18next";
 import type { AppId } from "@/lib/api";
 import type { ResolvedDirectories } from "@/hooks/useSettings";
@@ -65,24 +65,22 @@ export function DirectorySettings({
             className="text-xs"
             onChange={(event) => onAppConfigChange(event.target.value)}
           />
-          <Button
-            type="button"
+          <IconButton
             variant="outline"
-            size="icon"
             onClick={onBrowseAppConfig}
+            label={t("settings.browseDirectory")}
             title={t("settings.browseDirectory")}
           >
             <FolderSearch className="h-4 w-4" />
-          </Button>
-          <Button
-            type="button"
+          </IconButton>
+          <IconButton
             variant="outline"
-            size="icon"
             onClick={onResetAppConfig}
+            label={t("settings.resetDefault")}
             title={t("settings.resetDefault")}
           >
             <Undo2 className="h-4 w-4" />
-          </Button>
+          </IconButton>
         </div>
       </section>
 
@@ -231,24 +229,22 @@ function DirectoryInput({
           className="text-xs"
           onChange={(event) => onChange(event.target.value)}
         />
-        <Button
-          type="button"
+        <IconButton
           variant="outline"
-          size="icon"
           onClick={onBrowse}
+          label={t("settings.browseDirectory")}
           title={t("settings.browseDirectory")}
         >
           <FolderSearch className="h-4 w-4" />
-        </Button>
-        <Button
-          type="button"
+        </IconButton>
+        <IconButton
           variant="outline"
-          size="icon"
           onClick={onReset}
+          label={t("settings.resetDefault")}
           title={t("settings.resetDefault")}
         >
           <Undo2 className="h-4 w-4" />
-        </Button>
+        </IconButton>
       </div>
     </div>
   );

@@ -22,7 +22,7 @@ import { FullScreenPanel } from "@/components/common/FullScreenPanel";
 import { ListItemRow } from "@/components/common/ListItemRow";
 import { ManagementListSearch } from "@/components/common/ManagementListSearch";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import {
   Collapsible,
   CollapsibleContent,
@@ -334,20 +334,19 @@ function PiInstructionFileCard({
         </button>
 
         {query.isError && (
-          <Button
-            type="button"
+          <IconButton
             variant="ghost"
-            size="icon"
             className="mr-3 shrink-0"
             onClick={() => void query.refetch()}
             disabled={query.isFetching}
+            label={t("common.refresh")}
             title={t("common.refresh")}
           >
             <RefreshCw
               className={cn("h-4 w-4", query.isFetching && "animate-spin")}
               aria-hidden="true"
             />
-          </Button>
+          </IconButton>
         )}
       </div>
 
@@ -745,16 +744,15 @@ export const PiPromptTemplates = forwardRef<PiPromptTemplatesHandle>(
                           aria-hidden="true"
                         />
                       </button>
-                      <Button
-                        type="button"
+                      <IconButton
                         variant="ghost"
-                        size="icon"
                         className="shrink-0 hover:text-destructive"
                         onClick={() => setPendingDelete(template)}
+                        label={t("common.delete")}
                         title={t("common.delete")}
                       >
                         <Trash2 className="h-4 w-4" aria-hidden="true" />
-                      </Button>
+                      </IconButton>
                     </ListItemRow>
                   );
                 })}

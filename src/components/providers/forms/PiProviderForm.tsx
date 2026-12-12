@@ -11,7 +11,7 @@ import {
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import {
   Form,
   FormField,
@@ -1553,12 +1553,10 @@ export function PiProviderForm({
                     return (
                       <div key={model.key} className="space-y-2">
                         <div className="flex items-center gap-2">
-                          <Button
-                            type="button"
+                          <IconButton
                             variant="ghost"
-                            size="icon"
                             onClick={() => toggleModelDetails(model.key)}
-                            aria-label={t("pi.form.toggleModelDetails", {
+                            label={t("pi.form.toggleModelDetails", {
                               defaultValue: "展开或收起模型详情",
                             })}
                             className="h-9 w-9 shrink-0"
@@ -1568,7 +1566,7 @@ export function PiProviderForm({
                                 isExpanded ? "rotate-90" : ""
                               }`}
                             />
-                          </Button>
+                          </IconButton>
                           <div className="flex min-w-0 flex-1 gap-1">
                             <Input
                               id={`pi-model-id-${model.key}`}
@@ -1602,16 +1600,14 @@ export function PiProviderForm({
                             required={!isEdit || model.hasName}
                             className="min-w-0 flex-1"
                           />
-                          <Button
-                            type="button"
+                          <IconButton
                             variant="ghost"
-                            size="icon"
                             onClick={() => removeModel(model.key)}
-                            aria-label={t("pi.form.removeModel")}
+                            label={t("pi.form.removeModel")}
                             className="h-9 w-9 shrink-0 text-muted-foreground hover:text-destructive"
                           >
                             <Trash2 className="h-4 w-4" />
-                          </Button>
+                          </IconButton>
                         </div>
 
                         {isExpanded && (

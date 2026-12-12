@@ -12,7 +12,11 @@ import { BackupListSection } from "@/components/settings/BackupListSection";
 import { LogConfigPanel } from "@/components/settings/LogConfigPanel";
 import { TerminalSettings } from "@/components/settings/TerminalSettings";
 import { WebdavSyncSection } from "@/components/settings/WebdavSyncSection";
-import { IconButton } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
+import JsonEditor from "@/components/JsonEditor";
+import { GlobalProxySettings } from "@/components/settings/GlobalProxySettings";
+import { RectifierConfigPanel } from "@/components/settings/RectifierConfigPanel";
+import McpWizardModal from "@/components/mcp/McpWizardModal";
 import {
   Select,
   SelectContent,
@@ -98,6 +102,16 @@ export function _typecheckAccessibleNameContracts() {
       <IconButton>
         <Search />
       </IconButton>
+      {/* @ts-expect-error Button forbids icon sizes; use IconButton */}
+      <Button size="icon">
+        <Search />
+      </Button>
+      {/* @ts-expect-error Button forbids icon-xs size; use IconButton */}
+      <Button size="icon-xs">
+        <Search />
+      </Button>
+      {/* @ts-expect-error JsonEditor requires ariaLabel or ariaLabelledBy */}
+      <JsonEditor value="{}" onChange={() => {}} />
       <Select value="a">
         {/* @ts-expect-error SelectTrigger requires aria-label or aria-labelledby */}
         <SelectTrigger>
@@ -349,5 +363,88 @@ describe("Shared UI primitives accessible name contracts", () => {
       "aria-hidden",
       "true",
     );
+  });
+
+  it("GlobalProxySettings password visibility toggle is keyboard-reachable and named", async () => {
+    const user = userEvent.setup();
+
+    render(withQueryClient(<GlobalProxySettings />));
+
+    const toggleButton = await screen.findByRole("button", {
+      name: "Show password",
+    });
+    expect(toggleButton).not.toHaveAttribute("tabindex", "-1");
+
+    await user.click(toggleButton);
+    expect(
+      screen.getByRole("button", { name: "Hide password" }),
+    ).toBeInTheDocument();
+  });
+
+  it("RectifierConfigPanel pairs all 8 switches with accessible labels and descriptions", async () => {
+    vi.spyOn(settingsApi, "getRectifierConfig").mockResolvedValue({
+      enabled: true,
+      requestThinkingSignature: true,
+      requestThinkingBudget: true,
+      requestMediaFallback: true,
+      requestMediaHeuristic: true,
+    });
+    vi.spyOn(settingsApi, "getOptimizerConfig").mockResolvedValue({
+      enabled: true,
+      thinkingOptimizer: true,
+      cacheInjection: true,
+    });
+
+    render(<RectifierConfigPanel />);
+
+    const enabledSwitch = await screen.findByRole("switch", {
+      name: "settings.advanced.rectifier.enabled",
+    });
+    expect(enabledSwitch).toHaveAttribute("aria-describedby");
+
+    const switches = screen.getAllByRole("switch");
+    expect(switches).toHaveLength(8);
+    for (const sw of switches) {
+      expect(sw.id).toBeTruthy();
+    }
+  });
+
+  it("WebdavSyncSection pairs inputs with explicit labels and hints", () => {
+    render(withQueryClient(<WebdavSyncSection />));
+
+    expect(
+      screen.getByLabelText("settings.webdavSync.baseUrl"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByLabelText("settings.webdavSync.username"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByLabelText("settings.webdavSync.password"),
+    ).toBeInTheDocument();
+    const remoteRoot = screen.getByLabelText("settings.webdavSync.remoteRoot");
+    expect(remoteRoot).toHaveAttribute("aria-describedby");
+    const profile = screen.getByLabelText("settings.webdavSync.profile");
+    expect(profile).toHaveAttribute("aria-describedby");
+  });
+
+  it("McpWizardModal groups type radios in a fieldset with legend and labels all fields", () => {
+    render(
+      <McpWizardModal isOpen={true} onClose={vi.fn()} onApply={vi.fn()} />,
+    );
+
+    const group = screen.getByRole("group", { name: /mcp\.wizard\.type/ });
+    expect(group.tagName).toBe("FIELDSET");
+    const radios = screen.getAllByRole("radio");
+    expect(radios).toHaveLength(3);
+    const sharedName = radios[0].getAttribute("name");
+    expect(sharedName).toBeTruthy();
+    for (const radio of radios) {
+      expect(radio).toHaveAttribute("name", sharedName);
+    }
+
+    expect(screen.getByLabelText(/mcp\.form\.title/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/mcp\.wizard\.command/)).toBeInTheDocument();
+    expect(screen.getByLabelText("mcp.wizard.args")).toBeInTheDocument();
+    expect(screen.getByLabelText("mcp.wizard.env")).toBeInTheDocument();
   });
 });

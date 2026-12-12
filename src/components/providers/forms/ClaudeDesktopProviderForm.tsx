@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Download, Loader2, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Form,
@@ -1278,10 +1278,9 @@ export function ClaudeDesktopProviderForm({
                               defaultValue: "1M",
                             })}
                           </label>
-                          <Button
-                            type="button"
+                          <IconButton
                             variant="ghost"
-                            size="icon"
+                            label={t("common.delete")}
                             onClick={() =>
                               setRoutes((current) =>
                                 current.filter((_, i) => i !== index),
@@ -1289,7 +1288,7 @@ export function ClaudeDesktopProviderForm({
                             }
                           >
                             <Trash2 className="h-4 w-4" />
-                          </Button>
+                          </IconButton>
                         </div>
                       ))}
                     </div>

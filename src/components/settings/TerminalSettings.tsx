@@ -92,9 +92,9 @@ export function TerminalSettings({ value, onChange }: TerminalSettingsProps) {
   return (
     <section className="space-y-2">
       <header className="space-y-1">
-        <h3 id={headingId} className="text-sm font-medium">
+        <h2 id={headingId} className="text-sm font-medium">
           {t("settings.terminal.title")}
-        </h3>
+        </h2>
         <p className="text-xs text-muted-foreground">
           {t("settings.terminal.description")}
         </p>
