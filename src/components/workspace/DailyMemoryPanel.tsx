@@ -9,8 +9,9 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Calendar, Trash2, Plus, Search, X, FolderOpen } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { StatusRegion } from "@/components/ui/status-region";
 import { FullScreenPanel } from "@/components/common/FullScreenPanel";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import MarkdownEditor from "@/components/MarkdownEditor";
@@ -314,13 +315,9 @@ const DailyMemoryPanel: React.FC<DailyMemoryPanelProps> = ({
           }
         >
           {loadingContent ? (
-            <div
-              role="status"
-              aria-live="polite"
-              className="flex items-center justify-center h-64 text-muted-foreground"
-            >
+            <StatusRegion className="flex items-center justify-center h-64 text-muted-foreground">
               {t("prompts.loading")}
-            </div>
+            </StatusRegion>
           ) : (
             <MarkdownEditor
               ariaLabel={t("workspace.editing", { filename: editingFile })}
@@ -366,15 +363,15 @@ const DailyMemoryPanel: React.FC<DailyMemoryPanelProps> = ({
               <FolderOpen className="w-3.5 h-3.5" />
             </p>
             <div className="flex items-center gap-1.5">
-              <Button
+              <IconButton
                 variant="ghost"
-                size="icon"
                 className="h-8 w-8"
                 onClick={isSearchOpen ? closeSearch : openSearch}
+                label={t("workspace.dailyMemory.searchScopeHint")}
                 title={t("workspace.dailyMemory.searchScopeHint")}
               >
                 <Search className="w-4 h-4" />
-              </Button>
+              </IconButton>
               <Button
                 variant="outline"
                 size="sm"
@@ -408,12 +405,15 @@ const DailyMemoryPanel: React.FC<DailyMemoryPanelProps> = ({
                       className="pl-8 pr-8 h-8 text-sm"
                     />
                     {searchTerm && (
-                      <button
+                      <IconButton
+                        variant="ghost"
+                        size="icon-xs"
+                        label={t("common.clear")}
                         onClick={() => handleSearchChange("")}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                        className="absolute right-1 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
                       >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
+                        <X className="w-3.5 h-3.5" aria-hidden="true" />
+                      </IconButton>
                     )}
                   </div>
                   <Button
@@ -433,108 +433,118 @@ const DailyMemoryPanel: React.FC<DailyMemoryPanelProps> = ({
           {isActiveSearch ? (
             // --- Search results ---
             searching ? (
-              <div className="flex items-center justify-center h-48 text-muted-foreground">
+              <StatusRegion className="flex items-center justify-center h-48 text-muted-foreground">
                 {t("workspace.dailyMemory.searching")}
-              </div>
+              </StatusRegion>
             ) : searchResults.length === 0 ? (
-              <div className="flex flex-col items-center justify-center h-48 text-muted-foreground gap-3 border-2 border-dashed border-border rounded-xl">
-                <Search className="w-10 h-10 opacity-40" />
+              <StatusRegion className="flex flex-col items-center justify-center h-48 text-muted-foreground gap-3 border-2 border-dashed border-border rounded-xl">
+                <Search className="w-10 h-10 opacity-40" aria-hidden="true" />
                 <p className="text-sm">
                   {t("workspace.dailyMemory.noSearchResults")}
                 </p>
-              </div>
+              </StatusRegion>
             ) : (
               <div className="space-y-2">
                 {searchResults.map((result) => (
-                  <button
+                  <div
                     key={result.filename}
-                    onClick={() => openFile(result.filename)}
-                    className="w-full flex items-start gap-3 p-4 rounded-xl border border-border bg-card hover:bg-accent/50 transition-colors text-left group"
+                    className="relative flex items-start rounded-xl border border-border bg-card hover:bg-accent/50 transition-colors group"
                   >
-                    <div className="mt-0.5 text-muted-foreground group-hover:text-foreground transition-colors">
-                      <Calendar className="w-4 h-4" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium text-sm text-foreground">
-                          {result.date}
-                        </span>
-                        <span className="text-xs text-muted-foreground">
-                          {formatFileSize(result.sizeBytes)}
-                        </span>
-                        {result.matchCount > 0 && (
-                          <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-primary/10 text-primary font-medium">
-                            {t("workspace.dailyMemory.matchCount", {
-                              count: result.matchCount,
-                            })}
+                    <button
+                      type="button"
+                      onClick={() => openFile(result.filename)}
+                      className="flex-1 min-w-0 flex items-start gap-3 p-4 pr-11 text-left rounded-xl"
+                    >
+                      <div className="mt-0.5 text-muted-foreground group-hover:text-foreground transition-colors">
+                        <Calendar className="w-4 h-4" aria-hidden="true" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium text-sm text-foreground">
+                            {result.date}
                           </span>
+                          <span className="text-xs text-muted-foreground">
+                            {formatFileSize(result.sizeBytes)}
+                          </span>
+                          {result.matchCount > 0 && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-primary/10 text-primary font-medium">
+                              {t("workspace.dailyMemory.matchCount", {
+                                count: result.matchCount,
+                              })}
+                            </span>
+                          )}
+                        </div>
+                        {result.snippet && (
+                          <p className="text-xs text-muted-foreground mt-1 line-clamp-2 whitespace-pre-line">
+                            {result.snippet}
+                          </p>
                         )}
                       </div>
-                      {result.snippet && (
-                        <p className="text-xs text-muted-foreground mt-1 line-clamp-2 whitespace-pre-line">
-                          {result.snippet}
-                        </p>
-                      )}
-                    </div>
-                    <div
-                      className="opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setDeletingFile(result.filename);
-                      }}
+                    </button>
+                    <IconButton
+                      variant="ghost"
+                      size="icon-xs"
+                      label={t("common.delete")}
+                      className="absolute right-3 top-3 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity text-muted-foreground hover:text-destructive"
+                      onClick={() => setDeletingFile(result.filename)}
                     >
-                      <Trash2 className="w-4 h-4 text-muted-foreground hover:text-destructive transition-colors" />
-                    </div>
-                  </button>
+                      <Trash2 className="w-4 h-4" aria-hidden="true" />
+                    </IconButton>
+                  </div>
                 ))}
               </div>
             )
           ) : // --- Normal file list ---
           loadingList ? (
-            <div className="flex items-center justify-center h-48 text-muted-foreground">
+            <StatusRegion className="flex items-center justify-center h-48 text-muted-foreground">
               {t("prompts.loading")}
-            </div>
+            </StatusRegion>
           ) : files.length === 0 ? (
             <div className="flex flex-col items-center justify-center h-48 text-muted-foreground gap-3">
-              <Calendar className="w-10 h-10 opacity-40" />
+              <Calendar className="w-10 h-10 opacity-40" aria-hidden="true" />
               <p className="text-sm">{t("workspace.dailyMemory.empty")}</p>
             </div>
           ) : (
             <div className="space-y-2">
               {files.map((file) => (
-                <button
+                <div
                   key={file.filename}
-                  onClick={() => openFile(file.filename)}
-                  className="w-full flex items-start gap-3 p-4 rounded-xl border border-border bg-card hover:bg-accent/50 transition-colors text-left group"
+                  className="relative flex items-start rounded-xl border border-border bg-card hover:bg-accent/50 transition-colors group"
                 >
-                  <div className="mt-0.5 text-muted-foreground group-hover:text-foreground transition-colors">
-                    <Calendar className="w-4 h-4" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="font-medium text-sm text-foreground">
-                        {file.date}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {formatFileSize(file.sizeBytes)}
-                      </span>
-                    </div>
-                    {file.preview && (
-                      <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
-                        {file.preview}
-                      </p>
-                    )}
-                  </div>
-                  <div
-                    className="opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setDeletingFile(file.filename);
-                    }}
+                  <button
+                    type="button"
+                    onClick={() => openFile(file.filename)}
+                    className="flex-1 min-w-0 flex items-start gap-3 p-4 pr-11 text-left rounded-xl"
                   >
-                    <Trash2 className="w-4 h-4 text-muted-foreground hover:text-destructive transition-colors" />
-                  </div>
-                </button>
+                    <div className="mt-0.5 text-muted-foreground group-hover:text-foreground transition-colors">
+                      <Calendar className="w-4 h-4" aria-hidden="true" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium text-sm text-foreground">
+                          {file.date}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          {formatFileSize(file.sizeBytes)}
+                        </span>
+                      </div>
+                      {file.preview && (
+                        <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
+                          {file.preview}
+                        </p>
+                      )}
+                    </div>
+                  </button>
+                  <IconButton
+                    variant="ghost"
+                    size="icon-xs"
+                    label={t("common.delete")}
+                    className="absolute right-3 top-3 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity text-muted-foreground hover:text-destructive"
+                    onClick={() => setDeletingFile(file.filename)}
+                  >
+                    <Trash2 className="w-4 h-4" aria-hidden="true" />
+                  </IconButton>
+                </div>
               ))}
             </div>
           )}

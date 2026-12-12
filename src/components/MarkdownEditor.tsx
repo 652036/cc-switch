@@ -179,7 +179,7 @@ const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
           viewRef.current?.focus();
         }
       }}
-      className={`border rounded-md overflow-hidden ${
+      className={`border rounded-md overflow-hidden focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2 focus-within:ring-offset-background focus-within:forced-colors:outline focus-within:forced-colors:outline-2 focus-within:forced-colors:outline-offset-2 focus-within:forced-colors:outline-[Highlight] ${
         darkMode ? "border-gray-800" : "border-gray-200"
       } ${className}`}
     />

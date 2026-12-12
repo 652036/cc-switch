@@ -607,6 +607,10 @@ export function GrokBuildProviderForm({
                 {t("grokBuild.rawConfig", { defaultValue: "config.toml" })}
               </FormLabel>
               <JsonEditor
+                id="grokbuild-config-toml"
+                ariaLabel={t("grokBuild.rawConfig", {
+                  defaultValue: "config.toml",
+                })}
                 value={rawConfig}
                 onChange={handleRawConfigChange}
                 placeholder=""

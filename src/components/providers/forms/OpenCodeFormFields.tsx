@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { FormLabel } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { ImeSafeInput } from "@/components/ui/ime-safe-input";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -630,15 +630,14 @@ export function OpenCodeFormFields({
                     })}
                     className="flex-1"
                   />
-                  <Button
-                    type="button"
+                  <IconButton
                     variant="ghost"
-                    size="icon"
+                    label={t("common.delete")}
                     onClick={() => handleRemoveExtraOption(key)}
                     className="h-9 w-9 text-muted-foreground hover:text-destructive"
                   >
                     <Trash2 className="h-4 w-4" />
-                  </Button>
+                  </IconButton>
                 </div>
               ))}
             </div>
@@ -703,12 +702,10 @@ export function OpenCodeFormFields({
               <div key={key} className="space-y-2">
                 {/* Model row */}
                 <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
+                  <IconButton
                     variant="ghost"
-                    size="icon"
                     onClick={() => toggleModelExpand(key)}
-                    aria-label={t("opencode.toggleModelDetails", {
+                    label={t("opencode.toggleModelDetails", {
                       defaultValue: "Toggle model details",
                     })}
                     className="h-9 w-9 shrink-0"
@@ -719,7 +716,7 @@ export function OpenCodeFormFields({
                         expandedModels.has(key) && "rotate-90",
                       )}
                     />
-                  </Button>
+                  </IconButton>
                   <div className="flex gap-1 flex-1">
                     <ModelIdInput
                       modelId={key}
@@ -743,15 +740,14 @@ export function OpenCodeFormFields({
                     })}
                     className="flex-1"
                   />
-                  <Button
-                    type="button"
+                  <IconButton
                     variant="ghost"
-                    size="icon"
+                    label={t("common.delete")}
                     onClick={() => handleRemoveModel(key)}
                     className="h-9 w-9 text-muted-foreground hover:text-destructive"
                   >
                     <Trash2 className="h-4 w-4" />
-                  </Button>
+                  </IconButton>
                 </div>
 
                 {/* Expanded model details */}
@@ -826,15 +822,16 @@ export function OpenCodeFormFields({
                             defaultValue: "模型属性",
                           })}
                         </span>
-                        <Button
-                          type="button"
+                        <IconButton
                           variant="ghost"
-                          size="sm"
+                          size="icon-xs"
+                          label={t("opencode.addModelExtraField", {
+                            defaultValue: "Add model property",
+                          })}
                           onClick={() => handleAddModelExtraField(key)}
-                          className="h-6 px-2 gap-1"
                         >
                           <Plus className="h-3 w-3" />
-                        </Button>
+                        </IconButton>
                       </div>
                       {Object.keys(getModelExtraFields(model)).length === 0 ? (
                         <p className="text-xs text-muted-foreground py-1">
@@ -880,17 +877,16 @@ export function OpenCodeFormFields({
                                 )}
                                 className="flex-1"
                               />
-                              <Button
-                                type="button"
+                              <IconButton
                                 variant="ghost"
-                                size="icon"
+                                label={t("common.delete")}
                                 onClick={() =>
                                   handleRemoveModelExtraField(key, fKey)
                                 }
                                 className="h-9 w-9 text-muted-foreground hover:text-destructive"
                               >
                                 <Trash2 className="h-4 w-4" />
-                              </Button>
+                              </IconButton>
                             </div>
                           ),
                         )
@@ -905,15 +901,16 @@ export function OpenCodeFormFields({
                             defaultValue: "SDK 选项",
                           })}
                         </span>
-                        <Button
-                          type="button"
+                        <IconButton
                           variant="ghost"
-                          size="sm"
+                          size="icon-xs"
+                          label={t("opencode.addModelOption", {
+                            defaultValue: "Add SDK option",
+                          })}
                           onClick={() => handleAddModelOption(key)}
-                          className="h-6 px-2 gap-1"
                         >
                           <Plus className="h-3 w-3" />
-                        </Button>
+                        </IconButton>
                       </div>
                       {Object.keys(model.options || {}).length === 0 ? (
                         <p className="text-xs text-muted-foreground py-1">
@@ -965,17 +962,16 @@ export function OpenCodeFormFields({
                                 )}
                                 className="flex-1"
                               />
-                              <Button
-                                type="button"
+                              <IconButton
                                 variant="ghost"
-                                size="icon"
+                                label={t("common.delete")}
                                 onClick={() =>
                                   handleRemoveModelOption(key, optKey)
                                 }
                                 className="h-9 w-9 text-muted-foreground hover:text-destructive"
                               >
                                 <Trash2 className="h-4 w-4" />
-                              </Button>
+                              </IconButton>
                             </div>
                           ),
                         )

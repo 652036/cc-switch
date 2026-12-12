@@ -1,6 +1,6 @@
 import { useUpdate } from "@/contexts/UpdateContext";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/button";
 import { ArrowUpCircle } from "lucide-react";
 
 interface UpdateBadgeProps {
@@ -23,12 +23,10 @@ export function UpdateBadge({ className = "", onClick }: UpdateBadgeProps) {
   }
 
   return (
-    <Button
-      type="button"
+    <IconButton
       variant="ghost"
-      size="icon"
+      label={title}
       title={title}
-      aria-label={title}
       onClick={onClick}
       className={`
         relative h-8 w-8 rounded-full
@@ -37,6 +35,6 @@ export function UpdateBadge({ className = "", onClick }: UpdateBadgeProps) {
       `}
     >
       <ArrowUpCircle className="h-5 w-5" />
-    </Button>
+    </IconButton>
   );
 }

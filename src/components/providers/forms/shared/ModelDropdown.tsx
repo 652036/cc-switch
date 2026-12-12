@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/button";
 import {
   Command,
   CommandEmpty,
@@ -39,16 +39,15 @@ export function ModelDropdown({
   return (
     <Popover modal open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button
+        <IconButton
           variant="outline"
-          size="icon"
           className="shrink-0"
-          aria-label={t("providerForm.searchModelAriaLabel", {
+          label={t("providerForm.searchModelAriaLabel", {
             defaultValue: "Select model",
           })}
         >
           <ChevronDown className="h-4 w-4" />
-        </Button>
+        </IconButton>
       </PopoverTrigger>
       <PopoverContent
         align="end"

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
@@ -214,16 +214,14 @@ export function StructuredOptionsEditor({
                   placeholder={valuePlaceholder}
                   className="min-w-0 flex-1 font-mono"
                 />
-                <Button
-                  type="button"
+                <IconButton
                   variant="ghost"
-                  size="icon"
                   onClick={() => removeOption(key)}
-                  aria-label={removeLabel}
+                  label={removeLabel}
                   className="h-9 w-9 shrink-0 text-muted-foreground hover:text-destructive"
                 >
                   <Trash2 className="h-4 w-4" />
-                </Button>
+                </IconButton>
               </div>
             ))}
 
@@ -272,16 +270,14 @@ export function StructuredOptionsEditor({
                   placeholder={valuePlaceholder}
                   className="min-w-0 flex-1 font-mono"
                 />
-                <Button
-                  type="button"
+                <IconButton
                   variant="ghost"
-                  size="icon"
                   onClick={() => removeDraft(draft.id)}
-                  aria-label={removeLabel}
+                  label={removeLabel}
                   className="h-9 w-9 shrink-0 text-muted-foreground hover:text-destructive"
                 >
                   <Trash2 className="h-4 w-4" />
-                </Button>
+                </IconButton>
               </div>
             ))}
           </div>

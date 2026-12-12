@@ -1,6 +1,7 @@
 import React from "react";
 import { RefreshCw, AlertCircle, Clock } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { IconButton } from "@/components/ui/button";
 import type { AppId } from "@/lib/api";
 import { useSubscriptionQuota } from "@/lib/query/subscription";
 import type { QuotaTier, SubscriptionQuota } from "@/types/subscription";
@@ -135,14 +136,21 @@ export const SubscriptionQuotaView: React.FC<SubscriptionQuotaViewProps> = ({
             <AlertCircle size={12} />
             <span>{t("subscription.expired")}</span>
           </div>
-          <button
+          <IconButton
+            variant="ghost"
+            size="icon-xs"
             onClick={() => refetch()}
             disabled={loading}
-            className="p-1 rounded hover:bg-muted transition-colors disabled:opacity-50 flex-shrink-0"
+            className="hover:bg-muted flex-shrink-0"
+            label={t("subscription.refresh")}
             title={t("subscription.refresh")}
           >
-            <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
-          </button>
+            <RefreshCw
+              size={12}
+              aria-hidden="true"
+              className={loading ? "animate-spin" : ""}
+            />
+          </IconButton>
         </div>
       );
     }
@@ -158,14 +166,21 @@ export const SubscriptionQuotaView: React.FC<SubscriptionQuotaViewProps> = ({
               </span>
             </div>
           </div>
-          <button
+          <IconButton
+            variant="ghost"
+            size="icon-xs"
             onClick={() => refetch()}
             disabled={loading}
-            className="p-1 rounded hover:bg-amber-100 dark:hover:bg-amber-800/30 transition-colors disabled:opacity-50 flex-shrink-0"
+            className="hover:bg-amber-100 dark:hover:bg-amber-800/30 flex-shrink-0"
+            label={t("subscription.refresh")}
             title={t("subscription.refresh")}
           >
-            <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
-          </button>
+            <RefreshCw
+              size={12}
+              aria-hidden="true"
+              className={loading ? "animate-spin" : ""}
+            />
+          </IconButton>
         </div>
       </div>
     );
@@ -180,14 +195,21 @@ export const SubscriptionQuotaView: React.FC<SubscriptionQuotaViewProps> = ({
             <AlertCircle size={12} />
             <span>{t("subscription.queryFailed")}</span>
           </div>
-          <button
+          <IconButton
+            variant="ghost"
+            size="icon-xs"
             onClick={() => refetch()}
             disabled={loading}
-            className="p-1 rounded hover:bg-muted transition-colors disabled:opacity-50 flex-shrink-0"
+            className="hover:bg-muted flex-shrink-0"
+            label={t("subscription.refresh")}
             title={t("subscription.refresh")}
           >
-            <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
-          </button>
+            <RefreshCw
+              size={12}
+              aria-hidden="true"
+              className={loading ? "animate-spin" : ""}
+            />
+          </IconButton>
         </div>
       );
     }
@@ -198,14 +220,21 @@ export const SubscriptionQuotaView: React.FC<SubscriptionQuotaViewProps> = ({
             <AlertCircle size={14} />
             <span>{quota.error || t("subscription.queryFailed")}</span>
           </div>
-          <button
+          <IconButton
+            variant="ghost"
+            size="icon-xs"
             onClick={() => refetch()}
             disabled={loading}
-            className="p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-50 flex-shrink-0"
+            className="hover:bg-gray-100 dark:hover:bg-gray-800 flex-shrink-0"
+            label={t("subscription.refresh")}
             title={t("subscription.refresh")}
           >
-            <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
-          </button>
+            <RefreshCw
+              size={12}
+              aria-hidden="true"
+              className={loading ? "animate-spin" : ""}
+            />
+          </IconButton>
         </div>
       </div>
     );
@@ -229,17 +258,24 @@ export const SubscriptionQuotaView: React.FC<SubscriptionQuotaViewProps> = ({
               ? formatRelativeTime(quota.queriedAt, now, t)
               : t("usage.never", { defaultValue: "从未更新" })}
           </span>
-          <button
+          <IconButton
+            variant="ghost"
+            size="icon-xs"
             onClick={(e) => {
               e.stopPropagation();
               refetch();
             }}
             disabled={loading}
-            className="p-1 rounded hover:bg-muted transition-colors disabled:opacity-50 flex-shrink-0 text-muted-foreground"
+            className="hover:bg-muted flex-shrink-0 text-muted-foreground"
+            label={t("subscription.refresh")}
             title={t("subscription.refresh")}
           >
-            <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
-          </button>
+            <RefreshCw
+              size={12}
+              aria-hidden="true"
+              className={loading ? "animate-spin" : ""}
+            />
+          </IconButton>
         </div>
 
         {/* 第二行：各 tier 使用百分比 */}
@@ -268,14 +304,21 @@ export const SubscriptionQuotaView: React.FC<SubscriptionQuotaViewProps> = ({
               {formatRelativeTime(quota.queriedAt, now, t)}
             </span>
           )}
-          <button
+          <IconButton
+            variant="ghost"
+            size="icon-xs"
             onClick={() => refetch()}
             disabled={loading}
-            className="p-1 rounded hover:bg-muted transition-colors disabled:opacity-50"
+            className="hover:bg-muted"
+            label={t("subscription.refresh")}
             title={t("subscription.refresh")}
           >
-            <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
-          </button>
+            <RefreshCw
+              size={12}
+              aria-hidden="true"
+              className={loading ? "animate-spin" : ""}
+            />
+          </IconButton>
         </div>
       </div>
 

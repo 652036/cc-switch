@@ -43,7 +43,8 @@
     "auto": "自动",
     "enabled": "已开启",
     "notSet": "未设置",
-    "skipToMainContent": "跳至主要内容"
+    "skipToMainContent": "跳至主要内容",
+    "viewNavigation": "视图导航"
   },
   "firstRunNotice": {
     "title": "欢迎使用 CC Switch",
@@ -196,7 +197,16 @@
     "duplicateLiveIdsLoadFailed": "读取配置中的供应商标识失败，请先修复配置后再试",
     "pageHeading": "{{app}} 供应商",
     "moveUp": "上移",
-    "moveDown": "下移"
+    "moveDown": "下移",
+    "dnd": {
+      "instructions": "按空格键或回车键拾取可拖拽的供应商卡片，使用方向键移动，再次按空格键或回车键放置，或按 Escape 键取消。",
+      "pickedUp": "已拾取供应商 {{name}}。",
+      "movedOver": "供应商 {{name}} 已移动到 {{target}} 上方。",
+      "movedOut": "供应商 {{name}} 已移出可放置区域。",
+      "droppedOver": "供应商 {{name}} 已放置到 {{target}} 位置。",
+      "dropped": "供应商 {{name}} 已放置。",
+      "cancelled": "已取消拖拽。供应商 {{name}} 已恢复原位。"
+    }
   },
   "claudeCode": {
     "needsRouting": "需要路由",
@@ -917,7 +927,9 @@
       "pricingSaveFailed": "保存计费配置失败：{{error}}",
       "pricingLoadFailed": "加载计费配置失败：{{error}}",
       "defaultCostMultiplierRequired": "默认倍率不能为空",
-      "defaultCostMultiplierInvalid": "默认倍率格式不正确"
+      "defaultCostMultiplierInvalid": "默认倍率格式不正确",
+      "showPassword": "显示密码",
+      "hidePassword": "隐藏密码"
     },
     "saveFailedGeneric": "保存失败，请重试"
   },
@@ -1479,7 +1491,8 @@
     "enterCode": "若浏览器未自动填入，请输入：",
     "retry": "重试",
     "logoutAll": "移除所有 xAI 账号",
-    "loginRequired": "请先登录 xAI 账号"
+    "loginRequired": "请先登录 xAI 账号",
+    "copyCode": "复制代码"
   },
   "managedAuth": {
     "accountRemoved": "账号已移除",
@@ -1510,7 +1523,8 @@
     "testUnavailable": "测速功能不可用",
     "noResult": "未返回结果",
     "testFailed": "测速失败: {{error}}",
-    "empty": "暂无端点"
+    "empty": "暂无端点",
+    "addEndpoint": "添加端点"
   },
   "providerAdvanced": {
     "pricingConfig": "计费配置",
@@ -1675,7 +1689,9 @@
     "modelExtraFieldKeyPlaceholder": "variants",
     "sdkOptions": "SDK 选项",
     "modelOptionKeyPlaceholder": "provider",
-    "modelOptionValuePlaceholder": "{\"order\": [\"baseten\"]}"
+    "modelOptionValuePlaceholder": "{\"order\": [\"baseten\"]}",
+    "addModelExtraField": "添加额外字段",
+    "addModelOption": "添加选项"
   },
   "providerPreset": {
     "label": "预设供应商",
@@ -1915,7 +1931,9 @@
     "showChart": "查看图表",
     "trendTableCaption": "使用趋势数据（{{range}}）",
     "dateColumn": "时间",
-    "noTrendData": "当前时间范围内暂无使用数据。"
+    "noTrendData": "当前时间范围内暂无使用数据。",
+    "previousMonth": "上个月",
+    "nextMonth": "下个月"
   },
   "usageScript": {
     "title": "配置用量查询",
@@ -2411,7 +2429,8 @@
       "legacyTimeoutDescription": "当前配置仍在使用 agents.defaults.timeout。保存本页面时会迁移为 timeoutSeconds。",
       "saveSuccess": "Agents 配置已保存",
       "saveFailed": "保存 Agents 配置失败",
-      "loadFailed": "读取 Agents 配置失败"
+      "loadFailed": "读取 Agents 配置失败",
+      "removeFallback": "移除回退模型"
     },
     "health": {
       "title": "检测到 OpenClaw 配置警告",
@@ -2963,7 +2982,8 @@
       "removeFailed": "移除失败",
       "reorderSuccess": "队列顺序已更新",
       "reorderFailed": "更新顺序失败",
-      "toggleFailed": "状态更新失败"
+      "toggleFailed": "状态更新失败",
+      "addProvider": "添加供应商到故障转移队列"
     },
     "autoFailover": {
       "info": "当故障转移队列中配置了多个供应商时，系统会在请求失败时按优先级顺序依次尝试。当某个供应商连续失败达到阈值时，熔断器会打开并在一段时间内跳过该供应商。",

@@ -17,9 +17,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { StatusRegion } from "@/components/ui/status-region";
 import { useBackupManager } from "@/hooks/useBackupManager";
 import { extractErrorMessage } from "@/utils/errorUtils";
 
@@ -295,7 +296,9 @@ export function BackupListSection({
         </div>
 
         {isLoading ? (
-          <div className="text-sm text-muted-foreground py-2">Loading...</div>
+          <StatusRegion className="text-sm text-muted-foreground py-2">
+            {t("common.loading")}
+          </StatusRegion>
         ) : backups.length === 0 ? (
           <div className="text-sm text-muted-foreground py-2">
             {t("settings.backupManager.empty", {
@@ -327,24 +330,26 @@ export function BackupListSection({
                         autoFocus
                         disabled={isRenaming}
                       />
-                      <Button
+                      <IconButton
                         variant="ghost"
-                        size="icon"
-                        className="h-6 w-6 shrink-0"
+                        size="icon-xs"
+                        className="shrink-0"
+                        label={t("common.confirm")}
                         onClick={handleConfirmRename}
                         disabled={isRenaming || !editValue.trim()}
                       >
                         <Check className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button
+                      </IconButton>
+                      <IconButton
                         variant="ghost"
-                        size="icon"
-                        className="h-6 w-6 shrink-0"
+                        size="icon-xs"
+                        className="shrink-0"
+                        label={t("common.cancel")}
                         onClick={handleCancelRename}
                         disabled={isRenaming}
                       >
                         <X className="h-3.5 w-3.5" />
-                      </Button>
+                      </IconButton>
                     </div>
                   ) : (
                     <>
@@ -360,30 +365,34 @@ export function BackupListSection({
                 </div>
                 {editingFilename !== backup.filename && (
                   <div className="flex items-center gap-1 shrink-0">
-                    <Button
+                    <IconButton
                       variant="ghost"
-                      size="icon"
                       className="h-7 w-7"
                       onClick={() => handleStartRename(backup.filename)}
                       disabled={isRestoring || isRenaming || isDeleting}
+                      label={t("settings.backupManager.rename", {
+                        defaultValue: "Rename",
+                      })}
                       title={t("settings.backupManager.rename", {
                         defaultValue: "Rename",
                       })}
                     >
                       <Pencil className="h-3 w-3" />
-                    </Button>
-                    <Button
+                    </IconButton>
+                    <IconButton
                       variant="ghost"
-                      size="icon"
                       className="h-7 w-7 text-destructive hover:text-destructive"
                       onClick={() => setDeleteFilename(backup.filename)}
                       disabled={isRestoring || isDeleting}
+                      label={t("settings.backupManager.delete", {
+                        defaultValue: "Delete",
+                      })}
                       title={t("settings.backupManager.delete", {
                         defaultValue: "Delete",
                       })}
                     >
                       <Trash2 className="h-3 w-3" />
-                    </Button>
+                    </IconButton>
                     <Button
                       variant="ghost"
                       size="sm"
