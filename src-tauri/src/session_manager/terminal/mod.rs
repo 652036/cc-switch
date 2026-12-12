@@ -564,6 +564,33 @@ pub(crate) fn shell_escape(value: &str) -> String {
     format!("'{}'", value.replace('\'', r"'\''"))
 }
 
+/// Build a shell-safe resume command for a session manager provider.
+///
+/// Rejects empty values or control characters (`\n`, `\r`, `\0`) in `untrusted_arg`,
+/// and single-quote escapes `untrusted_arg` using [`shell_escape`] so shell
+/// metacharacters (`$(...)`, backticks, `;`, `'`, etc.) cannot execute.
+pub(crate) fn build_resume_command(
+    program: &str,
+    args: &[&str],
+    untrusted_arg: &str,
+) -> Option<String> {
+    if untrusted_arg.is_empty()
+        || untrusted_arg
+            .chars()
+            .any(|c| matches!(c, '\n' | '\r' | '\0'))
+    {
+        return None;
+    }
+
+    let mut parts = Vec::with_capacity(args.len() + 2);
+    parts.push(program.to_string());
+    for arg in args {
+        parts.push((*arg).to_string());
+    }
+    parts.push(shell_escape(untrusted_arg));
+    Some(parts.join(" "))
+}
+
 #[cfg(test)]
 fn escape_osascript(value: &str) -> String {
     value.replace('\\', "\\\\").replace('"', "\\\"")
@@ -763,5 +790,30 @@ mod tests {
         assert!(build_custom_command_args("claude", None, r#"my-term --cwd "{cwd}"#).is_err());
         assert!(build_custom_command_args("claude", None, "{command} --arg").is_err());
         assert!(build_custom_command_args("claude", None, "{cwd}/bin").is_err());
+    }
+
+    #[test]
+    fn build_resume_command_escapes_metacharacters_and_rejects_control_chars() {
+        assert_eq!(
+            build_resume_command("claude", &["--resume"], "abc-123"),
+            Some("claude --resume 'abc-123'".to_string())
+        );
+        assert_eq!(
+            build_resume_command("codex", &["resume"], "id;$(touch /tmp/pwn)`id`'x'"),
+            Some("codex resume 'id;$(touch /tmp/pwn)`id`'\\''x'\\'''".to_string())
+        );
+        assert_eq!(build_resume_command("claude", &["--resume"], ""), None);
+        assert_eq!(
+            build_resume_command("claude", &["--resume"], "abc\nid"),
+            None
+        );
+        assert_eq!(
+            build_resume_command("claude", &["--resume"], "abc\rid"),
+            None
+        );
+        assert_eq!(
+            build_resume_command("claude", &["--resume"], "abc\0id"),
+            None
+        );
     }
 }

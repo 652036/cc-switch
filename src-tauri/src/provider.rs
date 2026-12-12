@@ -315,6 +315,14 @@ pub struct UsageScript {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(rename = "teamProjectId")]
     pub team_project_id: Option<String>,
+    /// 显式本地 opt-in：是否允许用量脚本访问本机/私网 LAN 端点（默认 false；导入与深链强制关闭；云元数据/链路本地地址始终禁止）
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(rename = "allowLocalNetwork")]
+    pub allow_local_network: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// 用量数据

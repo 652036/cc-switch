@@ -350,10 +350,11 @@ fn parse_session(path: &Path) -> Result<SessionMeta, String> {
         created_at: header.timestamp,
         last_active_at: summary.last_active_at.or(header.timestamp),
         source_path: Some(source_path.clone()),
-        resume_command: Some(format!(
-            "pi --session {}",
-            crate::session_manager::terminal::shell_escape(&source_path)
-        )),
+        resume_command: crate::session_manager::terminal::build_resume_command(
+            "pi",
+            &["--session"],
+            &source_path,
+        ),
     })
 }
 
@@ -1102,5 +1103,19 @@ mod tests {
             SessionLayout::ProjectDirectories
         )
         .expect("delete project session"));
+    }
+
+    #[test]
+    fn parse_session_escapes_shell_metacharacters_in_resume_command() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let path = temp.path().join("session;$(touch pwn)`id`'quote'.jsonl");
+        write_session_header(&path, "pi-session-1");
+
+        let meta = parse_session(&path).expect("parse");
+        let expected_path = crate::session_manager::terminal::shell_escape(&path.to_string_lossy());
+        assert_eq!(
+            meta.resume_command.as_deref(),
+            Some(format!("pi --session {expected_path}").as_str())
+        );
     }
 }

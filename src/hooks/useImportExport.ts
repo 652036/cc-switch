@@ -108,7 +108,13 @@ export function useImportExport(
           t("settings.importSuccess", {
             defaultValue: "配置导入成功",
           }),
-          { closeButton: true },
+          {
+            description: t("settings.importQuarantineNotice", {
+              defaultValue:
+                "导入的供应商、MCP、提示词、技能与用量脚本已隔离，请检查后手动启用。",
+            }),
+            closeButton: true,
+          },
         );
       } else {
         console.error(
