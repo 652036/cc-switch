@@ -131,29 +131,62 @@ struct PiRequestIdentity {
 
 /// Import usage from every Pi session file discoverable by the session
 /// browser's current root and layout rules.
+#[allow(dead_code)]
 pub fn sync_pi_usage(db: &Database) -> Result<SessionSyncResult, AppError> {
     let files = crate::session_manager::providers::pi::session_files()
         .map_err(|error| AppError::Config(format!("无法发现 Pi 会话: {error}")))?;
-    Ok(sync_pi_files(db, &files))
+    // 游标预取失败必须中止本轮（不能当空表全量重导，见 load_sync_cursors 文档）
+    let cursors = match crate::services::session_usage::load_sync_cursors(db) {
+        Ok(cursors) => cursors,
+        Err(error) => {
+            let mut result = SessionSyncResult {
+                files_scanned: files.len().min(u32::MAX as usize) as u32,
+                ..Default::default()
+            };
+            result.errors.push(format!("预取同步游标失败: {error}"));
+            return Ok(result);
+        }
+    };
+    Ok(sync_pi_files_with_cursors(db, &files, &cursors))
 }
 
+pub(crate) fn sync_pi_usage_with_cursors(
+    db: &Database,
+    cursors: &std::collections::HashMap<String, crate::services::session_usage::SyncCursor>,
+) -> Result<SessionSyncResult, AppError> {
+    let files = crate::session_manager::providers::pi::session_files()
+        .map_err(|error| AppError::Config(format!("无法发现 Pi 会话: {error}")))?;
+    Ok(sync_pi_files_with_cursors(db, &files, cursors))
+}
+
+#[cfg(test)]
 fn sync_pi_files(db: &Database, files: &[PathBuf]) -> SessionSyncResult {
+    let cursors = match crate::services::session_usage::load_sync_cursors(db) {
+        Ok(cursors) => cursors,
+        Err(error) => {
+            let mut result = SessionSyncResult {
+                files_scanned: files.len().min(u32::MAX as usize) as u32,
+                ..Default::default()
+            };
+            result.errors.push(format!("预取同步游标失败: {error}"));
+            return result;
+        }
+    };
+    sync_pi_files_with_cursors(db, files, &cursors)
+}
+
+fn sync_pi_files_with_cursors(
+    db: &Database,
+    files: &[PathBuf],
+    cursors: &std::collections::HashMap<String, crate::services::session_usage::SyncCursor>,
+) -> SessionSyncResult {
     let mut result = SessionSyncResult {
         files_scanned: files.len().min(u32::MAX as usize) as u32,
         ..Default::default()
     };
 
-    // 游标预取失败必须中止本轮（不能当空表全量重导，见 load_sync_cursors 文档）
-    let cursors = match crate::services::session_usage::load_sync_cursors(db) {
-        Ok(cursors) => cursors,
-        Err(error) => {
-            result.errors.push(format!("预取同步游标失败: {error}"));
-            return result;
-        }
-    };
-
     for file_path in files {
-        match sync_single_pi_file(db, file_path, &cursors) {
+        match sync_single_pi_file(db, file_path, cursors) {
             Ok(file_result) => result.merge(file_result),
             Err(error) => {
                 let message = format!("{}: {error}", file_path.display());
@@ -197,8 +230,13 @@ fn sync_single_pi_file(
 
     let file_path_string = file_path.to_string_lossy().to_string();
     let modified = metadata_modified_nanos(&metadata);
-    let revision = pi_file_revision(file_path, &metadata, modified)?;
     let previous = decode_pi_sync_state(cursors.get(&file_path_string));
+    if previous.is_some_and(|state| {
+        state.revision.modified_nanos == modified && state.revision.file_size == metadata.len()
+    }) {
+        return Ok(SessionSyncResult::default());
+    }
+    let revision = pi_file_revision(file_path, &metadata, modified)?;
     if previous.is_some_and(|state| state.revision == revision) {
         return Ok(SessionSyncResult::default());
     }
@@ -1498,8 +1536,7 @@ mod tests {
         set_modified(&path, preserved_mtime);
         assert_eq!(sync_pi_files(&db, std::slice::from_ref(&path)).imported, 1);
 
-        // A same-size, same-mtime repair is also detected by the bounded tail
-        // fingerprint and rescanned from the header.
+        // Unchanged (mtime, size) skips without opening or hashing the file.
         let fifth = assistant_line("fifth", "2023-11-14T22:13:24Z", 4);
         let repaired_size = fs::metadata(&path).expect("repair metadata").len();
         write_lines(&path, &[header, &fifth]);
@@ -1508,6 +1545,11 @@ mod tests {
             repaired_size
         );
         set_modified(&path, preserved_mtime);
+        assert_eq!(sync_pi_files(&db, std::slice::from_ref(&path)).imported, 0);
+
+        // Once mtime advances, the same-size repair is detected by the bounded
+        // tail fingerprint and rescanned from the header.
+        set_modified(&path, preserved_mtime + std::time::Duration::from_secs(2));
         assert_eq!(sync_pi_files(&db, std::slice::from_ref(&path)).imported, 1);
         let count: i64 = lock_conn!(db.conn).query_row(
             "SELECT COUNT(*) FROM proxy_request_logs WHERE data_source = 'pi_session'",

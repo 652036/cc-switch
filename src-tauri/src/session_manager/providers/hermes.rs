@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -6,7 +7,7 @@ use rusqlite::Connection;
 use serde_json::Value;
 
 use crate::hermes_config::get_hermes_dir;
-use crate::session_manager::{SessionMessage, SessionMeta};
+use crate::session_manager::{cache, SessionMessage, SessionMeta};
 
 use super::utils::{
     extract_text, parse_timestamp_to_ms, read_head_tail_lines, truncate_summary, TITLE_MAX_CHARS,
@@ -54,7 +55,13 @@ pub fn scan_sessions() -> Vec<SessionMeta> {
 fn scan_sessions_sqlite() -> Vec<SessionMeta> {
     let db_path = get_hermes_db_path();
     if !db_path.exists() {
+        cache::invalidate_sqlite_sessions(&db_path);
         return Vec::new();
+    }
+
+    let fp = cache::sqlite_fingerprint(&db_path);
+    if let Some(cached) = cache::get_sqlite_sessions(&db_path, fp) {
+        return cached;
     }
 
     let conn = match Connection::open_with_flags(
@@ -101,6 +108,7 @@ fn scan_sessions_sqlite() -> Vec<SessionMeta> {
         }
     }
 
+    cache::put_sqlite_sessions(db_path, fp, sessions.clone());
     sessions
 }
 
@@ -266,6 +274,11 @@ pub fn delete_session_sqlite(session_id: &str, source: &str) -> Result<bool, Str
     tx.commit()
         .map_err(|e| format!("Failed to commit session deletion: {e}"))?;
 
+    if deleted > 0 {
+        cache::invalidate_sqlite_sessions(&db_path);
+        cache::invalidate_sqlite_sessions(&get_hermes_db_path());
+    }
+
     Ok(deleted > 0)
 }
 
@@ -285,6 +298,7 @@ fn parse_sqlite_source(source: &str) -> Option<(PathBuf, String)> {
 fn scan_sessions_jsonl() -> Vec<SessionMeta> {
     let sessions_dir = get_hermes_sessions_dir();
     if !sessions_dir.exists() {
+        cache::prune_provider_files(PROVIDER_ID, &HashSet::new());
         return Vec::new();
     }
 
@@ -293,6 +307,7 @@ fn scan_sessions_jsonl() -> Vec<SessionMeta> {
         Err(_) => return Vec::new(),
     };
 
+    let mut seen_paths = HashSet::new();
     let mut sessions = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
@@ -300,10 +315,24 @@ fn scan_sessions_jsonl() -> Vec<SessionMeta> {
         if ext != Some("jsonl") && ext != Some("json") {
             continue;
         }
-        if let Some(meta) = parse_jsonl_session(&path) {
+        seen_paths.insert(path.clone());
+        let fp = cache::file_fingerprint(&path);
+        let meta = if let Some(fp) = fp {
+            if let Some(cached) = cache::get_file_meta(PROVIDER_ID, &path, fp) {
+                cached
+            } else {
+                let parsed = parse_jsonl_session(&path);
+                cache::put_file_meta(PROVIDER_ID, path, fp, parsed.clone());
+                parsed
+            }
+        } else {
+            parse_jsonl_session(&path)
+        };
+        if let Some(meta) = meta {
             sessions.push(meta);
         }
     }
+    cache::prune_provider_files(PROVIDER_ID, &seen_paths);
     sessions
 }
 

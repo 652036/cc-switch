@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
@@ -8,7 +8,7 @@ use serde_json::Value;
 use crate::openclaw_config::get_openclaw_dir;
 use crate::{
     config::write_json_file,
-    session_manager::{SessionMessage, SessionMeta},
+    session_manager::{cache, SessionMessage, SessionMeta},
 };
 
 use super::utils::{
@@ -27,13 +27,29 @@ fn strip_message_id_suffix(text: &str) -> &str {
     }
 }
 
+fn apply_openclaw_title(
+    meta: Option<SessionMeta>,
+    fallback_title: Option<String>,
+    display_names: &HashMap<String, String>,
+) -> Option<SessionMeta> {
+    let mut meta = meta?;
+    meta.title = display_names
+        .get(&meta.session_id)
+        .filter(|s| !s.is_empty())
+        .map(|t| truncate_summary(t, TITLE_MAX_CHARS))
+        .or(fallback_title);
+    Some(meta)
+}
+
 pub fn scan_sessions() -> Vec<SessionMeta> {
     let agents_dir = get_openclaw_dir().join("agents");
     if !agents_dir.exists() {
+        cache::prune_titled_provider_files(PROVIDER_ID, &HashSet::new());
         return Vec::new();
     }
 
     let mut sessions = Vec::new();
+    let mut seen_paths = HashSet::new();
 
     // Traverse each agent directory
     let agent_entries = match std::fs::read_dir(&agents_dir) {
@@ -65,12 +81,36 @@ pub fn scan_sessions() -> Vec<SessionMeta> {
                 continue;
             }
 
-            if let Some(meta) = parse_session(&path, Some(&display_names)) {
+            seen_paths.insert(path.clone());
+            let fp = cache::file_fingerprint(&path);
+            let (base_meta, fallback_title) = if let Some(fp) = fp {
+                if let Some(cached) = cache::get_titled_file_meta(PROVIDER_ID, &path, fp) {
+                    cached
+                } else {
+                    let parsed = parse_session(&path, None);
+                    let fallback = parsed.as_ref().and_then(|m| m.title.clone());
+                    cache::put_titled_file_meta(
+                        PROVIDER_ID,
+                        path,
+                        fp,
+                        parsed.clone(),
+                        fallback.clone(),
+                    );
+                    (parsed, fallback)
+                }
+            } else {
+                let parsed = parse_session(&path, None);
+                let fallback = parsed.as_ref().and_then(|m| m.title.clone());
+                (parsed, fallback)
+            };
+
+            if let Some(meta) = apply_openclaw_title(base_meta, fallback_title, &display_names) {
                 sessions.push(meta);
             }
         }
     }
 
+    cache::prune_titled_provider_files(PROVIDER_ID, &seen_paths);
     sessions
 }
 
@@ -157,6 +197,13 @@ pub fn delete_session(_root: &Path, path: &Path, session_id: &str) -> Result<boo
 /// Returns an empty map if the file does not exist or cannot be parsed.
 fn load_display_names(sessions_dir: &Path) -> HashMap<String, String> {
     let index_path = sessions_dir.join("sessions.json");
+    let Some(fp) = cache::file_fingerprint(&index_path) else {
+        return HashMap::new();
+    };
+    if let Some(cached) = cache::get_file_index(&index_path, fp) {
+        return cached;
+    }
+
     let content = match std::fs::read_to_string(&index_path) {
         Ok(c) => c,
         Err(_) => return HashMap::new(),
@@ -177,6 +224,7 @@ fn load_display_names(sessions_dir: &Path) -> HashMap<String, String> {
             }
         }
     }
+    cache::put_file_index(index_path, fp, map.clone());
     map
 }
 

@@ -128,6 +128,8 @@ pub fn apply_proxy(proxy_url: Option<&str>) -> Result<(), String> {
         *url = effective_url.map(|s| s.to_string());
     }
 
+    super::hyper_client::clear_raw_connection_pool();
+
     log::info!(
         "[GlobalProxy] Applied: {}",
         effective_url
@@ -171,6 +173,8 @@ pub fn update_proxy(proxy_url: Option<&str>) -> Result<(), String> {
         })?;
         *url = effective_url.map(|s| s.to_string());
     }
+
+    super::hyper_client::clear_raw_connection_pool();
 
     log::info!(
         "[GlobalProxy] Updated: {}",

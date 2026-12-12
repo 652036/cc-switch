@@ -324,6 +324,7 @@ pub fn validate_command_in_path(cmd: &str) -> Result<bool, AppError> {
 }
 
 /// 读取 ~/.claude.json 中的 mcpServers 映射
+#[allow(dead_code)]
 pub fn read_mcp_servers_map() -> Result<std::collections::HashMap<String, Value>, AppError> {
     let path = user_config_path();
     if !path.exists() {
@@ -340,13 +341,104 @@ pub fn read_mcp_servers_map() -> Result<std::collections::HashMap<String, Value>
     Ok(servers)
 }
 
+fn normalize_claude_server_spec(
+    id: &str,
+    spec: &Value,
+    is_wsl_target: bool,
+) -> Result<Value, AppError> {
+    let mut obj = if let Some(map) = spec.as_object() {
+        map.clone()
+    } else {
+        return Err(AppError::McpValidation(format!(
+            "MCP 服务器 '{id}' 不是对象"
+        )));
+    };
+
+    if let Some(server_val) = obj.remove("server") {
+        let server_obj = server_val.as_object().cloned().ok_or_else(|| {
+            AppError::McpValidation(format!("MCP 服务器 '{id}' server 字段不是对象"))
+        })?;
+        obj = server_obj;
+    }
+
+    obj.remove("enabled");
+    obj.remove("source");
+    obj.remove("id");
+    obj.remove("name");
+    obj.remove("description");
+    obj.remove("tags");
+    obj.remove("homepage");
+    obj.remove("docs");
+
+    // Windows 平台自动包装 npx/npm 等命令为 cmd /c 格式（WSL 路径除外）
+    if !is_wsl_target {
+        wrap_command_for_windows(&mut obj);
+    }
+
+    Ok(Value::Object(obj))
+}
+
+/// 单次读-改-写 patch ~/.claude.json 的 mcpServers 字段，保留未托管条目并在无变化时跳过写盘。
+pub fn patch_mcp_servers_map(
+    upserts: &[(&str, &Value)],
+    removes: &[&str],
+) -> Result<bool, AppError> {
+    let path = user_config_path();
+    let file_existed = path.exists();
+    if !file_existed && upserts.is_empty() {
+        return Ok(false);
+    }
+
+    let mut root = if file_existed {
+        read_json_value(&path)?
+    } else {
+        serde_json::json!({})
+    };
+
+    let is_wsl_target = is_wsl_path(&path);
+    if is_wsl_target {
+        log::info!("检测到 WSL 路径，跳过 cmd /c 包装: {}", path.display());
+    }
+
+    let had_object_map = root.get("mcpServers").is_some_and(Value::is_object);
+    let original_map = root
+        .get("mcpServers")
+        .and_then(|v| v.as_object())
+        .cloned()
+        .unwrap_or_default();
+    let mut updated_map = original_map.clone();
+
+    for id in removes {
+        updated_map.remove(*id);
+    }
+    for (id, spec) in upserts {
+        let normalized = normalize_claude_server_spec(id, spec, is_wsl_target)?;
+        updated_map.insert((*id).to_string(), normalized);
+    }
+
+    if file_existed && updated_map == original_map && (had_object_map || upserts.is_empty()) {
+        return Ok(false);
+    }
+
+    {
+        let obj = root
+            .as_object_mut()
+            .ok_or_else(|| AppError::Config("~/.claude.json 根必须是对象".into()))?;
+        obj.insert("mcpServers".into(), Value::Object(updated_map));
+    }
+
+    write_json_value(&path, &root)?;
+    Ok(true)
+}
+
 /// 将给定的启用 MCP 服务器映射写入到用户级 ~/.claude.json 的 mcpServers 字段
 /// 仅覆盖 mcpServers，其他字段保持不变
 pub fn set_mcp_servers_map(
     servers: &std::collections::HashMap<String, Value>,
 ) -> Result<(), AppError> {
     let path = user_config_path();
-    let mut root = if path.exists() {
+    let file_existed = path.exists();
+    let mut root = if file_existed {
         read_json_value(&path)?
     } else {
         serde_json::json!({})
@@ -360,36 +452,19 @@ pub fn set_mcp_servers_map(
     }
     let mut out: Map<String, Value> = Map::new();
     for (id, spec) in servers.iter() {
-        let mut obj = if let Some(map) = spec.as_object() {
-            map.clone()
-        } else {
-            return Err(AppError::McpValidation(format!(
-                "MCP 服务器 '{id}' 不是对象"
-            )));
-        };
+        out.insert(
+            id.clone(),
+            normalize_claude_server_spec(id, spec, is_wsl_target)?,
+        );
+    }
 
-        if let Some(server_val) = obj.remove("server") {
-            let server_obj = server_val.as_object().cloned().ok_or_else(|| {
-                AppError::McpValidation(format!("MCP 服务器 '{id}' server 字段不是对象"))
-            })?;
-            obj = server_obj;
-        }
-
-        obj.remove("enabled");
-        obj.remove("source");
-        obj.remove("id");
-        obj.remove("name");
-        obj.remove("description");
-        obj.remove("tags");
-        obj.remove("homepage");
-        obj.remove("docs");
-
-        // Windows 平台自动包装 npx/npm 等命令为 cmd /c 格式（WSL 路径除外）
-        if !is_wsl_target {
-            wrap_command_for_windows(&mut obj);
-        }
-
-        out.insert(id.clone(), Value::Object(obj));
+    if file_existed
+        && root
+            .get("mcpServers")
+            .and_then(|v| v.as_object())
+            .is_some_and(|existing| existing == &out)
+    {
+        return Ok(());
     }
 
     {

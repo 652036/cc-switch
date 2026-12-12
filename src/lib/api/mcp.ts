@@ -121,6 +121,17 @@ export const mcpApi = {
   },
 
   /**
+   * 批量切换多个 MCP 服务器在指定应用的启用状态
+   */
+  async bulkToggleApp(
+    serverIds: string[],
+    app: AppId,
+    enabled: boolean,
+  ): Promise<string[]> {
+    return await invoke("bulk_toggle_mcp_app", { serverIds, app, enabled });
+  },
+
+  /**
    * 从所有应用导入 MCP 服务器
    */
   async importFromApps(): Promise<number> {

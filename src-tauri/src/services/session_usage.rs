@@ -71,6 +71,7 @@ pub(crate) struct SyncCursor {
     /// 外部重写；NULL 表示无指纹可校验。
     pub last_tail_fingerprint: Option<i64>,
     pub last_synced_at: i64,
+    pub codex_metadata_version: i64,
 }
 
 /// 一次性预取 session_log_sync 全表游标。
@@ -84,7 +85,7 @@ pub(crate) fn load_sync_cursors(db: &Database) -> Result<HashMap<String, SyncCur
     let mut stmt = conn
         .prepare(
             "SELECT file_path, last_modified, last_line_offset, last_synced_at, last_byte_offset,
-                    last_tail_fingerprint
+                    last_tail_fingerprint, codex_metadata_version
              FROM session_log_sync",
         )
         .map_err(|e| AppError::Database(format!("预取同步游标失败: {e}")))?;
@@ -97,6 +98,7 @@ pub(crate) fn load_sync_cursors(db: &Database) -> Result<HashMap<String, SyncCur
                 last_synced_at: row.get(3)?,
                 last_byte_offset: row.get(4)?,
                 last_tail_fingerprint: row.get(5)?,
+                codex_metadata_version: row.get(6)?,
             },
         ))
     });
@@ -119,11 +121,22 @@ fn merge_sync_step(
 /// 手动同步和 Codex 重建共享，避免 tokio Mutex 重入。
 pub fn sync_all_unlocked(db: &Database) -> SessionSyncResult {
     let mut result = SessionSyncResult::default();
-    merge_sync_step(&mut result, "Claude", sync_claude_session_logs(db));
+    let cursors = match load_sync_cursors(db) {
+        Ok(cursors) => cursors,
+        Err(error) => {
+            result.errors.push(format!("预取同步游标失败: {error}"));
+            return result;
+        }
+    };
+    merge_sync_step(
+        &mut result,
+        "Claude",
+        sync_claude_session_logs_with_cursors(db, &cursors),
+    );
     merge_sync_step(
         &mut result,
         "Codex",
-        crate::services::session_usage_codex::sync_codex_usage(db),
+        crate::services::session_usage_codex::sync_codex_usage_with_cursors(db, &cursors),
     );
     merge_sync_step(
         &mut result,
@@ -133,22 +146,22 @@ pub fn sync_all_unlocked(db: &Database) -> SessionSyncResult {
     merge_sync_step(
         &mut result,
         "Gemini",
-        crate::services::session_usage_gemini::sync_gemini_usage(db),
+        crate::services::session_usage_gemini::sync_gemini_usage_with_cursors(db, &cursors),
     );
     merge_sync_step(
         &mut result,
         "OpenCode",
-        crate::services::session_usage_opencode::sync_opencode_usage(db),
+        crate::services::session_usage_opencode::sync_opencode_usage_with_cursors(db, &cursors),
     );
     merge_sync_step(
         &mut result,
         "Grok Build",
-        crate::services::session_usage_grokbuild::sync_grokbuild_usage(db),
+        crate::services::session_usage_grokbuild::sync_grokbuild_usage_with_cursors(db, &cursors),
     );
     merge_sync_step(
         &mut result,
         "Pi",
-        crate::services::session_usage_pi::sync_pi_usage(db),
+        crate::services::session_usage_pi::sync_pi_usage_with_cursors(db, &cursors),
     );
     notify_sync_result(&result);
     result
@@ -185,7 +198,16 @@ struct ParsedAssistantUsage {
 }
 
 /// 同步 Claude Code 会话日志到使用统计数据库
+#[allow(dead_code)]
 pub fn sync_claude_session_logs(db: &Database) -> Result<SessionSyncResult, AppError> {
+    let cursors = load_sync_cursors(db)?;
+    sync_claude_session_logs_with_cursors(db, &cursors)
+}
+
+pub(crate) fn sync_claude_session_logs_with_cursors(
+    db: &Database,
+    cursors: &HashMap<String, SyncCursor>,
+) -> Result<SessionSyncResult, AppError> {
     let projects_dir = get_claude_config_dir().join("projects");
     if !projects_dir.exists() {
         return Ok(SessionSyncResult {
@@ -209,7 +231,6 @@ pub fn sync_claude_session_logs(db: &Database) -> Result<SessionSyncResult, AppE
 
     // 收集所有 .jsonl 文件
     let jsonl_files = collect_jsonl_files(&projects_dir);
-    let cursors = load_sync_cursors(db)?;
 
     for file_path in &jsonl_files {
         result.files_scanned += 1;
