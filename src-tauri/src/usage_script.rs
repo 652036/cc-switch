@@ -4,13 +4,15 @@ use rquickjs::{Context, Function, Runtime};
 use serde_json::Value;
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::rc::Rc;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use url::{Host, Url};
 
 use crate::error::AppError;
 
-/// 执行用量查询脚本
+/// 执行用量查询脚本（默认禁止访问本机与私网端点）
+#[allow(dead_code)]
 pub async fn execute_usage_script(
     script_code: &str,
     api_key: &str,
@@ -19,6 +21,31 @@ pub async fn execute_usage_script(
     access_token: Option<&str>,
     user_id: Option<&str>,
     template_type: Option<&str>,
+) -> Result<Value, AppError> {
+    execute_usage_script_with_options(
+        script_code,
+        api_key,
+        base_url,
+        timeout_secs,
+        access_token,
+        user_id,
+        template_type,
+        false,
+    )
+    .await
+}
+
+/// 执行用量查询脚本（支持显式本地局域网 opt-in）
+#[allow(clippy::too_many_arguments)]
+pub async fn execute_usage_script_with_options(
+    script_code: &str,
+    api_key: &str,
+    base_url: &str,
+    timeout_secs: u64,
+    access_token: Option<&str>,
+    user_id: Option<&str>,
+    template_type: Option<&str>,
+    allow_local_network: bool,
 ) -> Result<Value, AppError> {
     // 检测是否为自定义模板模式
     // 优先使用前端传递的 template_type
@@ -31,10 +58,10 @@ pub async fn execute_usage_script(
         user_id,
     };
 
-    // 2. 验证 base_url 的安全性（仅当提供了 base_url 时）
-    // 自定义模板模式下，用户可能不使用模板变量，而是直接在脚本中写完整 URL
+    // 2. 验证 base_url 的安全性
+    // 非自定义模板模式下 base_url 不能为空；自定义模板模式下允许在脚本中直接写完整 URL
     if should_validate_base_url(base_url, is_custom_template) {
-        validate_base_url(base_url)?;
+        validate_base_url(base_url, allow_local_network)?;
     }
 
     // 3. 在独立作用域中提取 request 配置（确保 Runtime/Context 在 await 前释放）
@@ -146,12 +173,23 @@ pub async fn execute_usage_script(
         variables.expand_request(&mut request);
     }
 
-    // 5. 验证请求 URL（HTTPS 强制 + 同源检查）
-    validate_request_url(&request.url, base_url, is_custom_template)?;
+    // 5. 验证请求 URL（HTTPS 强制 + 同源检查 + 私网/元数据 IP 检查）
+    validate_request_url(
+        &request.url,
+        base_url,
+        is_custom_template,
+        allow_local_network,
+    )?;
 
-    // 6. 发送 HTTP 请求（重定向目标同样受请求目标策略约束）
-    let response_data =
-        send_http_request(&request, timeout_secs, base_url, is_custom_template).await?;
+    // 6. 发送 HTTP 请求（重定向目标与解析后的 IP 同样受策略约束）
+    let response_data = send_http_request(
+        &request,
+        timeout_secs,
+        base_url,
+        is_custom_template,
+        allow_local_network,
+    )
+    .await?;
 
     // 7. 在独立作用域中执行 extractor（确保 Runtime/Context 在函数结束前释放）
     let result: Value = {
@@ -263,8 +301,17 @@ async fn send_http_request(
     timeout_secs: u64,
     base_url: &str,
     is_custom_template: bool,
+    allow_local_network: bool,
 ) -> Result<String, AppError> {
-    // 每次重定向都必须重新通过请求目标策略校验，防止 3xx 绕过 HTTPS / 同源限制
+    // 再次验证初始请求 URL，防止内部调用绕过策略
+    validate_request_url(
+        &config.url,
+        base_url,
+        is_custom_template,
+        allow_local_network,
+    )?;
+
+    // 每次重定向都必须重新通过请求目标策略校验，防止 3xx 绕过 HTTPS / 同源 / IP 限制
     let redirect_base_url = base_url.to_string();
     let redirect_policy = reqwest::redirect::Policy::custom(move |attempt| {
         if attempt.previous().len() >= 10 {
@@ -274,6 +321,7 @@ async fn send_http_request(
             attempt.url().as_str(),
             &redirect_base_url,
             is_custom_template,
+            allow_local_network,
         ) {
             return attempt.error(std::io::Error::new(
                 std::io::ErrorKind::PermissionDenied,
@@ -290,14 +338,20 @@ async fn send_http_request(
         }
         attempt.follow()
     });
-    let client = crate::proxy::http_client::build_client_with_redirect_policy(redirect_policy)
-        .map_err(|e| {
-            AppError::localized(
-                "usage_script.http_client_failed",
-                format!("创建 HTTP 客户端失败: {e}"),
-                format!("Failed to build HTTP client: {e}"),
-            )
-        })?;
+    let dns_resolver: Arc<dyn reqwest::dns::Resolve> = Arc::new(ValidatedDnsResolver {
+        allow_local_network,
+    });
+    let client = crate::proxy::http_client::build_client_with_redirect_and_dns_resolver(
+        redirect_policy,
+        dns_resolver,
+    )
+    .map_err(|e| {
+        AppError::localized(
+            "usage_script.http_client_failed",
+            format!("创建 HTTP 客户端失败: {e}"),
+            format!("Failed to build HTTP client: {e}"),
+        )
+    })?;
     // 约束超时范围，防止异常配置导致长时间阻塞（最小 2 秒，最大 30 秒）
     let request_timeout = std::time::Duration::from_secs(timeout_secs.clamp(2, 30));
 
@@ -582,9 +636,226 @@ impl UsageVariables<'_> {
     }
 }
 
+/// Custom DNS resolver that validates every resolved IP against the SSRF IP
+/// policy and pins only approved addresses, preventing DNS rebinding.
+struct ValidatedDnsResolver {
+    allow_local_network: bool,
+}
+
+impl reqwest::dns::Resolve for ValidatedDnsResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let allow_local_network = self.allow_local_network;
+        let host = name.as_str().to_string();
+        Box::pin(async move {
+            validate_hostname_policy(&host, allow_local_network).map_err(|e| {
+                Box::new(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    e.to_string(),
+                )) as Box<dyn std::error::Error + Send + Sync>
+            })?;
+
+            let addrs: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0))
+                .await
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?
+                .collect();
+
+            let approved =
+                filter_resolved_socket_addrs(addrs, allow_local_network).map_err(|e| {
+                    Box::new(std::io::Error::new(
+                        std::io::ErrorKind::PermissionDenied,
+                        e.to_string(),
+                    )) as Box<dyn std::error::Error + Send + Sync>
+                })?;
+
+            let addrs_iter: reqwest::dns::Addrs = Box::new(approved.into_iter());
+            Ok(addrs_iter)
+        })
+    }
+}
+
+fn filter_resolved_socket_addrs(
+    addrs: Vec<SocketAddr>,
+    allow_local_network: bool,
+) -> Result<Vec<SocketAddr>, AppError> {
+    if addrs.is_empty() {
+        return Err(AppError::localized(
+            "usage_script.dns_no_addresses",
+            "域名未解析出任何 IP 地址",
+            "Hostname did not resolve to any IP addresses",
+        ));
+    }
+
+    for addr in &addrs {
+        validate_ip_addr(addr.ip(), allow_local_network)?;
+    }
+
+    Ok(addrs)
+}
+
+fn canonicalize_ip(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => IpAddr::V4(v4),
+            None => IpAddr::V6(v6),
+        },
+        IpAddr::V4(v4) => IpAddr::V4(v4),
+    }
+}
+
+fn is_link_local_or_metadata_v4(ip: Ipv4Addr) -> bool {
+    // 169.254.0.0/16 (includes AWS/GCP/Azure IMDS 169.254.169.254)
+    ip.is_link_local()
+}
+
+fn is_link_local_or_metadata_v6(ip: Ipv6Addr) -> bool {
+    // fe80::/10
+    (ip.segments()[0] & 0xffc0) == 0xfe80
+}
+
+fn is_link_local_or_metadata_ip(ip: IpAddr) -> bool {
+    match canonicalize_ip(ip) {
+        IpAddr::V4(v4) => is_link_local_or_metadata_v4(v4),
+        IpAddr::V6(v6) => is_link_local_or_metadata_v6(v6),
+    }
+}
+
+fn is_non_public_v4(ip: Ipv4Addr) -> bool {
+    let octets = ip.octets();
+    let is_cgnat = octets[0] == 100 && (octets[1] & 0b1100_0000) == 64; // 100.64.0.0/10
+    let is_this_network = octets[0] == 0; // 0.0.0.0/8
+    let is_benchmark = octets[0] == 198 && (octets[1] == 18 || octets[1] == 19); // 198.18.0.0/15
+    let is_reserved = octets[0] >= 240; // 240.0.0.0/4 + broadcast
+
+    ip.is_private()
+        || ip.is_loopback()
+        || ip.is_link_local()
+        || ip.is_broadcast()
+        || ip.is_documentation()
+        || ip.is_unspecified()
+        || ip.is_multicast()
+        || is_cgnat
+        || is_this_network
+        || is_benchmark
+        || is_reserved
+}
+
+fn is_non_public_v6(ip: Ipv6Addr) -> bool {
+    let seg0 = ip.segments()[0];
+    let is_ula = (seg0 & 0xfe00) == 0xfc00; // fc00::/7
+    let is_link_local = is_link_local_or_metadata_v6(ip);
+    let is_documentation = seg0 == 0x2001 && ip.segments()[1] == 0x0db8; // 2001:db8::/32
+
+    ip.is_loopback()
+        || ip.is_unspecified()
+        || ip.is_multicast()
+        || is_ula
+        || is_link_local
+        || is_documentation
+}
+
+fn is_internal_or_non_public_ip(ip: IpAddr) -> bool {
+    match canonicalize_ip(ip) {
+        IpAddr::V4(v4) => is_non_public_v4(v4),
+        IpAddr::V6(v6) => is_non_public_v6(v6),
+    }
+}
+
+fn validate_ip_addr(ip: IpAddr, allow_local_network: bool) -> Result<(), AppError> {
+    if is_link_local_or_metadata_ip(ip) {
+        return Err(AppError::localized(
+            "usage_script.ip_link_local_blocked",
+            format!("禁止访问链路本地或云元数据地址: {ip}"),
+            format!("Access to link-local or cloud metadata address is forbidden: {ip}"),
+        ));
+    }
+
+    let canonical = canonicalize_ip(ip);
+    let is_always_invalid = match canonical {
+        IpAddr::V4(v4) => v4.is_unspecified() || v4.is_multicast() || v4.is_broadcast(),
+        IpAddr::V6(v6) => v6.is_unspecified() || v6.is_multicast(),
+    };
+    if is_always_invalid {
+        return Err(AppError::localized(
+            "usage_script.ip_invalid",
+            format!("禁止访问无效或广播/多播地址: {ip}"),
+            format!("Access to unspecified, multicast, or broadcast address is forbidden: {ip}"),
+        ));
+    }
+
+    if !allow_local_network && is_internal_or_non_public_ip(ip) {
+        return Err(AppError::localized(
+            "usage_script.ip_private_blocked",
+            format!("禁止访问本机或私网地址 {ip}（如需访问局域网服务，请显式启用本地网络访问）"),
+            format!("Access to loopback or private IP {ip} is blocked unless local network access is explicitly enabled"),
+        ));
+    }
+
+    Ok(())
+}
+
+fn validate_hostname_policy(host: &str, allow_local_network: bool) -> Result<(), AppError> {
+    let normalized = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    if normalized.is_empty() {
+        return Err(AppError::localized(
+            "usage_script.hostname_empty",
+            "主机名不能为空",
+            "Hostname cannot be empty",
+        ));
+    }
+
+    // Cloud metadata hostnames are always forbidden even with local network opt-in.
+    if normalized == "metadata.google.internal"
+        || normalized == "metadata.goog"
+        || normalized.ends_with(".metadata.google.internal")
+    {
+        return Err(AppError::localized(
+            "usage_script.metadata_host_blocked",
+            format!("禁止访问云元数据主机: {host}"),
+            format!("Access to cloud metadata hostname is forbidden: {host}"),
+        ));
+    }
+
+    // If host is an IP literal (including bracketed IPv6), enforce IP policy directly.
+    let unbracketed = normalized
+        .strip_prefix('[')
+        .and_then(|s| s.strip_suffix(']'))
+        .unwrap_or(&normalized);
+    if let Ok(ip) = unbracketed.parse::<IpAddr>() {
+        return validate_ip_addr(ip, allow_local_network);
+    }
+
+    if !allow_local_network
+        && (normalized == "localhost"
+            || normalized.ends_with(".localhost")
+            || normalized.ends_with(".local")
+            || normalized.ends_with(".internal"))
+    {
+        return Err(AppError::localized(
+            "usage_script.local_host_blocked",
+            format!("禁止访问本机或内网域名 {host}（如需访问局域网服务，请显式启用本地网络访问）"),
+            format!("Access to local or internal hostname {host} is blocked unless local network access is explicitly enabled"),
+        ));
+    }
+
+    Ok(())
+}
+
+fn validate_url_host_policy(parsed: &Url, allow_local_network: bool) -> Result<(), AppError> {
+    match parsed.host() {
+        Some(Host::Ipv4(ip)) => validate_ip_addr(IpAddr::V4(ip), allow_local_network),
+        Some(Host::Ipv6(ip)) => validate_ip_addr(IpAddr::V6(ip), allow_local_network),
+        Some(Host::Domain(domain)) => validate_hostname_policy(domain, allow_local_network),
+        None => Err(AppError::localized(
+            "usage_script.hostname_missing",
+            "URL 必须包含有效的主机名",
+            "URL must include a valid hostname",
+        )),
+    }
+}
+
 /// 验证 base_url 的基本安全性
-fn validate_base_url(base_url: &str) -> Result<(), AppError> {
-    if base_url.is_empty() {
+fn validate_base_url(base_url: &str, allow_local_network: bool) -> Result<(), AppError> {
+    if base_url.trim().is_empty() {
         return Err(AppError::localized(
             "usage_script.base_url_empty",
             "base_url 不能为空",
@@ -601,47 +872,37 @@ fn validate_base_url(base_url: &str) -> Result<(), AppError> {
         )
     })?;
 
-    let is_loopback = is_loopback_host(&parsed_url);
+    if !matches!(parsed_url.scheme(), "http" | "https") {
+        return Err(AppError::localized(
+            "usage_script.base_url_scheme_invalid",
+            format!("不支持的 base_url 协议: {}", parsed_url.scheme()),
+            format!("Unsupported base_url scheme: {}", parsed_url.scheme()),
+        ));
+    }
 
-    // 必须是 HTTPS（允许 localhost 用于开发）
-    if parsed_url.scheme() != "https" && !is_loopback {
+    // 默认强制 HTTPS（含 localhost）；仅当显式开启本地网络 opt-in 时允许 HTTP
+    if parsed_url.scheme() != "https" && !allow_local_network {
         return Err(AppError::localized(
             "usage_script.base_url_https_required",
-            "base_url 必须使用 HTTPS 协议（localhost 除外）",
-            "base_url must use HTTPS (localhost allowed)",
+            "base_url 必须使用 HTTPS 协议",
+            "base_url must use HTTPS",
         ));
     }
 
-    // 检查主机名格式有效性
-    let hostname = parsed_url.host_str().ok_or_else(|| {
-        AppError::localized(
-            "usage_script.base_url_hostname_missing",
-            "base_url 必须包含有效的主机名",
-            "base_url must include a valid hostname",
-        )
-    })?;
-
-    // 基本的主机名格式检查
-    if hostname.is_empty() {
-        return Err(AppError::localized(
-            "usage_script.base_url_hostname_empty",
-            "base_url 主机名不能为空",
-            "base_url hostname cannot be empty",
-        ));
-    }
-
+    validate_url_host_policy(&parsed_url, allow_local_network)?;
     Ok(())
 }
 
-fn should_validate_base_url(base_url: &str, is_custom_template: bool) -> bool {
-    !base_url.is_empty() && !is_custom_template
+fn should_validate_base_url(_base_url: &str, is_custom_template: bool) -> bool {
+    !is_custom_template
 }
 
-/// 验证请求 URL 是否安全（HTTPS 强制 + 同源检查）
+/// 验证请求 URL 是否安全（HTTPS 强制 + 同源检查 + 私网/元数据 IP 检查）
 fn validate_request_url(
     request_url: &str,
     base_url: &str,
     is_custom_template: bool,
+    allow_local_network: bool,
 ) -> Result<(), AppError> {
     // 解析请求 URL
     let parsed_request = Url::parse(request_url).map_err(|e| {
@@ -652,8 +913,6 @@ fn validate_request_url(
         )
     })?;
 
-    let is_request_loopback = is_loopback_host(&parsed_request);
-
     // 仅允许 HTTP / HTTPS 协议
     if !matches!(parsed_request.scheme(), "http" | "https") {
         return Err(AppError::localized(
@@ -663,19 +922,28 @@ fn validate_request_url(
         ));
     }
 
-    // 必须使用 HTTPS（允许 localhost 用于开发）
-    // 自定义模板模式下，允许用户自行决定是否使用 HTTP（用户需自行承担安全风险）
-    if !is_custom_template && parsed_request.scheme() != "https" && !is_request_loopback {
+    // 校验主机名与字面量 IP 策略（含回环/私网/链路本地/云元数据）
+    validate_url_host_policy(&parsed_request, allow_local_network)?;
+
+    // 默认强制 HTTPS（包含自定义模板与回环地址）；仅显式开启本地网络 opt-in 时允许 HTTP
+    if parsed_request.scheme() != "https" && !allow_local_network {
         return Err(AppError::localized(
             "usage_script.request_https_required",
-            "请求 URL 必须使用 HTTPS 协议（localhost 除外）",
-            "Request URL must use HTTPS (localhost allowed)",
+            "请求 URL 必须使用 HTTPS 协议",
+            "Request URL must use HTTPS",
         ));
     }
 
-    // 如果提供了 base_url（非空），则进行同源检查
-    // 🔧 自定义模板模式下，用户可以自由访问任意 HTTPS 域名，跳过同源检查
-    if !base_url.is_empty() && !is_custom_template {
+    // 非自定义模板模式下，base_url 不能为空且请求必须与 base_url 同源
+    if !is_custom_template {
+        if base_url.trim().is_empty() {
+            return Err(AppError::localized(
+                "usage_script.base_url_empty",
+                "base_url 不能为空",
+                "base_url cannot be empty",
+            ));
+        }
+
         // 解析 base URL
         let parsed_base = Url::parse(base_url).map_err(|e| {
             AppError::localized(
@@ -732,16 +1000,6 @@ fn validate_request_url(
     Ok(())
 }
 
-/// 判断 URL 是否指向本机（localhost / loopback）
-fn is_loopback_host(url: &Url) -> bool {
-    match url.host() {
-        Some(Host::Domain(d)) => d.eq_ignore_ascii_case("localhost"),
-        Some(Host::Ipv4(ip)) => ip.is_loopback(),
-        Some(Host::Ipv6(ip)) => ip.is_loopback(),
-        _ => false,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -749,11 +1007,14 @@ mod tests {
     #[test]
     fn test_https_bypass_prevention() {
         // 非本地域名的 HTTP 应该被拒绝
-        let result = validate_base_url("http://127.0.0.1.evil.com/api");
+        let result = validate_base_url("http://127.0.0.1.evil.com/api", false);
         assert!(
             result.is_err(),
             "Should reject HTTP for non-localhost domains"
         );
+        // 默认情况下本机 HTTP 也应该被拒绝
+        assert!(validate_base_url("http://127.0.0.1:8080/api", false).is_err());
+        assert!(validate_base_url("http://localhost:8080/api", false).is_err());
     }
 
     #[test]
@@ -762,15 +1023,107 @@ mod tests {
             !should_validate_base_url("http://10.37.192.156:8090/anthropic", true),
             "Custom scripts should not validate an unused provider base_url fallback"
         );
+        assert!(
+            should_validate_base_url("", false),
+            "Non-custom scripts must validate (and reject) an empty base_url"
+        );
 
-        let result = validate_request_url(
+        // Denied by default without explicit local network opt-in
+        let denied = validate_request_url(
             "http://10.37.192.156:18344/user/balance",
             "http://10.37.192.156:8090/anthropic",
             true,
+            false,
         );
         assert!(
-            result.is_ok(),
-            "Custom usage scripts should be able to call an explicit HTTP quota endpoint"
+            denied.is_err(),
+            "Custom usage scripts must not reach HTTP LAN endpoints by default"
+        );
+
+        // Allowed when user explicitly opts into local network access
+        let allowed = validate_request_url(
+            "http://10.37.192.156:18344/user/balance",
+            "http://10.37.192.156:8090/anthropic",
+            true,
+            true,
+        );
+        assert!(
+            allowed.is_ok(),
+            "Custom usage scripts should reach HTTP LAN endpoints when allow_local_network=true"
+        );
+    }
+
+    #[test]
+    fn test_ssrf_blocks_empty_base_url_loopback_private_metadata_and_ipv4_mapped_ipv6() {
+        // Empty base_url must fail for non-custom templates
+        assert!(validate_request_url("https://api.example.com/v1", "", false, false).is_err());
+
+        // Loopback, RFC1918, ULA, IPv4-mapped IPv6, and cloud metadata blocked by default
+        let blocked_default = [
+            "http://127.0.0.1:15721/v1",
+            "https://127.0.0.1:15721/v1",
+            "https://localhost/v1",
+            "https://[::1]/v1",
+            "https://10.0.0.1/v1",
+            "https://172.16.0.1/v1",
+            "https://192.168.1.1/v1",
+            "https://[fc00::1]/v1",
+            "https://[::ffff:127.0.0.1]/v1",
+            "https://[::ffff:169.254.169.254]/latest/meta-data/",
+            "http://169.254.169.254/latest/meta-data/",
+            "https://169.254.169.254/latest/meta-data/",
+            "https://[fe80::1]/v1",
+            "https://metadata.google.internal/computeMetadata/v1/",
+            "https://internal.local/api",
+        ];
+        for url in blocked_default {
+            assert!(
+                validate_request_url(url, "", true, false).is_err(),
+                "expected URL to be rejected by default: {url}"
+            );
+        }
+
+        // Link-local and cloud metadata MUST remain blocked even when allow_local_network=true
+        let always_blocked = [
+            "http://169.254.169.254/latest/meta-data/",
+            "https://169.254.169.254/latest/meta-data/",
+            "https://[::ffff:169.254.169.254]/latest/meta-data/",
+            "https://[fe80::1]/v1",
+            "https://metadata.google.internal/computeMetadata/v1/",
+        ];
+        for url in always_blocked {
+            assert!(
+                validate_request_url(url, "", true, true).is_err(),
+                "metadata/link-local URL must remain blocked even with allow_local_network=true: {url}"
+            );
+        }
+
+        // DNS rebinding / resolved IP filtering
+        let rebind_addrs = vec![
+            SocketAddr::new(IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34)), 443),
+            SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), 443),
+        ];
+        assert!(
+            filter_resolved_socket_addrs(rebind_addrs, false).is_err(),
+            "mixed public + loopback DNS answer must be rejected"
+        );
+
+        let metadata_addrs = vec![SocketAddr::new(
+            IpAddr::V6("::ffff:169.254.169.254".parse().unwrap()),
+            443,
+        )];
+        assert!(
+            filter_resolved_socket_addrs(metadata_addrs, true).is_err(),
+            "IPv4-mapped metadata IP must be rejected even with allow_local_network=true"
+        );
+
+        let public_addrs = vec![SocketAddr::new(
+            IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34)),
+            443,
+        )];
+        assert_eq!(
+            filter_resolved_socket_addrs(public_addrs.clone(), false).unwrap(),
+            public_addrs
         );
     }
 
@@ -815,7 +1168,7 @@ mod tests {
         ];
 
         for (base_url, request_url, should_match) in test_cases {
-            let result = validate_request_url(request_url, base_url, false);
+            let result = validate_request_url(request_url, base_url, false, false);
 
             if should_match {
                 assert!(
@@ -1041,16 +1394,24 @@ line2-{{baseUrl}}"#;
 
         let base_url = format!("http://{origin_addr}");
 
-        // Same-origin redirect should succeed.
+        // Loopback HTTP is rejected by default without allow_local_network=true.
         let allowed_req = RequestConfig {
             url: format!("{base_url}/same-origin-redirect"),
             method: "GET".to_string(),
             headers: HashMap::new(),
             body: None,
         };
-        let ok_body = send_http_request(&allowed_req, 5, &base_url, false)
+        assert!(
+            send_http_request(&allowed_req, 5, &base_url, false, false)
+                .await
+                .is_err(),
+            "loopback HTTP must be rejected by default"
+        );
+
+        // Same-origin redirect should succeed when allow_local_network=true.
+        let ok_body = send_http_request(&allowed_req, 5, &base_url, false, true)
             .await
-            .expect("same-origin redirect should be allowed");
+            .expect("same-origin redirect should be allowed with opt-in");
         assert!(ok_body.contains("42"));
 
         // Redirect to a different origin (different port) must be rejected by the destination policy.
@@ -1060,7 +1421,7 @@ line2-{{baseUrl}}"#;
             headers: HashMap::new(),
             body: None,
         };
-        let err = send_http_request(&blocked_req, 5, &base_url, false)
+        let err = send_http_request(&blocked_req, 5, &base_url, false, true)
             .await
             .expect_err("cross-origin redirect must be rejected");
         assert!(

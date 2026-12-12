@@ -40,6 +40,26 @@ pub(crate) fn run_post_import_sync(app_state: &AppState) -> Result<(), AppError>
     }
 }
 
+/// Post-import sync for external SQL imports (local `.sql` file import, WebDAV
+/// download, and S3 download).
+///
+/// Clears device-local `current_provider_*` pointers in `settings` before
+/// syncing so an imported provider sharing an existing ID cannot silently
+/// overwrite live CLI configuration files until the user explicitly activates
+/// a provider.
+pub(crate) fn run_post_import_sync_for_sql_import(app_state: &AppState) -> Result<(), AppError> {
+    for app_type in crate::app_config::AppType::all() {
+        if let Err(error) = settings::set_current_provider(&app_type, None) {
+            log::warn!(
+                "Failed to clear local current provider for {} after SQL import: {error}",
+                app_type.as_str()
+            );
+        }
+    }
+
+    run_post_import_sync(app_state)
+}
+
 fn post_sync_warning<E: std::fmt::Display>(err: E) -> String {
     AppError::localized(
         "sync.post_operation_sync_failed",

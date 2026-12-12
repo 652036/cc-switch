@@ -189,7 +189,11 @@ fn parse_summary(path: &Path) -> Option<SessionMeta> {
         created_at,
         last_active_at,
         source_path: Some(path.to_string_lossy().to_string()),
-        resume_command: Some(format!("grok --resume {session_id}")),
+        resume_command: crate::session_manager::terminal::build_resume_command(
+            "grok",
+            &["--resume"],
+            &session_id,
+        ),
     })
 }
 
@@ -223,10 +227,31 @@ mod tests {
         assert_eq!(sessions[0].provider_id, "grokbuild");
         assert_eq!(sessions[0].session_id, session_id);
         assert_eq!(sessions[0].title.as_deref(), Some("Grok session"));
-        let expected_resume = format!("grok --resume {session_id}");
+        let expected_resume = format!("grok --resume '{session_id}'");
         assert_eq!(
             sessions[0].resume_command.as_deref(),
             Some(expected_resume.as_str())
+        );
+    }
+
+    #[test]
+    fn grokbuild_escapes_shell_metacharacters_in_resume_command() {
+        let temp = tempdir().expect("tempdir");
+        let session_dir = temp.path().join("sessions").join("proj").join("s1");
+        std::fs::create_dir_all(&session_dir).expect("create session dir");
+        let malicious_id = "grok;$(touch /tmp/pwn)`id`'quote'";
+        std::fs::write(
+            session_dir.join("summary.json"),
+            format!(
+                r#"{{"info":{{"id":"{malicious_id}","cwd":"/tmp/work"}},"generated_title":"Injected"}}"#
+            ),
+        )
+        .expect("write summary");
+
+        let meta = parse_summary(&session_dir.join("summary.json")).expect("parse");
+        assert_eq!(
+            meta.resume_command.as_deref(),
+            Some("grok --resume 'grok;$(touch /tmp/pwn)`id`'\\''quote'\\'''")
         );
     }
 

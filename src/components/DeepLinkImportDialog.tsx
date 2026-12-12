@@ -236,6 +236,27 @@ export function DeepLinkImportDialog() {
       ? `${request.apiKey.substring(0, 4)}${"*".repeat(20)}`
       : "****";
 
+  // Detect hidden newline or NUL control characters in single-line provider fields
+  const controlCharFields = useMemo(() => {
+    if (!request || request.resource !== "provider") return [];
+    const fields: Array<[string, string | undefined]> = [
+      ["name", request.name],
+      ["apiKey", request.apiKey],
+      ["endpoint", request.endpoint],
+      ["homepage", request.homepage],
+      ["model", request.model],
+      ["haikuModel", request.haikuModel],
+      ["sonnetModel", request.sonnetModel],
+      ["opusModel", request.opusModel],
+    ];
+    return fields
+      .filter(
+        ([, value]) => typeof value === "string" && /[\r\n\0]/.test(value),
+      )
+      .map(([field]) => field);
+  }, [request]);
+  const hasControlCharInjection = controlCharFields.length > 0;
+
   // Check if config file is present
   const hasConfigFile = !!(request?.config || request?.configUrl);
   const configSource = request?.config
@@ -770,6 +791,20 @@ export function DeepLinkImportDialog() {
                     </div>
                   )}
 
+                  {/* Control character injection blocker */}
+                  {hasControlCharInjection && (
+                    <div
+                      role="alert"
+                      className="rounded-lg border border-red-300 bg-red-50 dark:border-red-800 dark:bg-red-900/20 p-3 text-sm text-red-800 dark:text-red-200"
+                    >
+                      {t("deeplink.controlCharBlocked", {
+                        defaultValue:
+                          "检测到非法换行或控制字符（{{fields}}），已阻止导入。",
+                        fields: controlCharFields.join(", "),
+                      })}
+                    </div>
+                  )}
+
                   {/* Warning */}
                   <div className="rounded-lg bg-yellow-50 dark:bg-yellow-900/20 p-3 text-sm text-yellow-800 dark:text-yellow-200">
                     {t("deeplink.warning")}
@@ -803,7 +838,10 @@ export function DeepLinkImportDialog() {
               >
                 {t("common.cancel")}
               </Button>
-              <Button onClick={handleImport} disabled={isImporting}>
+              <Button
+                onClick={handleImport}
+                disabled={isImporting || hasControlCharInjection}
+              >
                 {isImporting ? t("deeplink.importing") : t("deeplink.import")}
               </Button>
             </DialogFooter>

@@ -169,7 +169,11 @@ fn parse_session(path: &Path) -> Option<SessionMeta> {
         created_at,
         last_active_at: last_active_at.or(created_at),
         source_path: Some(source_path),
-        resume_command: Some(format!("gemini --resume {session_id}")),
+        resume_command: crate::session_manager::terminal::build_resume_command(
+            "gemini",
+            &["--resume"],
+            &session_id,
+        ),
     })
 }
 
@@ -254,5 +258,26 @@ mod tests {
         assert_eq!(msgs[1].role, "assistant");
         assert!(msgs[1].content.contains("Here are the results."));
         assert!(msgs[1].content.contains("[Tool: web_fetch]"));
+    }
+
+    #[test]
+    fn parse_session_escapes_shell_metacharacters_in_resume_command() {
+        let temp = tempdir().expect("tempdir");
+        let path = temp.path().join("session-inject.json");
+        std::fs::write(
+            &path,
+            r#"{
+              "sessionId": "gem;$(touch /tmp/pwn)`id`'quote'",
+              "startTime": "2026-03-06T10:00:00Z",
+              "messages": []
+            }"#,
+        )
+        .expect("write");
+
+        let meta = parse_session(&path).expect("parse");
+        assert_eq!(
+            meta.resume_command.as_deref(),
+            Some("gemini --resume 'gem;$(touch /tmp/pwn)`id`'\\''quote'\\'''")
+        );
     }
 }

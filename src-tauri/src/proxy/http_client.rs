@@ -212,22 +212,32 @@ pub fn is_proxy_enabled() -> bool {
     get_current_proxy_url().is_some()
 }
 
-/// 构建带自定义重定向策略的 HTTP 客户端，复用当前全局代理配置
-pub(crate) fn build_client_with_redirect_policy(
+struct DynDnsResolver(std::sync::Arc<dyn reqwest::dns::Resolve>);
+
+impl reqwest::dns::Resolve for DynDnsResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        self.0.resolve(name)
+    }
+}
+
+/// 构建带自定义重定向策略与 DNS 解析器的 HTTP 客户端，复用当前全局代理配置
+pub(crate) fn build_client_with_redirect_and_dns_resolver(
     policy: reqwest::redirect::Policy,
+    dns_resolver: std::sync::Arc<dyn reqwest::dns::Resolve>,
 ) -> Result<Client, String> {
     let proxy_url = get_current_proxy_url();
-    build_client_with_options(proxy_url.as_deref(), Some(policy))
+    build_client_with_options(proxy_url.as_deref(), Some(policy), Some(dns_resolver))
 }
 
 /// 构建 HTTP 客户端
 fn build_client(proxy_url: Option<&str>) -> Result<Client, String> {
-    build_client_with_options(proxy_url, None)
+    build_client_with_options(proxy_url, None, None)
 }
 
 fn build_client_with_options(
     proxy_url: Option<&str>,
     redirect_policy: Option<reqwest::redirect::Policy>,
+    dns_resolver: Option<std::sync::Arc<dyn reqwest::dns::Resolve>>,
 ) -> Result<Client, String> {
     let mut builder = Client::builder()
         .timeout(Duration::from_secs(600))
@@ -243,6 +253,10 @@ fn build_client_with_options(
 
     if let Some(policy) = redirect_policy {
         builder = builder.redirect(policy);
+    }
+
+    if let Some(resolver) = dns_resolver {
+        builder = builder.dns_resolver(std::sync::Arc::new(DynDnsResolver(resolver)));
     }
 
     // 有代理地址则使用代理，否则跟随系统代理
