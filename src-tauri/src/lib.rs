@@ -1355,7 +1355,6 @@ pub fn run() {
                 let codex_oauth_manager =
                     app.state::<AppState>().codex_oauth_manager.clone();
                 app.manage(CodexOAuthState(codex_oauth_manager));
-                commands::start_codex_reset_worker(app.handle().clone());
                 log::info!("✓ CodexOAuthManager initialized");
             }
 

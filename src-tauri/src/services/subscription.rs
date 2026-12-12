@@ -1013,49 +1013,78 @@ fn unix_ts_to_iso(ts: i64) -> Option<String> {
     chrono::DateTime::from_timestamp(ts, 0).map(|dt| dt.to_rfc3339())
 }
 
+#[cfg_attr(test, derive(Clone))]
 #[derive(Deserialize)]
-struct CodexResetCreditsResponse {
+pub(crate) struct CodexResetCreditsResponse {
     #[serde(default)]
     credits: Vec<CodexResetCreditEntry>,
 }
 
+#[cfg_attr(test, derive(Clone))]
 #[derive(Deserialize)]
 struct CodexResetCreditEntry {
+    // Keep malformed optional identifiers from breaking read-only quota display.
+    id: Option<serde_json::Value>,
+    reset_type: Option<serde_json::Value>,
     status: Option<String>,
     expires_at: Option<String>,
 }
 
-/// 解析 `wham/rate-limit-reset-credits`：不信 `available_count`，自己按
-/// status == "available" 且没过期来数（同 CodexBar），先到期的排前面
-fn parse_codex_reset_credits(
-    raw: &[u8],
-    now: chrono::DateTime<chrono::Utc>,
-) -> Option<ResetCredits> {
-    let body: CodexResetCreditsResponse = serde_json::from_slice(raw).ok()?;
-    let mut expiries: Vec<Option<chrono::DateTime<chrono::Utc>>> = body
-        .credits
-        .into_iter()
-        .filter(|credit| credit.status.as_deref() == Some("available"))
-        .filter_map(|credit| match credit.expires_at {
-            None => Some(None),
-            // 认不出的到期时间当作不过期，宁可多显示一次也不吞掉
-            Some(raw) => match chrono::DateTime::parse_from_rfc3339(&raw) {
-                Ok(at) => {
-                    let at = at.with_timezone(&chrono::Utc);
-                    (at > now).then_some(Some(at))
-                }
-                Err(_) => Some(None),
-            },
-        })
-        .collect();
-    // None（不过期）排最后
-    expiries.sort_by_key(|at| (at.is_none(), *at));
-    Some(ResetCredits {
-        expires_at: expiries
+impl CodexResetCreditsResponse {
+    // Keep IDs in the fresh backend response only, never in the UI or tray cache.
+    pub(crate) fn due(&self, now: chrono::DateTime<chrono::Utc>) -> Option<(usize, &str)> {
+        self.credits
+            .iter()
+            .enumerate()
+            .filter_map(|(index, credit)| {
+                let expires = credit
+                    .expires_at
+                    .as_deref()?
+                    .parse::<chrono::DateTime<chrono::Utc>>()
+                    .ok()?;
+                let id = credit.id.as_ref()?.as_str()?;
+                (credit.status.as_deref() == Some("available")
+                    && credit.reset_type.as_ref()?.as_str()? == "codex_rate_limits"
+                    && !id.trim().is_empty()
+                    && expires > now
+                    && expires <= now + chrono::TimeDelta::hours(1))
+                .then_some((expires, id, index))
+            })
+            .min()
+            .map(|(_, id, index)| (index, id))
+    }
+
+    pub(crate) fn mark_used(&mut self, index: usize) {
+        self.credits.remove(index);
+    }
+
+    /// 仅统计尚未过期的 available 卡片，按到期时间排序。
+    fn into_display(self, now: chrono::DateTime<chrono::Utc>) -> ResetCredits {
+        let mut expiries: Vec<Option<chrono::DateTime<chrono::Utc>>> = self
+            .credits
             .into_iter()
-            .map(|at| at.map(|at| at.to_rfc3339()))
-            .collect(),
-    })
+            .filter(|credit| credit.status.as_deref() == Some("available"))
+            .filter_map(|credit| match credit.expires_at {
+                None => Some(None),
+                // 认不出的到期时间当作不过期，宁可多显示一次也不吞掉
+                Some(raw) => match chrono::DateTime::parse_from_rfc3339(&raw) {
+                    Ok(at) => {
+                        let at = at.with_timezone(&chrono::Utc);
+                        (at > now).then_some(Some(at))
+                    }
+                    Err(_) => Some(None),
+                },
+            })
+            .collect();
+        // None（不过期）排最后
+        expiries.sort_by_key(|at| (at.is_none(), *at));
+        ResetCredits {
+            expires_at: expiries
+                .into_iter()
+                .map(|at| at.map(|at| at.to_rfc3339()))
+                .collect(),
+        }
+    }
 }
 
 pub(crate) const CODEX_RESET_CREDITS_URL: &str =
@@ -1077,25 +1106,21 @@ pub(crate) fn codex_reset_request(
     req.timeout(std::time::Duration::from_secs(8))
 }
 
-/// 查存下的限额重置次数。附带查询：任何失败都只返回 None，不连累额度本身
-async fn query_codex_reset_credits(
+/// 查询失败不影响额度本身。
+pub(crate) async fn query_codex_reset_credits(
+    request: reqwest::RequestBuilder,
     access_token: &str,
     account_id: Option<&str>,
-) -> Option<ResetCredits> {
-    let resp = codex_reset_request(
-        crate::proxy::http_client::get().get(CODEX_RESET_CREDITS_URL),
-        access_token,
-        account_id,
-    )
-    .send()
-    .await
-    .ok()?;
+) -> Option<CodexResetCreditsResponse> {
+    let resp = codex_reset_request(request, access_token, account_id)
+        .send()
+        .await
+        .ok()?;
     if !resp.status().is_success() {
         log::debug!("Codex reset credits query failed: HTTP {}", resp.status());
         return None;
     }
-    let raw = resp.bytes().await.ok()?;
-    parse_codex_reset_credits(&raw, chrono::Utc::now())
+    resp.json().await.ok()
 }
 
 /// 查询 Codex / ChatGPT 反代订阅额度（连同存下的重置次数，两个请求并行）
@@ -1108,22 +1133,42 @@ pub(crate) async fn query_codex_quota(
     account_id: Option<&str>,
     tool_label: &str,
     expired_message: &str,
+    auto_reset: Option<crate::proxy::providers::codex_oauth_auth::AutoReset<'_>>,
 ) -> Result<SubscriptionQuota, String> {
     use crate::proxy::codex_quota_protection::{begin_quota_refresh, observe_quota};
 
-    let usage = async {
+    let usage = || async {
         let start_revision = begin_quota_refresh();
         let quota =
             query_codex_usage(access_token, account_id, tool_label, expired_message).await?;
         observe_quota(access_token, account_id, &quota, start_revision);
         Ok::<_, String>(quota)
     };
-    let (quota, reset_credits) =
-        tokio::join!(usage, query_codex_reset_credits(access_token, account_id));
+    let request = crate::proxy::http_client::get().get(CODEX_RESET_CREDITS_URL);
+    let (quota, credits) = tokio::join!(
+        usage(),
+        query_codex_reset_credits(request, access_token, account_id)
+    );
     let mut quota = quota?;
-    if quota.success {
-        quota.reset_credits = reset_credits;
+    let Some(mut credits) = credits.filter(|_| quota.success) else {
+        return Ok(quota);
+    };
+    if let (Some(reset), Some(workspace)) = (auto_reset, account_id) {
+        match reset.redeem(access_token, workspace, &mut credits).await {
+            Ok(true) => {
+                // Only usage changed. Never poll the credit list a second time
+                // or run another redemption from the post-reset refresh.
+                if let Ok(updated) = usage().await {
+                    if updated.success {
+                        quota = updated;
+                    }
+                }
+            }
+            Ok(false) => {}
+            Err(reason) => log::warn!("[Codex] Auto reset skipped: {reason}"),
+        }
     }
+    quota.reset_credits = Some(credits.into_display(chrono::Utc::now()));
     Ok(quota)
 }
 
@@ -1947,6 +1992,7 @@ pub async fn get_subscription_quota(tool: &str) -> Result<SubscriptionQuota, Str
                             account_id.as_deref(),
                             "codex",
                             "Authentication failed. Please re-login with Codex CLI.",
+                            None,
                         )
                         .await?;
                         if result.success {
@@ -1966,6 +2012,7 @@ pub async fn get_subscription_quota(tool: &str) -> Result<SubscriptionQuota, Str
                         account_id.as_deref(),
                         "codex",
                         "Authentication failed. Please re-login with Codex CLI.",
+                        None,
                     )
                     .await
                 }
@@ -2295,7 +2342,9 @@ mod tests {
                 {"id":"e","reset_type":"weekly","status":"available","granted_at":"2026-09-25T00:00:00.123Z","expires_at":"2026-10-08T12:00:00.123Z"}
             ]
         }"#;
-        let credits = parse_codex_reset_credits(raw, now).unwrap();
+        let credits = serde_json::from_slice::<CodexResetCreditsResponse>(raw)
+            .unwrap()
+            .into_display(now);
         // b 已过期、c 已用掉；剩下按到期先后，不过期的排最后
         assert_eq!(credits.expires_at.len(), 3);
         assert!(credits.expires_at[0]
@@ -2312,9 +2361,12 @@ mod tests {
     #[test]
     fn codex_reset_credits_empty_and_malformed() {
         let now = chrono::Utc::now();
-        let empty = parse_codex_reset_credits(br#"{"available_count":0,"credits":[]}"#, now);
-        assert_eq!(empty.unwrap().expires_at.len(), 0);
-        assert!(parse_codex_reset_credits(b"<html>", now).is_none());
+        let empty = serde_json::from_slice::<CodexResetCreditsResponse>(
+            br#"{"available_count":0,"credits":[]}"#,
+        )
+        .unwrap();
+        assert!(empty.into_display(now).expires_at.is_empty());
+        assert!(serde_json::from_slice::<CodexResetCreditsResponse>(b"<html>").is_err());
         // 新序列化的字段对旧缓存是可选的
         let quota: SubscriptionQuota = serde_json::from_str(
             r#"{"tool":"codex","credentialStatus":"valid","credentialMessage":null,

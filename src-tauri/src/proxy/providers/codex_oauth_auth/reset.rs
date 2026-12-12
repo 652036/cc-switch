@@ -1,8 +1,10 @@
 //! Optional redemption runs only for explicitly enrolled ChatGPT identities.
-//! Never consume from quota reads, cached counts, or a default account fallback.
+//! Use the fresh credit list from a managed quota refresh. Never read cached counts.
 use super::{CodexAccountData, CodexOAuthError, CodexOAuthManager, CodexOAuthStore};
-use crate::services::subscription::{codex_reset_request, CODEX_RESET_CREDITS_URL};
-use chrono::{DateTime, TimeDelta, Utc};
+use crate::services::subscription::{
+    codex_reset_request, CodexResetCreditsResponse, CODEX_RESET_CREDITS_URL,
+};
+use chrono::Utc;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
@@ -25,51 +27,11 @@ impl CodexAccountData {
     }
 }
 
-#[derive(Deserialize)]
-struct CreditList {
-    credits: Vec<Credit>,
-}
-
-#[derive(Deserialize)]
-struct Credit {
-    id: Option<String>,
-    status: Option<String>,
-    reset_type: Option<String>,
-    expires_at: Option<String>,
-}
-
-impl CreditList {
-    fn earliest(&self, now: DateTime<Utc>) -> Option<(DateTime<Utc>, &str)> {
-        self.credits
-            .iter()
-            .filter_map(|credit| {
-                let expires = credit
-                    .expires_at
-                    .as_deref()?
-                    .parse::<DateTime<Utc>>()
-                    .ok()?;
-                let id = credit.id.as_deref()?;
-                (credit.status.as_deref() == Some("available")
-                    && credit.reset_type.as_deref() == Some("codex_rate_limits")
-                    && !id.trim().is_empty()
-                    && expires > now)
-                    .then_some((expires, id))
-            })
-            .min()
-    }
-
-    fn due(&self, now: DateTime<Utc>) -> Option<&str> {
-        self.earliest(now)
-            .filter(|(expires, _)| *expires <= now + TimeDelta::hours(1))
-            .map(|(_, id)| id)
-    }
-}
-
-#[derive(Debug, PartialEq)]
-pub(crate) enum ResetCheck {
-    Skipped,
-    RecheckAt(DateTime<Utc>),
-    Redeemed,
+pub(crate) struct AutoReset<'a> {
+    manager: &'a CodexOAuthManager,
+    id: &'a str,
+    binding: String,
+    workspace: String,
 }
 
 // Reuse the same idempotency key even if a response is lost or CCS restarts.
@@ -135,100 +97,101 @@ impl CodexOAuthManager {
         Ok(())
     }
 
-    async fn reset_target(&self, id: &str) -> Option<(String, String)> {
+    pub(crate) async fn auto_reset_for<'a>(&'a self, id: &'a str) -> Option<AutoReset<'a>> {
         let accounts = self.accounts.read().await;
         let account = accounts.get(id)?;
         if !account.reset_enabled() {
             return None;
         }
-        Some((
-            account.auto_reset_binding.clone()?,
-            account.chatgpt_account_id.clone()?,
-        ))
-    }
-
-    pub(crate) async fn redeem_expiring_credit(
-        &self,
-        id: &str,
-    ) -> Result<ResetCheck, &'static str> {
-        let client = crate::proxy::http_client::no_redirect().map_err(|_| "client unavailable")?;
-        self.check_reset(id, &client, CODEX_RESET_CREDITS_URL, || {
-            !crate::settings::get_settings().official_quota_manual_only
+        Some(AutoReset {
+            manager: self,
+            id,
+            binding: account.auto_reset_binding.clone()?,
+            workspace: account.chatgpt_account_id.clone()?,
         })
+    }
+}
+
+impl AutoReset<'_> {
+    pub(crate) async fn redeem(
+        &self,
+        token: &str,
+        workspace: &str,
+        credits: &mut CodexResetCreditsResponse,
+    ) -> Result<bool, &'static str> {
+        self.redeem_with(
+            token,
+            workspace,
+            credits,
+            || !crate::settings::get_settings().official_quota_manual_only,
+            || {
+                let client =
+                    crate::proxy::http_client::no_redirect().map_err(|_| "client unavailable")?;
+                Ok(client.post(format!("{CODEX_RESET_CREDITS_URL}/consume")))
+            },
+        )
         .await
     }
 
-    async fn check_reset(
+    async fn redeem_with(
         &self,
-        id: &str,
-        client: &reqwest::Client,
-        url: &str,
-        can_query: impl Fn() -> bool,
-    ) -> Result<ResetCheck, &'static str> {
-        let Some(target) = self.reset_target(id).await else {
-            return Ok(ResetCheck::Skipped);
+        token: &str,
+        workspace: &str,
+        credits: &mut CodexResetCreditsResponse,
+        auto_allowed: impl FnOnce() -> bool,
+        post: impl FnOnce() -> Result<reqwest::RequestBuilder, &'static str>,
+    ) -> Result<bool, &'static str> {
+        if workspace != self.workspace || credits.due(Utc::now()).is_none() {
+            return Ok(false);
+        }
+        // The user may have disabled the option or changed accounts during the GET.
+        let _lifecycle = self.manager.lifecycle_lock.read().await;
+        let lock = self.manager.get_refresh_lock(self.id).await;
+        let _guard = lock.lock().await;
+        let Some((index, credit_id)) = credits.due(Utc::now()) else {
+            return Ok(false);
         };
-        if !can_query() {
-            return Ok(ResetCheck::Skipped);
+        let key = request_id(&self.binding, credit_id);
+        {
+            let accounts = self.manager.accounts.read().await;
+            let Some(account) = accounts.get(self.id) else {
+                return Ok(false);
+            };
+            if !account.reset_enabled()
+                || account.auto_reset_binding.as_ref() != Some(&self.binding)
+                || !auto_allowed()
+            {
+                return Ok(false);
+            }
+            if account.last_auto_reset.as_ref() == Some(&key) {
+                credits.mark_used(index);
+                return Ok(false);
+            }
         }
-        let token = self
-            .get_valid_token_for_account(id)
-            .await
-            .map_err(|_| "login unavailable")?;
-        if !can_query() || self.reset_target(id).await.as_ref() != Some(&target) {
-            return Ok(ResetCheck::Skipped);
-        }
-        let (binding, workspace) = &target;
-        let credits = codex_reset_request(client.get(url), &token, Some(workspace))
+        let response = codex_reset_request(post()?, token, Some(workspace))
+            .json(&serde_json::json!({
+                "credit_id": credit_id,
+                "redeem_request_id": key,
+            }))
             .send()
             .await
-            .and_then(reqwest::Response::error_for_status)
-            .map_err(|_| "credit lookup failed")?
-            .json::<CreditList>()
+            .map_err(|_| "redemption failed")?;
+        if !response.status().is_success() {
+            return Err("redemption failed");
+        }
+        let result = response
+            .json::<Redemption>()
             .await
-            .map_err(|_| "invalid credit list")?;
-        // A saved deadline only defers polling. Always fetch fresh eligibility
-        // when the hour arrives, even after sleep or a clock adjustment.
-        let now = Utc::now();
-        let refresh = now + TimeDelta::minutes(15);
-        let Some((expires, _)) = credits.earliest(now) else {
-            return Ok(ResetCheck::RecheckAt(refresh));
-        };
-        let due_at = expires - TimeDelta::hours(1);
-        if due_at > now {
-            return Ok(ResetCheck::RecheckAt(refresh.min(due_at)));
-        }
-
-        // A toggle, removal or re-login may have raced the GET. Serialize only
-        // the final decision and POST with account changes, never the lookup.
-        let _lifecycle = self.lifecycle_lock.read().await;
-        let lock = self.get_refresh_lock(id).await;
-        let _guard = lock.lock().await;
-        if !can_query() || self.reset_target(id).await.as_ref() != Some(&target) {
-            return Ok(ResetCheck::Skipped);
-        }
-        let Some(credit_id) = credits.due(Utc::now()) else {
-            return Ok(ResetCheck::Skipped);
-        };
-        let result = codex_reset_request(
-            client.post(format!("{url}/consume")),
-            &token,
-            Some(workspace),
-        )
-        .json(&serde_json::json!({
-            "credit_id": credit_id,
-            "redeem_request_id": request_id(binding, credit_id),
-        }))
-        .send()
-        .await
-        .and_then(reqwest::Response::error_for_status)
-        .map_err(|_| "redemption failed")?
-        .json::<Redemption>()
-        .await
-        .map_err(|_| "invalid redemption result")?;
+            .map_err(|_| "invalid redemption result")?;
         match result.code.as_str() {
-            "reset" => Ok(ResetCheck::Redeemed),
-            "already_redeemed" | "nothing_to_reset" | "no_credit" => Ok(ResetCheck::Skipped),
+            "reset" | "already_redeemed" => {
+                if let Some(account) = self.manager.accounts.write().await.get_mut(self.id) {
+                    account.last_auto_reset = Some(key);
+                }
+                credits.mark_used(index);
+                Ok(true)
+            }
+            "nothing_to_reset" | "no_credit" => Ok(false),
             _ => Err("unknown redemption result"),
         }
     }
@@ -237,12 +200,18 @@ impl CodexOAuthManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::services::subscription::query_codex_reset_credits;
     use axum::{
         http::HeaderMap,
         routing::{get, post},
         Json, Router,
     };
+    use chrono::{DateTime, TimeDelta};
     use serde_json::{json, Value};
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
 
     fn credit(id: &str, expires: DateTime<Utc>) -> Value {
         json!({"id": id, "expires_at": expires, "status": "available", "reset_type": "codex_rate_limits"})
@@ -252,8 +221,9 @@ mod tests {
     fn final_hour_only() {
         let now = Utc::now();
         let at = |seconds| credit("one", now + TimeDelta::seconds(seconds));
-        let list: CreditList = serde_json::from_value(json!({"credits":[at(3600)]})).unwrap();
-        assert_eq!(list.due(now), Some("one"));
+        let list: CodexResetCreditsResponse =
+            serde_json::from_value(json!({"credits":[at(3600)]})).unwrap();
+        assert_eq!(list.due(now), Some((0, "one")));
         let mut invalid = vec![at(3601), at(0), at(-1)];
         for (key, value) in [
             ("status", json!("redeemed")),
@@ -261,12 +231,15 @@ mod tests {
             ("expires_at", Value::Null),
             ("expires_at", json!("unknown")),
             ("id", json!(" ")),
+            ("id", json!(123)),
+            ("reset_type", json!(false)),
         ] {
             let mut row = at(10);
             row[key] = value;
             invalid.push(row);
         }
-        let list: CreditList = serde_json::from_value(json!({"credits": invalid})).unwrap();
+        let list: CodexResetCreditsResponse =
+            serde_json::from_value(json!({"credits": invalid})).unwrap();
         assert_eq!(list.due(now), None);
         assert_ne!(request_id("a", "one"), request_id("b", "one"));
         assert_ne!(request_id("a", "one"), request_id("a", "two"));
@@ -302,7 +275,31 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn mock_redeems_only_the_earliest_credit_and_reuses_the_key_on_retry() {
+    async fn failed_redemption_keeps_the_credit_for_the_next_normal_refresh() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = CodexOAuthManager::new(dir.path().to_owned());
+        manager
+            .add_test_account_with_user_identity("local", "fake", "user")
+            .await
+            .unwrap();
+        manager.set_auto_reset("local", true).await.unwrap();
+        let reset = manager.auto_reset_for("local").await.unwrap();
+        let mut credits: CodexResetCreditsResponse = serde_json::from_value(json!({
+            "credits": [credit("soon", Utc::now() + TimeDelta::minutes(20))]
+        }))
+        .unwrap();
+        let result = reset
+            .redeem_with("fake", "local", &mut credits, || true, || Err("offline"))
+            .await;
+        assert_eq!(result, Err("offline"));
+        assert_eq!(credits.due(Utc::now()), Some((0, "soon")));
+        assert!(manager.accounts.read().await["local"]
+            .last_auto_reset
+            .is_none());
+    }
+
+    #[tokio::test]
+    async fn reuses_one_quota_lookup_and_coalesces_overlapping_refreshes() {
         let dir = tempfile::tempdir().unwrap();
         let manager = CodexOAuthManager::new(dir.path().to_owned());
         let token = crate::codex_config::test_codex_id_token("user");
@@ -316,15 +313,20 @@ mod tests {
             .await
             .unwrap();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let reads = Arc::new(AtomicUsize::new(0));
+        let counter = reads.clone();
         let router = Router::new()
             .route(
                 "/credits",
-                get(|| async {
-                    let now = Utc::now();
-                    Json(json!({"credits": [
-                        credit("later", now + TimeDelta::minutes(50)),
-                        credit("soon", now + TimeDelta::minutes(10))
-                    ]}))
+                get(move || {
+                    counter.fetch_add(1, Ordering::SeqCst);
+                    async {
+                        let now = Utc::now();
+                        Json(json!({"credits": [
+                            credit("later", now + TimeDelta::minutes(50)),
+                            credit("soon", now + TimeDelta::minutes(10))
+                        ]}))
+                    }
                 }),
             )
             .route(
@@ -340,41 +342,45 @@ mod tests {
         let url = format!("http://{}/credits", listener.local_addr().unwrap());
         let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         let client = reqwest::Client::builder().no_proxy().build().unwrap();
-        assert_eq!(
-            manager
-                .check_reset("local", &client, &url, || true)
-                .await
-                .unwrap(),
-            ResetCheck::Skipped
-        );
+        let post = || Ok(client.post(format!("{url}/consume")));
+        assert!(manager.auto_reset_for("local").await.is_none());
         manager.set_auto_reset("local", true).await.unwrap();
-        let calls = std::cell::Cell::new(0);
-        assert_eq!(
-            manager
-                .check_reset("local", &client, &url, || {
-                    calls.set(calls.get() + 1);
-                    calls.get() < 3
-                })
-                .await
-                .unwrap(),
-            ResetCheck::Skipped
-        );
+        let reset = manager.auto_reset_for("local").await.unwrap();
+        let mut credits = query_codex_reset_credits(client.get(&url), "fake", Some("workspace"))
+            .await
+            .unwrap();
+        assert!(!reset
+            .redeem_with("fake", "other", &mut credits, || true, post)
+            .await
+            .unwrap());
+        assert!(!reset
+            .redeem_with("fake", "workspace", &mut credits, || false, post)
+            .await
+            .unwrap());
+        manager.set_auto_reset("local", false).await.unwrap();
+        assert!(!reset
+            .redeem_with("fake", "workspace", &mut credits, || true, post)
+            .await
+            .unwrap());
         assert!(rx.try_recv().is_err());
-        for _ in 0..2 {
-            assert_eq!(
-                manager
-                    .check_reset("local", &client, &url, || true)
-                    .await
-                    .unwrap(),
-                ResetCheck::Redeemed
-            );
-        }
-        let (headers, first) = rx.try_recv().unwrap();
+        manager.set_auto_reset("local", true).await.unwrap();
+        let mut overlap = credits.clone();
+        let (first, second) = tokio::join!(
+            reset.redeem_with("fake", "workspace", &mut credits, || true, post),
+            reset.redeem_with("fake", "workspace", &mut overlap, || true, post),
+        );
+        assert_ne!(first.unwrap(), second.unwrap());
+        assert_eq!(reads.load(Ordering::SeqCst), 1);
+        assert_eq!(credits.due(Utc::now()), Some((0, "later")));
+        assert_eq!(overlap.due(Utc::now()), Some((0, "later")));
+        let (headers, body) = rx.try_recv().unwrap();
         assert_eq!(headers["chatgpt-account-id"], "workspace");
         assert_eq!(headers["authorization"], "Bearer fake");
-        assert_eq!(first["credit_id"], "soon");
-        assert!(uuid::Uuid::parse_str(first["redeem_request_id"].as_str().unwrap()).is_ok());
-        assert_eq!(first, rx.try_recv().unwrap().1);
+        assert_eq!(body["credit_id"], "soon");
+        assert_eq!(
+            body["redeem_request_id"],
+            request_id(&reset.binding, "soon")
+        );
         assert!(rx.try_recv().is_err());
         server.abort();
     }

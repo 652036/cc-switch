@@ -34,7 +34,7 @@ use super::copilot_auth::{GitHubAccount, GitHubDeviceCodeResponse};
 
 mod browser;
 mod reset;
-pub(crate) use reset::ResetCheck;
+pub(crate) use reset::AutoReset;
 
 /// OpenAI OAuth 客户端 ID（OpenCode 使用，与官方 Codex CLI 相同）
 const CODEX_CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
@@ -271,6 +271,9 @@ struct CodexAccountData {
     /// Local opt-in bound to both the workspace and the authenticated user.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     auto_reset_binding: Option<String>,
+    /// Coalesce concurrent tray and UI redemptions of the same credit.
+    #[serde(skip)]
+    last_auto_reset: Option<String>,
     /// 本地稳定账号 ID（同时作为 HashMap 的 key）
     pub account_id: String,
     /// 上游 ChatGPT workspace ID（用于 chatgpt-account-id 请求头）
@@ -1606,6 +1609,7 @@ impl CodexOAuthManager {
         let obtained_at_ms = chrono::Utc::now().timestamp_millis();
         let data = CodexAccountData {
             auto_reset_binding: None,
+            last_auto_reset: None,
             account_id: account_id.to_string(),
             chatgpt_account_id: Some(chatgpt_account_id.to_string()),
             email: Some(format!("{account_id}@example.test")),
@@ -1762,6 +1766,7 @@ impl CodexOAuthManager {
 
         let mut data = CodexAccountData {
             auto_reset_binding: None,
+            last_auto_reset: None,
             account_id: account_id.clone(),
             chatgpt_account_id: Some(chatgpt_account_id),
             email,
