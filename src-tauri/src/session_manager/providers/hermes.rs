@@ -188,6 +188,15 @@ fn row_to_json(row: &rusqlite::Row, columns: &[String]) -> Value {
 pub fn load_messages_sqlite(source: &str) -> Result<Vec<SessionMessage>, String> {
     let (db_path, session_id) = parse_sqlite_source(source)
         .ok_or_else(|| format!("Invalid SQLite source reference: {source}"))?;
+    let db_path = db_path
+        .canonicalize()
+        .map_err(|e| format!("Failed to canonicalize Hermes database path: {e}"))?;
+    let expected_db_path = get_hermes_db_path()
+        .canonicalize()
+        .map_err(|e| format!("Failed to canonicalize expected Hermes database path: {e}"))?;
+    if db_path != expected_db_path {
+        return Err("SQLite path does not match expected Hermes database".to_string());
+    }
 
     let conn = Connection::open_with_flags(
         &db_path,
@@ -599,5 +608,54 @@ mod tests {
 
         delete_session(dir.path(), &path, "session").expect("should delete");
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn load_messages_sqlite_rejects_foreign_db_and_loads_expected_db() {
+        use std::sync::{Mutex, OnceLock};
+
+        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+        let _guard = LOCK
+            .get_or_init(|| Mutex::new(()))
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let temp = tempdir().expect("tempdir");
+        let original_hermes_home = std::env::var_os("HERMES_HOME");
+        #[allow(deprecated)]
+        std::env::set_var("HERMES_HOME", temp.path());
+
+        let expected_db = temp.path().join("state.db");
+        let conn = Connection::open(&expected_db).expect("open expected db");
+        conn.execute_batch(
+            "CREATE TABLE messages (session_id TEXT, role TEXT, content TEXT, created_at INTEGER);
+             INSERT INTO messages VALUES ('s1', 'user', 'hello hermes', 1700000000);",
+        )
+        .expect("init expected db");
+        drop(conn);
+
+        let foreign_db = temp.path().join("foreign.db");
+        let conn = Connection::open(&foreign_db).expect("open foreign db");
+        conn.execute_batch(
+            "CREATE TABLE messages (session_id TEXT, role TEXT, content TEXT, created_at INTEGER);
+             INSERT INTO messages VALUES ('s1', 'user', 'secret', 1700000000);",
+        )
+        .expect("init foreign db");
+        drop(conn);
+
+        let valid_source = format!("sqlite:{}#s1", expected_db.display());
+        let msgs = load_messages_sqlite(&valid_source).expect("expected db should load");
+        assert_eq!(msgs.len(), 1);
+        assert_eq!(msgs[0].content, "hello hermes");
+
+        let foreign_source = format!("sqlite:{}#s1", foreign_db.display());
+        let err = load_messages_sqlite(&foreign_source).expect_err("foreign db must be rejected");
+        assert!(err.contains("expected Hermes database"));
+
+        #[allow(deprecated)]
+        if let Some(value) = original_hermes_home {
+            std::env::set_var("HERMES_HOME", value);
+        } else {
+            std::env::remove_var("HERMES_HOME");
+        }
     }
 }

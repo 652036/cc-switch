@@ -3142,7 +3142,15 @@ impl SkillService {
 
     /// 下载并解压 ZIP
     async fn download_and_extract(&self, url: &str, dest: &Path) -> Result<()> {
-        let client = crate::proxy::http_client::get();
+        const GITHUB_ARCHIVE_ALLOWED_HOSTS: &[&str] = &[
+            "github.com",
+            "codeload.github.com",
+            "objects.githubusercontent.com",
+        ];
+        let client = crate::proxy::http_client::build_client_with_https_allowlist(
+            GITHUB_ARCHIVE_ALLOWED_HOSTS,
+        )
+        .map_err(anyhow::Error::msg)?;
         let response = client.get(url).send().await?;
         if !response.status().is_success() {
             let status = response.status().as_u16().to_string();

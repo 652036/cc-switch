@@ -207,6 +207,16 @@ fn open_read_only_connection(db_path: &Path) -> Result<Connection, AppError> {
     Ok(conn)
 }
 
+fn harden_sqlite_file_permissions(db_path: &Path) -> Result<(), AppError> {
+    crate::config::set_file_permissions_private(db_path)?;
+    for suffix in ["-wal", "-shm"] {
+        let mut sidecar = db_path.as_os_str().to_os_string();
+        sidecar.push(suffix);
+        crate::config::set_file_permissions_private(Path::new(&sidecar))?;
+    }
+    Ok(())
+}
+
 impl Database {
     /// 初始化数据库连接并创建表
     ///
@@ -219,9 +229,9 @@ impl Database {
     pub(crate) fn init_at_path(db_path: PathBuf) -> Result<Self, AppError> {
         let db_exists = db_path.exists();
 
-        // 确保父目录存在
+        // 确保父目录存在并在 Unix 上收紧为 0700 权限
         if let Some(parent) = db_path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| AppError::io(parent, e))?;
+            crate::config::ensure_private_dir(parent)?;
         }
 
         let conn = Connection::open(&db_path).map_err(|e| AppError::Database(e.to_string()))?;
@@ -233,6 +243,7 @@ impl Database {
                 .map_err(|e| AppError::Database(e.to_string()))?;
         }
         configure_file_write_connection(&conn)?;
+        harden_sqlite_file_permissions(&db_path)?;
         register_db_change_hook(&conn);
 
         let db = Self {
@@ -290,6 +301,10 @@ impl Database {
         // Open the bounded read-only connection pool once schema migrations and
         // startup maintenance have settled.
         db.refresh_read_pool()?;
+
+        if let Some(path) = db.db_path.as_deref() {
+            harden_sqlite_file_permissions(path)?;
+        }
 
         Ok(db)
     }
@@ -554,5 +569,71 @@ impl Database {
                 .map_err(|e| AppError::Database(e.to_string()))?;
             Ok(count == 0)
         })
+    }
+}
+
+#[cfg(all(test, unix))]
+mod permission_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn init_at_path_and_export_sql_enforce_private_unix_permissions() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let app_dir = temp.path().join(".cc-switch");
+        let db_path = app_dir.join("cc-switch.db");
+
+        let db = Database::init_at_path(db_path.clone()).expect("init_at_path");
+
+        assert_eq!(
+            std::fs::metadata(&app_dir).unwrap().permissions().mode() & 0o777,
+            0o700,
+            "database parent directory must be 0o700"
+        );
+        assert_eq!(
+            std::fs::metadata(&db_path).unwrap().permissions().mode() & 0o777,
+            0o600,
+            "cc-switch.db must be 0o600"
+        );
+
+        for suffix in ["-wal", "-shm"] {
+            let mut sidecar = db_path.as_os_str().to_os_string();
+            sidecar.push(suffix);
+            let sidecar_path = PathBuf::from(sidecar);
+            if sidecar_path.exists() {
+                assert_eq!(
+                    std::fs::metadata(&sidecar_path)
+                        .unwrap()
+                        .permissions()
+                        .mode()
+                        & 0o777,
+                    0o600,
+                    "SQLite sidecar {} must be 0o600",
+                    sidecar_path.display()
+                );
+            }
+        }
+
+        let export_dir = temp.path().join("exports");
+        std::fs::create_dir_all(&export_dir).expect("mkdir exports");
+        std::fs::set_permissions(&export_dir, std::fs::Permissions::from_mode(0o755))
+            .expect("chmod exports 0755");
+        let export_path = export_dir.join("dump.sql");
+        db.export_sql(&export_path).expect("export_sql");
+
+        assert_eq!(
+            std::fs::metadata(&export_path)
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600,
+            "exported SQL file must be 0o600"
+        );
+        assert_eq!(
+            std::fs::metadata(&export_dir).unwrap().permissions().mode() & 0o777,
+            0o755,
+            "user-chosen export parent directory permissions must not be altered"
+        );
     }
 }

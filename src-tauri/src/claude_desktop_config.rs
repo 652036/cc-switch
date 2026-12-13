@@ -91,6 +91,7 @@ pub struct DirectGatewayCredentials {
 struct FileSnapshot {
     path: PathBuf,
     content: Option<Vec<u8>>,
+    private: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -995,7 +996,7 @@ fn apply_provider_to_paths_inner(
 
     write_deployment_mode(&paths.normal_config_path, "3p")?;
     write_deployment_mode(&paths.threep_config_path, "3p")?;
-    write_json_file(&paths.profile_path, &profile)?;
+    crate::config::write_json_file_private(&paths.profile_path, &profile)?;
     write_meta(&paths.meta_path, Some(PROFILE_ID))?;
 
     Ok(())
@@ -1052,13 +1053,13 @@ fn read_json_or_empty(path: &Path) -> Result<Value, AppError> {
 
 fn snapshot_files(paths: &ClaudeDesktopPaths) -> Result<Vec<FileSnapshot>, AppError> {
     [
-        &paths.normal_config_path,
-        &paths.threep_config_path,
-        &paths.profile_path,
-        &paths.meta_path,
+        (&paths.normal_config_path, false),
+        (&paths.threep_config_path, false),
+        (&paths.profile_path, true),
+        (&paths.meta_path, false),
     ]
     .into_iter()
-    .map(|path| {
+    .map(|(path, private)| {
         let content = if path.exists() {
             Some(fs::read(path).map_err(|e| AppError::io(path, e))?)
         } else {
@@ -1067,6 +1068,7 @@ fn snapshot_files(paths: &ClaudeDesktopPaths) -> Result<Vec<FileSnapshot>, AppEr
         Ok(FileSnapshot {
             path: path.clone(),
             content,
+            private,
         })
     })
     .collect()
@@ -1079,7 +1081,11 @@ fn restore_snapshots(snapshots: &[FileSnapshot]) -> Result<(), AppError> {
                 if let Some(parent) = snapshot.path.parent() {
                     fs::create_dir_all(parent).map_err(|e| AppError::io(parent, e))?;
                 }
-                atomic_write(&snapshot.path, content)?;
+                if snapshot.private {
+                    crate::config::atomic_write_private(&snapshot.path, content)?;
+                } else {
+                    atomic_write(&snapshot.path, content)?;
+                }
             }
             None => {
                 delete_file(&snapshot.path)?;
@@ -2209,5 +2215,48 @@ mod tests {
             None,
         );
         assert!(!is_compatible_direct_provider(&missing_bearer));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn apply_provider_and_restore_snapshots_enforce_0600_on_profile_path() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let temp = tempfile::tempdir().expect("tempdir");
+        let paths = ClaudeDesktopPaths {
+            normal_config_path: temp.path().join("normal/config.json"),
+            threep_config_path: temp.path().join("3p/config.json"),
+            profile_path: temp.path().join("3p/profiles/cc-switch.json"),
+            meta_path: temp.path().join("3p/meta.json"),
+            config_library_path: temp.path().join("3p/config-library.json"),
+        };
+        let db = Database::memory().expect("memory db");
+        let provider = direct_provider("perm-test");
+
+        apply_provider_to_paths_inner(&db, &provider, &paths).expect("apply provider");
+
+        assert_eq!(
+            fs::metadata(&paths.profile_path)
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600,
+            "Claude Desktop gateway profile must have mode 0o600"
+        );
+
+        let snapshots = snapshot_files(&paths).expect("snapshot");
+        fs::remove_file(&paths.profile_path).expect("remove profile");
+        restore_snapshots(&snapshots).expect("restore snapshots");
+
+        assert_eq!(
+            fs::metadata(&paths.profile_path)
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600,
+            "restored Claude Desktop gateway profile must have mode 0o600"
+        );
     }
 }
