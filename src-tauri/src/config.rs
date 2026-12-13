@@ -295,6 +295,22 @@ pub fn write_json_file_with_contents<T: Serialize>(
     path: &Path,
     data: &T,
 ) -> Result<Vec<u8>, AppError> {
+    write_json_file_inner(path, data, false)
+}
+
+/// 写入包含凭据的 JSON 配置文件并返回实际写入的字节（Unix 上权限为 0600）。
+pub fn write_json_file_private_with_contents<T: Serialize>(
+    path: &Path,
+    data: &T,
+) -> Result<Vec<u8>, AppError> {
+    write_json_file_inner(path, data, true)
+}
+
+fn write_json_file_inner<T: Serialize>(
+    path: &Path,
+    data: &T,
+    private: bool,
+) -> Result<Vec<u8>, AppError> {
     // 确保目录存在
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| AppError::io(parent, e))?;
@@ -306,13 +322,49 @@ pub fn write_json_file_with_contents<T: Serialize>(
         .map_err(|e| AppError::JsonSerialize { source: e })?;
 
     let contents = json.into_bytes();
-    atomic_write(path, &contents)?;
+    if private {
+        atomic_write_private(path, &contents)?;
+    } else {
+        atomic_write(path, &contents)?;
+    }
     Ok(contents)
 }
 
 /// 写入 JSON 配置文件（键按字母排序，确保确定性输出）
 pub fn write_json_file<T: Serialize>(path: &Path, data: &T) -> Result<(), AppError> {
     write_json_file_with_contents(path, data).map(|_| ())
+}
+
+/// 写入包含凭据的 JSON 配置文件（键按字母排序，Unix 上权限为 0600）
+pub fn write_json_file_private<T: Serialize>(path: &Path, data: &T) -> Result<(), AppError> {
+    write_json_file_private_with_contents(path, data).map(|_| ())
+}
+
+/// 创建私有目录并在 Unix 上强制设置 0700 权限
+pub fn ensure_private_dir(path: &Path) -> Result<(), AppError> {
+    fs::create_dir_all(path).map_err(|e| AppError::io(path, e))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700))
+            .map_err(|e| AppError::io(path, e))?;
+    }
+    Ok(())
+}
+
+/// 在 Unix 上将已存在的文件权限收紧为 0600（Windows 上为无操作）
+pub fn set_file_permissions_private(path: &Path) -> Result<(), AppError> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if path.exists() {
+            fs::set_permissions(path, fs::Permissions::from_mode(0o600))
+                .map_err(|e| AppError::io(path, e))?;
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
 }
 
 /// 原子写入文本文件（用于 TOML/纯文本）
