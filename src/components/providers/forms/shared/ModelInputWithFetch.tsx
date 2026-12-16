@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Download, Loader2 } from "lucide-react";
 import type { FetchedModel } from "@/lib/api/model-fetch";
@@ -58,9 +58,14 @@ export function ModelInputWithFetch({
           autoComplete="off"
           className="flex-1"
         />
-        <Button variant="outline" size="icon" className="shrink-0" disabled>
+        <IconButton
+          variant="outline"
+          className="shrink-0"
+          label={t("common.loading")}
+          disabled
+        >
           <Loader2 className="h-4 w-4 animate-spin" />
-        </Button>
+        </IconButton>
       </div>
     );
   }
@@ -78,16 +83,15 @@ export function ModelInputWithFetch({
           autoComplete="off"
           className="flex-1"
         />
-        <Button
+        <IconButton
           variant="outline"
-          size="icon"
           className="shrink-0"
-          type="button"
           onClick={onFetch}
+          label={t("providerForm.fetchModels")}
           title={t("providerForm.fetchModels")}
         >
           <Download className="h-4 w-4" />
-        </Button>
+        </IconButton>
       </div>
     );
   }

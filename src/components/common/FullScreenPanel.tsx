@@ -4,7 +4,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { ArrowLeft } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/button";
 import {
   isWindows,
   isLinux,
@@ -160,19 +160,17 @@ export const FullScreenPanel: React.FC<FullScreenPanelProps> = ({
                   {...DRAG_REGION_ATTR}
                   style={{ ...DRAG_REGION_STYLE } as React.CSSProperties}
                 >
-                  <Button
-                    type="button"
+                  <IconButton
                     variant="outline"
-                    size="icon"
                     onClick={onClose}
-                    aria-label={t("common.back")}
+                    label={t("common.back")}
                     className="rounded-lg select-none"
                     style={
                       { WebkitAppRegion: "no-drag" } as React.CSSProperties
                     }
                   >
                     <ArrowLeft aria-hidden="true" className="h-4 w-4" />
-                  </Button>
+                  </IconButton>
                   <DialogPrimitive.Title className="text-lg font-semibold text-foreground select-none">
                     {title}
                   </DialogPrimitive.Title>

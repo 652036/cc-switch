@@ -3,7 +3,7 @@ import { useState, useRef, useCallback } from "react";
 import { FormLabel } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { ImeSafeInput } from "@/components/ui/ime-safe-input";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import {
   Select,
@@ -334,13 +334,11 @@ export function OpenClawFormFields({
               return (
                 <div key={modelKey} className="space-y-2">
                   <div className="flex items-center gap-2">
-                    <Button
-                      type="button"
+                    <IconButton
                       variant="ghost"
-                      size="icon"
                       onClick={() => toggleModelAdvanced(modelKey)}
                       aria-expanded={isExpanded}
-                      aria-label={t("openclaw.toggleModelDetails", {
+                      label={t("openclaw.toggleModelDetails", {
                         defaultValue: "展开或收起模型详情",
                       })}
                       className="h-9 w-9 shrink-0"
@@ -350,7 +348,7 @@ export function OpenClawFormFields({
                           isExpanded ? "rotate-90" : ""
                         }`}
                       />
-                    </Button>
+                    </IconButton>
                     <div className="flex min-w-0 flex-1 gap-1">
                       <ImeSafeInput
                         value={model.id}
@@ -385,18 +383,16 @@ export function OpenClawFormFields({
                       })}
                       className="min-w-0 flex-1"
                     />
-                    <Button
-                      type="button"
+                    <IconButton
                       variant="ghost"
-                      size="icon"
                       onClick={() => handleRemoveModel(index)}
-                      aria-label={t("openclaw.removeModel", {
+                      label={t("openclaw.removeModel", {
                         defaultValue: "移除模型",
                       })}
                       className="h-9 w-9 shrink-0 text-muted-foreground hover:text-destructive"
                     >
                       <Trash2 className="h-4 w-4" />
-                    </Button>
+                    </IconButton>
                   </div>
 
                   {isExpanded && (

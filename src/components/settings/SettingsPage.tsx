@@ -231,7 +231,7 @@ export function SettingsPage({
           onValueChange={setActiveTab}
           className="flex flex-col h-full"
         >
-          <TabsList className="grid w-full grid-cols-6 mb-6 glass rounded-lg">
+          <TabsList className="grid w-full grid-cols-2 sm:grid-cols-3 md:grid-cols-6 mb-6 glass rounded-lg">
             <TabsTrigger value="general">
               {t("settings.tabGeneral")}
             </TabsTrigger>
@@ -336,16 +336,22 @@ export function SettingsPage({
                         value="directory"
                         className="rounded-xl glass-card overflow-hidden"
                       >
-                        <AccordionTrigger className="px-6 py-4 hover:no-underline hover:bg-muted/50 data-[state=open]:bg-muted/50">
+                        <AccordionTrigger
+                          headingLevel={2}
+                          className="px-6 py-4 hover:no-underline hover:bg-muted/50 data-[state=open]:bg-muted/50"
+                        >
                           <div className="flex items-center gap-3">
-                            <FolderSearch className="h-5 w-5 text-primary" />
+                            <FolderSearch
+                              className="h-5 w-5 text-primary"
+                              aria-hidden="true"
+                            />
                             <div className="text-left">
-                              <h3 className="text-base font-semibold">
+                              <span className="block text-base font-semibold">
                                 {t("settings.advanced.configDir.title")}
-                              </h3>
-                              <p className="text-sm text-muted-foreground font-normal">
+                              </span>
+                              <span className="block text-sm text-muted-foreground font-normal">
                                 {t("settings.advanced.configDir.description")}
-                              </p>
+                              </span>
                             </div>
                           </div>
                         </AccordionTrigger>
@@ -375,16 +381,22 @@ export function SettingsPage({
                         value="data"
                         className="rounded-xl glass-card overflow-hidden"
                       >
-                        <AccordionTrigger className="px-6 py-4 hover:no-underline hover:bg-muted/50 data-[state=open]:bg-muted/50">
+                        <AccordionTrigger
+                          headingLevel={2}
+                          className="px-6 py-4 hover:no-underline hover:bg-muted/50 data-[state=open]:bg-muted/50"
+                        >
                           <div className="flex items-center gap-3">
-                            <Database className="h-5 w-5 text-blue-500" />
+                            <Database
+                              className="h-5 w-5 text-blue-500"
+                              aria-hidden="true"
+                            />
                             <div className="text-left">
-                              <h3 className="text-base font-semibold">
+                              <span className="block text-base font-semibold">
                                 {t("settings.advanced.data.title")}
-                              </h3>
-                              <p className="text-sm text-muted-foreground font-normal">
+                              </span>
+                              <span className="block text-sm text-muted-foreground font-normal">
                                 {t("settings.advanced.data.description")}
-                              </p>
+                              </span>
                             </div>
                           </div>
                         </AccordionTrigger>
@@ -407,21 +419,27 @@ export function SettingsPage({
                         value="backup"
                         className="rounded-xl glass-card overflow-hidden"
                       >
-                        <AccordionTrigger className="px-6 py-4 hover:no-underline hover:bg-muted/50 data-[state=open]:bg-muted/50">
+                        <AccordionTrigger
+                          headingLevel={2}
+                          className="px-6 py-4 hover:no-underline hover:bg-muted/50 data-[state=open]:bg-muted/50"
+                        >
                           <div className="flex items-center gap-3">
-                            <HardDriveDownload className="h-5 w-5 text-amber-500" />
+                            <HardDriveDownload
+                              className="h-5 w-5 text-amber-500"
+                              aria-hidden="true"
+                            />
                             <div className="text-left">
-                              <h3 className="text-base font-semibold">
+                              <span className="block text-base font-semibold">
                                 {t("settings.advanced.backup.title", {
                                   defaultValue: "Backup & Restore",
                                 })}
-                              </h3>
-                              <p className="text-sm text-muted-foreground font-normal">
+                              </span>
+                              <span className="block text-sm text-muted-foreground font-normal">
                                 {t("settings.advanced.backup.description", {
                                   defaultValue:
                                     "Manage automatic backups, view and restore database snapshots",
                                 })}
-                              </p>
+                              </span>
                             </div>
                           </div>
                         </AccordionTrigger>
@@ -440,16 +458,22 @@ export function SettingsPage({
                         value="cloudSync"
                         className="rounded-xl glass-card overflow-hidden"
                       >
-                        <AccordionTrigger className="px-6 py-4 hover:no-underline hover:bg-muted/50 data-[state=open]:bg-muted/50">
+                        <AccordionTrigger
+                          headingLevel={2}
+                          className="px-6 py-4 hover:no-underline hover:bg-muted/50 data-[state=open]:bg-muted/50"
+                        >
                           <div className="flex items-center gap-3">
-                            <Cloud className="h-5 w-5 text-blue-500" />
+                            <Cloud
+                              className="h-5 w-5 text-blue-500"
+                              aria-hidden="true"
+                            />
                             <div className="text-left">
-                              <h3 className="text-base font-semibold">
+                              <span className="block text-base font-semibold">
                                 {t("settings.advanced.cloudSync.title")}
-                              </h3>
-                              <p className="text-sm text-muted-foreground font-normal">
+                              </span>
+                              <span className="block text-sm text-muted-foreground font-normal">
                                 {t("settings.advanced.cloudSync.description")}
-                              </p>
+                              </span>
                             </div>
                           </div>
                         </AccordionTrigger>
@@ -467,18 +491,24 @@ export function SettingsPage({
                         value="connectivityCheck"
                         className="rounded-xl glass-card overflow-hidden"
                       >
-                        <AccordionTrigger className="px-6 py-4 hover:no-underline hover:bg-muted/50 data-[state=open]:bg-muted/50">
+                        <AccordionTrigger
+                          headingLevel={2}
+                          className="px-6 py-4 hover:no-underline hover:bg-muted/50 data-[state=open]:bg-muted/50"
+                        >
                           <div className="flex items-center gap-3">
-                            <FlaskConical className="h-5 w-5 text-emerald-500" />
+                            <FlaskConical
+                              className="h-5 w-5 text-emerald-500"
+                              aria-hidden="true"
+                            />
                             <div className="text-left">
-                              <h3 className="text-base font-semibold">
+                              <span className="block text-base font-semibold">
                                 {t("settings.advanced.connectivityCheck.title")}
-                              </h3>
-                              <p className="text-sm text-muted-foreground font-normal">
+                              </span>
+                              <span className="block text-sm text-muted-foreground font-normal">
                                 {t(
                                   "settings.advanced.connectivityCheck.description",
                                 )}
-                              </p>
+                              </span>
                             </div>
                           </div>
                         </AccordionTrigger>
@@ -491,16 +521,22 @@ export function SettingsPage({
                         value="logConfig"
                         className="rounded-xl glass-card overflow-hidden"
                       >
-                        <AccordionTrigger className="px-6 py-4 hover:no-underline hover:bg-muted/50 data-[state=open]:bg-muted/50">
+                        <AccordionTrigger
+                          headingLevel={2}
+                          className="px-6 py-4 hover:no-underline hover:bg-muted/50 data-[state=open]:bg-muted/50"
+                        >
                           <div className="flex items-center gap-3">
-                            <ScrollText className="h-5 w-5 text-cyan-500" />
+                            <ScrollText
+                              className="h-5 w-5 text-cyan-500"
+                              aria-hidden="true"
+                            />
                             <div className="text-left">
-                              <h3 className="text-base font-semibold">
+                              <span className="block text-base font-semibold">
                                 {t("settings.advanced.logConfig.title")}
-                              </h3>
-                              <p className="text-sm text-muted-foreground font-normal">
+                              </span>
+                              <span className="block text-sm text-muted-foreground font-normal">
                                 {t("settings.advanced.logConfig.description")}
-                              </p>
+                              </span>
                             </div>
                           </div>
                         </AccordionTrigger>

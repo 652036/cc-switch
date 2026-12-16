@@ -858,7 +858,7 @@ export function AboutSection({ isPortable }: AboutSectionProps) {
       className="space-y-6"
     >
       <header className="space-y-1">
-        <h3 className="text-sm font-medium">{t("common.about")}</h3>
+        <h2 className="text-sm font-medium">{t("common.about")}</h2>
         <p className="text-xs text-muted-foreground">
           {t("settings.aboutHint")}
         </p>
@@ -875,9 +875,9 @@ export function AboutSection({ isPortable }: AboutSectionProps) {
             <div className="flex flex-col items-center gap-2">
               <div className="flex items-center gap-2">
                 <img src={appIcon} alt="CC Switch" className="h-5 w-5" />
-                <h4 className="text-lg font-semibold text-foreground">
+                <h3 className="text-lg font-semibold text-foreground">
                   CC Switch
-                </h4>
+                </h3>
               </div>
               <div className="flex items-center gap-2">
                 <Badge variant="outline" className="gap-1.5 bg-background/80">
@@ -993,7 +993,7 @@ export function AboutSection({ isPortable }: AboutSectionProps) {
 
       <div className="space-y-3">
         <div className="flex flex-col gap-2 px-1 sm:flex-row sm:items-center sm:justify-between">
-          <h3 className="text-sm font-medium">{t("settings.localEnvCheck")}</h3>
+          <h2 className="text-sm font-medium">{t("settings.localEnvCheck")}</h2>
           <div className="flex flex-wrap items-center gap-2">
             <Button
               size="sm"

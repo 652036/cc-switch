@@ -43,7 +43,8 @@
     "auto": "自動",
     "enabled": "已啟用",
     "notSet": "未設定",
-    "skipToMainContent": "跳至主要內容"
+    "skipToMainContent": "跳至主要內容",
+    "viewNavigation": "檢視導覽"
   },
   "firstRunNotice": {
     "title": "歡迎使用 CC Switch",
@@ -196,7 +197,16 @@
     "duplicateLiveIdsLoadFailed": "讀取設定中的供應商識別碼失敗，請先修復設定後再試",
     "pageHeading": "{{app}} 供應商",
     "moveUp": "上移",
-    "moveDown": "下移"
+    "moveDown": "下移",
+    "dnd": {
+      "instructions": "按空白鍵或 Enter 鍵拾取可拖曳的供應商卡片，使用方向鍵移動，再次按空白鍵或 Enter 鍵放置，或按 Escape 鍵取消。",
+      "pickedUp": "已拾取供應商 {{name}}。",
+      "movedOver": "供應商 {{name}} 已移動到 {{target}} 上方。",
+      "movedOut": "供應商 {{name}} 已移出可放置區域。",
+      "droppedOver": "供應商 {{name}} 已放置到 {{target}} 位置。",
+      "dropped": "供應商 {{name}} 已放置。",
+      "cancelled": "已取消拖曳。供應商 {{name}} 已恢復原位。"
+    }
   },
   "claudeCode": {
     "needsRouting": "需要路由",
@@ -918,7 +928,9 @@
       "pricingSaveFailed": "儲存計費設定失敗：{{error}}",
       "pricingLoadFailed": "載入計費設定失敗：{{error}}",
       "defaultCostMultiplierRequired": "預設倍率不能為空",
-      "defaultCostMultiplierInvalid": "預設倍率格式不正確"
+      "defaultCostMultiplierInvalid": "預設倍率格式不正確",
+      "showPassword": "顯示密碼",
+      "hidePassword": "隱藏密碼"
     },
     "saveFailedGeneric": "儲存失敗，請重試"
   },
@@ -1480,7 +1492,8 @@
     "enterCode": "若瀏覽器未自動填入，請輸入：",
     "retry": "重試",
     "logoutAll": "移除所有 xAI 帳號",
-    "loginRequired": "請先登入 xAI 帳號"
+    "loginRequired": "請先登入 xAI 帳號",
+    "copyCode": "複製代碼"
   },
   "managedAuth": {
     "accountRemoved": "帳號已移除",
@@ -1511,7 +1524,8 @@
     "testUnavailable": "測速功能不可用",
     "noResult": "未回傳結果",
     "testFailed": "測速失敗：{{error}}",
-    "empty": "暫無端點"
+    "empty": "暫無端點",
+    "addEndpoint": "新增端點"
   },
   "providerAdvanced": {
     "pricingConfig": "計費設定",
@@ -1676,7 +1690,9 @@
     "modelExtraFieldKeyPlaceholder": "variants",
     "sdkOptions": "SDK 選項",
     "modelOptionKeyPlaceholder": "provider",
-    "modelOptionValuePlaceholder": "{\"order\": [\"baseten\"]}"
+    "modelOptionValuePlaceholder": "{\"order\": [\"baseten\"]}",
+    "addModelExtraField": "新增額外欄位",
+    "addModelOption": "新增選項"
   },
   "providerPreset": {
     "label": "預設供應商",
@@ -1916,7 +1932,9 @@
     "showChart": "檢視圖表",
     "trendTableCaption": "使用趨勢資料（{{range}}）",
     "dateColumn": "時間",
-    "noTrendData": "目前時間範圍內尚無使用資料。"
+    "noTrendData": "目前時間範圍內尚無使用資料。",
+    "previousMonth": "上個月",
+    "nextMonth": "下個月"
   },
   "usageScript": {
     "title": "設定用量查詢",
@@ -2412,7 +2430,8 @@
       "legacyTimeoutDescription": "目前設定仍在使用 agents.defaults.timeout。儲存本頁面時會遷移為 timeoutSeconds。",
       "saveSuccess": "Agents 設定已儲存",
       "saveFailed": "儲存 Agents 設定失敗",
-      "loadFailed": "讀取 Agents 設定失敗"
+      "loadFailed": "讀取 Agents 設定失敗",
+      "removeFallback": "移除備援模型"
     },
     "health": {
       "title": "檢測到 OpenClaw 設定警告",
@@ -2964,7 +2983,8 @@
       "removeFailed": "移除失敗",
       "reorderSuccess": "佇列順序已更新",
       "reorderFailed": "更新順序失敗",
-      "toggleFailed": "狀態更新失敗"
+      "toggleFailed": "狀態更新失敗",
+      "addProvider": "新增供應商至故障轉移佇列"
     },
     "autoFailover": {
       "info": "當故障轉移佇列中設定了多個供應商時，系統會在請求失敗時按優先順序依次嘗試。當某個供應商連續失敗達到閾值時，斷路器會打開並在一段時間內跳過該供應商。",

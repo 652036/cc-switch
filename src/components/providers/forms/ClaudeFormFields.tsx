@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import {
   Collapsible,
   CollapsibleContent,
@@ -530,9 +530,14 @@ export function ClaudeFormFields({
             autoComplete="off"
             className="flex-1"
           />
-          <Button variant="outline" size="icon" className="shrink-0" disabled>
+          <IconButton
+            variant="outline"
+            className="shrink-0"
+            label={t("common.loading")}
+            disabled
+          >
             <Loader2 className="h-4 w-4 animate-spin" />
-          </Button>
+          </IconButton>
         </div>
       );
     }

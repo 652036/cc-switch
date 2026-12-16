@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Trash2, ExternalLink, Plus } from "lucide-react";
@@ -91,9 +91,9 @@ export function RepoManagerPanel({
     >
       {/* 添加仓库表单 */}
       <div className="space-y-4 glass-card rounded-xl p-6">
-        <h3 className="text-base font-semibold text-foreground">
+        <h2 className="text-base font-semibold text-foreground">
           {t("skills.addRepo")}
-        </h3>
+        </h2>
         <div className="space-y-4">
           <div>
             <Label htmlFor="repo-url" className="text-foreground">
@@ -135,9 +135,9 @@ export function RepoManagerPanel({
 
       {/* 仓库列表 */}
       <div className="space-y-4">
-        <h3 className="text-base font-semibold text-foreground">
+        <h2 className="text-base font-semibold text-foreground">
           {t("skills.repo.list")}
-        </h3>
+        </h2>
         {repos.length === 0 ? (
           <div className="text-center py-12 glass-card rounded-xl">
             <p className="text-sm text-muted-foreground">
@@ -165,26 +165,24 @@ export function RepoManagerPanel({
                   </div>
                 </div>
                 <div className="flex gap-2">
-                  <Button
+                  <IconButton
                     variant="ghost"
-                    size="icon"
-                    type="button"
                     onClick={() => handleOpenRepo(repo.owner, repo.name)}
+                    label={t("common.view", { defaultValue: "查看" })}
                     title={t("common.view", { defaultValue: "查看" })}
                     className="hover:bg-black/5 dark:hover:bg-white/5"
                   >
                     <ExternalLink className="h-4 w-4" />
-                  </Button>
-                  <Button
+                  </IconButton>
+                  <IconButton
                     variant="ghost"
-                    size="icon"
-                    type="button"
                     onClick={() => onRemove(repo.owner, repo.name)}
+                    label={t("common.delete")}
                     title={t("common.delete")}
                     className="hover:text-red-500 hover:bg-red-100 dark:hover:text-red-400 dark:hover:bg-red-500/10"
                   >
                     <Trash2 className="h-4 w-4" />
-                  </Button>
+                  </IconButton>
                 </div>
               </div>
             ))}

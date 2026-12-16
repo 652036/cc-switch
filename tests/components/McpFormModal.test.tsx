@@ -53,6 +53,24 @@ vi.mock("@/components/ui/button", () => ({
       {children}
     </button>
   ),
+  IconButton: ({
+    children,
+    onClick,
+    type = "button",
+    label,
+    title,
+    ...rest
+  }: any) => (
+    <button
+      type={type}
+      onClick={onClick}
+      aria-label={label}
+      title={title}
+      {...rest}
+    >
+      {children}
+    </button>
+  ),
 }));
 
 vi.mock("@/components/ui/input", () => ({
