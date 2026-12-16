@@ -89,15 +89,18 @@ const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
     ref,
   ) => {
     const Comp = asChild ? Slot : "button";
-    const decorativeChildren = React.Children.map(children, (child) => {
-      if (React.isValidElement(child) && child.type !== React.Fragment) {
-        return React.cloneElement(
-          child as React.ReactElement<Record<string, unknown>>,
-          { "aria-hidden": true },
-        );
-      }
-      return child;
-    });
+    // In slot mode, the child is the interactive control, not its icon.
+    const content = asChild
+      ? children
+      : React.Children.map(children, (child) => {
+          if (React.isValidElement(child) && child.type !== React.Fragment) {
+            return React.cloneElement(
+              child as React.ReactElement<Record<string, unknown>>,
+              { "aria-hidden": true },
+            );
+          }
+          return child;
+        });
 
     return (
       <Comp
@@ -107,7 +110,7 @@ const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
         className={cn(buttonVariants({ variant, size, className }))}
         {...props}
       >
-        {decorativeChildren}
+        {content}
       </Comp>
     );
   },
