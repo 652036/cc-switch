@@ -50,11 +50,11 @@ export function AuthCenterPanel({ authScrollTarget }: AuthCenterPanelProps) {
           <div className="space-y-2">
             <div className="flex items-center gap-2">
               <ShieldCheck className="h-5 w-5 text-primary" />
-              <h3 className="text-base font-semibold">
+              <h2 className="text-base font-semibold">
                 {t("settings.authCenter.title", {
                   defaultValue: "OAuth 认证中心",
                 })}
-              </h3>
+              </h2>
             </div>
             <p className="text-sm text-muted-foreground">
               {t("settings.authCenter.description", {
@@ -78,7 +78,7 @@ export function AuthCenterPanel({ authScrollTarget }: AuthCenterPanelProps) {
             <Github className="h-5 w-5" />
           </div>
           <div>
-            <h4 className="font-medium">GitHub Copilot</h4>
+            <h3 className="font-medium">GitHub Copilot</h3>
             <p className="text-sm text-muted-foreground">
               {t("settings.authCenter.copilotDescription", {
                 defaultValue: "管理 GitHub Copilot 账号",
@@ -99,7 +99,7 @@ export function AuthCenterPanel({ authScrollTarget }: AuthCenterPanelProps) {
             <CodexIcon size={20} />
           </div>
           <div>
-            <h4 className="font-medium">ChatGPT (Codex OAuth)</h4>
+            <h3 className="font-medium">ChatGPT (Codex OAuth)</h3>
             <p className="text-sm text-muted-foreground">
               {t("settings.authCenter.codexOauthDescription", {
                 defaultValue: "管理 ChatGPT 账号",
@@ -120,7 +120,7 @@ export function AuthCenterPanel({ authScrollTarget }: AuthCenterPanelProps) {
             <ProviderIcon icon="xai" name="xAI" size={20} />
           </div>
           <div>
-            <h4 className="font-medium">xAI (Grok OAuth)</h4>
+            <h3 className="font-medium">xAI (Grok OAuth)</h3>
             <p className="text-sm text-muted-foreground">
               {t("settings.authCenter.xaiOauthDescription", {
                 defaultValue: "管理 xAI / Grok 账号",

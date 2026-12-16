@@ -427,17 +427,20 @@ export function UsageDashboard({
       <div className="space-y-4">
         <Tabs defaultValue="logs" className="w-full">
           <div className="flex items-center justify-between mb-4">
-            <TabsList className="bg-muted/50">
+            <TabsList className="grid w-full grid-cols-2 sm:inline-flex sm:w-auto bg-muted/50">
               <TabsTrigger value="logs" className="gap-2">
-                <ListFilter className="h-4 w-4" />
+                <ListFilter className="h-4 w-4 shrink-0" aria-hidden="true" />
                 {t("usage.requestLogs")}
               </TabsTrigger>
               <TabsTrigger value="providers" className="gap-2">
-                <Activity className="h-4 w-4" />
+                <Activity className="h-4 w-4 shrink-0" aria-hidden="true" />
                 {t("usage.providerStats")}
               </TabsTrigger>
-              <TabsTrigger value="models" className="gap-2">
-                <BarChart3 className="h-4 w-4" />
+              <TabsTrigger
+                value="models"
+                className="col-span-2 sm:col-span-1 gap-2"
+              >
+                <BarChart3 className="h-4 w-4 shrink-0" aria-hidden="true" />
                 {t("usage.modelStats")}
               </TabsTrigger>
             </TabsList>
@@ -533,14 +536,14 @@ export function UsageDashboard({
           >
             <AccordionTrigger className="px-6 py-4 hover:no-underline hover:bg-muted/50 data-[state=open]:bg-muted/50">
               <div className="flex items-center gap-3">
-                <Coins className="h-5 w-5 text-yellow-500" />
+                <Coins className="h-5 w-5 text-yellow-500" aria-hidden="true" />
                 <div className="text-left">
-                  <h3 className="text-base font-semibold">
+                  <span className="block text-base font-semibold">
                     {t("settings.advanced.pricing.title")}
-                  </h3>
-                  <p className="text-sm text-muted-foreground font-normal">
+                  </span>
+                  <span className="block text-sm text-muted-foreground font-normal">
                     {t("settings.advanced.pricing.description")}
-                  </p>
+                  </span>
                 </div>
               </div>
             </AccordionTrigger>
@@ -554,14 +557,17 @@ export function UsageDashboard({
           >
             <AccordionTrigger className="px-6 py-4 hover:no-underline hover:bg-muted/50 data-[state=open]:bg-muted/50">
               <div className="flex items-center gap-3">
-                <DatabaseBackup className="h-5 w-5 text-orange-500" />
+                <DatabaseBackup
+                  className="h-5 w-5 text-orange-500"
+                  aria-hidden="true"
+                />
                 <div className="text-left">
-                  <h3 className="text-base font-semibold">
+                  <span className="block text-base font-semibold">
                     {t("usage.rebuildCodex.title")}
-                  </h3>
-                  <p className="text-sm text-muted-foreground font-normal">
+                  </span>
+                  <span className="block text-sm text-muted-foreground font-normal">
                     {t("usage.rebuildCodex.description")}
-                  </p>
+                  </span>
                 </div>
               </div>
             </AccordionTrigger>

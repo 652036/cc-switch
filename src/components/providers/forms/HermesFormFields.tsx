@@ -4,7 +4,7 @@ import { FormLabel } from "@/components/ui/form";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { ImeSafeInput } from "@/components/ui/ime-safe-input";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -315,12 +315,10 @@ export function HermesFormFields({
               return (
                 <div key={modelKey} className="space-y-2">
                   <div className="flex items-center gap-2">
-                    <Button
-                      type="button"
+                    <IconButton
                       variant="ghost"
-                      size="icon"
                       onClick={() => toggleModelDetails(modelKey)}
-                      aria-label={t("hermes.form.toggleModelDetails", {
+                      label={t("hermes.form.toggleModelDetails", {
                         defaultValue: "展开或收起模型详情",
                       })}
                       aria-expanded={isExpanded}
@@ -332,7 +330,7 @@ export function HermesFormFields({
                           isExpanded ? "rotate-90" : ""
                         }`}
                       />
-                    </Button>
+                    </IconButton>
                     <div className="flex min-w-0 flex-1 items-center gap-1">
                       <ImeSafeInput
                         id={`hermes-model-id-${modelKey}`}
@@ -369,18 +367,16 @@ export function HermesFormFields({
                       })}
                       className="min-w-0 flex-1"
                     />
-                    <Button
-                      type="button"
+                    <IconButton
                       variant="ghost"
-                      size="icon"
                       onClick={() => handleRemoveModel(index)}
-                      aria-label={t("hermes.form.removeModel", {
+                      label={t("hermes.form.removeModel", {
                         defaultValue: "移除模型",
                       })}
                       className="h-9 w-9 shrink-0 text-muted-foreground hover:text-destructive"
                     >
                       <Trash2 className="h-4 w-4" />
-                    </Button>
+                    </IconButton>
                   </div>
 
                   {isExpanded && (

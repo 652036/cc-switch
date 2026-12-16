@@ -7,7 +7,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Loader2, TestTube2, Search, Eye, EyeOff, X } from "lucide-react";
 import {
   useGlobalProxyUrl,
@@ -166,11 +166,11 @@ export function GlobalProxySettings() {
           onKeyDown={handleKeyDown}
           className="font-mono text-sm flex-1"
         />
-        <Button
+        <IconButton
           variant="outline"
-          size="icon"
           disabled={scanMutation.isPending}
           onClick={handleScan}
+          label={t("settings.globalProxy.scan")}
           title={t("settings.globalProxy.scan")}
         >
           {scanMutation.isPending ? (
@@ -178,12 +178,12 @@ export function GlobalProxySettings() {
           ) : (
             <Search className="h-4 w-4" />
           )}
-        </Button>
-        <Button
+        </IconButton>
+        <IconButton
           variant="outline"
-          size="icon"
           disabled={!fullUrl || testMutation.isPending}
           onClick={handleTest}
+          label={t("settings.globalProxy.test")}
           title={t("settings.globalProxy.test")}
         >
           {testMutation.isPending ? (
@@ -191,16 +191,16 @@ export function GlobalProxySettings() {
           ) : (
             <TestTube2 className="h-4 w-4" />
           )}
-        </Button>
-        <Button
+        </IconButton>
+        <IconButton
           variant="outline"
-          size="icon"
           disabled={!url && !username && !password}
           onClick={handleClear}
+          label={t("settings.globalProxy.clear")}
           title={t("settings.globalProxy.clear")}
         >
           <X className="h-4 w-4" />
-        </Button>
+        </IconButton>
         <Button
           onClick={handleSave}
           disabled={!dirty || setMutation.isPending}
@@ -237,20 +237,27 @@ export function GlobalProxySettings() {
             onKeyDown={handleKeyDown}
             className="font-mono text-sm pr-10"
           />
-          <Button
-            type="button"
+          <IconButton
             variant="ghost"
-            size="icon"
             className="absolute right-0 top-0 h-full px-3 hover:bg-transparent"
             onClick={() => setShowPassword(!showPassword)}
-            tabIndex={-1}
+            label={
+              showPassword
+                ? t("settings.globalProxy.hidePassword", {
+                    defaultValue: "Hide password",
+                  })
+                : t("settings.globalProxy.showPassword", {
+                    defaultValue: "Show password",
+                  })
+            }
+            aria-pressed={showPassword}
           >
             {showPassword ? (
               <EyeOff className="h-4 w-4 text-muted-foreground" />
             ) : (
               <Eye className="h-4 w-4 text-muted-foreground" />
             )}
-          </Button>
+          </IconButton>
         </div>
       </div>
 

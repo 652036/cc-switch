@@ -43,7 +43,8 @@
     "auto": "Auto",
     "enabled": "Enabled",
     "notSet": "Not Set",
-    "skipToMainContent": "Skip to main content"
+    "skipToMainContent": "Skip to main content",
+    "viewNavigation": "View navigation"
   },
   "firstRunNotice": {
     "title": "Welcome to CC Switch",
@@ -196,7 +197,16 @@
     "duplicateLiveIdsLoadFailed": "Failed to read provider identifiers from config, please fix the config and try again",
     "pageHeading": "{{app}} Providers",
     "moveUp": "Move up",
-    "moveDown": "Move down"
+    "moveDown": "Move down",
+    "dnd": {
+      "instructions": "To pick up a draggable provider card, press Space or Enter. Use the arrow keys to move the item, press Space or Enter again to drop it, or press Escape to cancel.",
+      "pickedUp": "Picked up provider {{name}}.",
+      "movedOver": "Provider {{name}} moved over {{target}}.",
+      "movedOut": "Provider {{name}} is no longer over a droppable area.",
+      "droppedOver": "Provider {{name}} was dropped over {{target}}.",
+      "dropped": "Provider {{name}} was dropped.",
+      "cancelled": "Dragging was cancelled. Provider {{name}} was dropped."
+    }
   },
   "claudeCode": {
     "needsRouting": "Needs Routing",
@@ -917,7 +927,9 @@
       "pricingSaveFailed": "Failed to save pricing defaults: {{error}}",
       "pricingLoadFailed": "Failed to load pricing defaults: {{error}}",
       "defaultCostMultiplierRequired": "Default multiplier is required",
-      "defaultCostMultiplierInvalid": "Invalid multiplier format"
+      "defaultCostMultiplierInvalid": "Invalid multiplier format",
+      "showPassword": "Show password",
+      "hidePassword": "Hide password"
     },
     "saveFailedGeneric": "Save failed, please try again"
   },
@@ -1479,7 +1491,8 @@
     "enterCode": "If the browser did not fill it in automatically, enter:",
     "retry": "Retry",
     "logoutAll": "Remove all xAI accounts",
-    "loginRequired": "Sign in to an xAI account first"
+    "loginRequired": "Sign in to an xAI account first",
+    "copyCode": "Copy code"
   },
   "managedAuth": {
     "accountRemoved": "Account removed",
@@ -1510,7 +1523,8 @@
     "testUnavailable": "Speed test unavailable",
     "noResult": "No result returned",
     "testFailed": "Speed test failed: {{error}}",
-    "empty": "No endpoints"
+    "empty": "No endpoints",
+    "addEndpoint": "Add endpoint"
   },
   "providerAdvanced": {
     "pricingConfig": "Pricing Config",
@@ -1675,7 +1689,9 @@
     "modelExtraFieldKeyPlaceholder": "variants",
     "sdkOptions": "SDK Options",
     "modelOptionKeyPlaceholder": "provider",
-    "modelOptionValuePlaceholder": "{\"order\": [\"baseten\"]}"
+    "modelOptionValuePlaceholder": "{\"order\": [\"baseten\"]}",
+    "addModelExtraField": "Add extra field",
+    "addModelOption": "Add option"
   },
   "providerPreset": {
     "label": "Provider Preset",
@@ -1915,7 +1931,9 @@
     "showChart": "View chart",
     "trendTableCaption": "Usage trends data ({{range}})",
     "dateColumn": "Time",
-    "noTrendData": "No usage data available for this range."
+    "noTrendData": "No usage data available for this range.",
+    "previousMonth": "Previous month",
+    "nextMonth": "Next month"
   },
   "usageScript": {
     "title": "Configure Usage Query",
@@ -2411,7 +2429,8 @@
       "legacyTimeoutDescription": "This config still uses agents.defaults.timeout. Saving here will migrate it to timeoutSeconds.",
       "saveSuccess": "Agents config saved",
       "saveFailed": "Failed to save agents config",
-      "loadFailed": "Failed to load agents config"
+      "loadFailed": "Failed to load agents config",
+      "removeFallback": "Remove fallback model"
     },
     "health": {
       "title": "OpenClaw config warnings detected",
@@ -2963,7 +2982,8 @@
       "removeFailed": "Failed to remove",
       "reorderSuccess": "Queue order updated",
       "reorderFailed": "Failed to update order",
-      "toggleFailed": "Failed to update status"
+      "toggleFailed": "Failed to update status",
+      "addProvider": "Add provider to failover queue"
     },
     "autoFailover": {
       "info": "When the failover queue has multiple providers, the system will try them in priority order when requests fail. When a provider reaches the consecutive failure threshold, the circuit breaker will open and skip it temporarily.",

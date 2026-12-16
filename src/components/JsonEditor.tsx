@@ -3,7 +3,7 @@ import { EditorView, basicSetup } from "codemirror";
 import { json } from "@codemirror/lang-json";
 import { javascript } from "@codemirror/lang-javascript";
 import { oneDark } from "@codemirror/theme-one-dark";
-import { EditorSelection, EditorState } from "@codemirror/state";
+import { Compartment, EditorSelection, EditorState } from "@codemirror/state";
 import { placeholder } from "@codemirror/view";
 import { linter, Diagnostic } from "@codemirror/lint";
 import { useTranslation } from "react-i18next";
@@ -11,10 +11,11 @@ import { Wand2 } from "lucide-react";
 import { toast } from "sonner";
 import { formatJSON } from "@/utils/formatters";
 
-interface JsonEditorProps {
+interface JsonEditorBaseProps {
   className?: string;
   id?: string;
-  ariaLabel?: string;
+  ariaDescribedBy?: string;
+  ariaInvalid?: boolean;
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
@@ -26,6 +27,13 @@ interface JsonEditorProps {
   showMinimap?: boolean; // 添加此属性以防未来使用
   readOnly?: boolean;
 }
+
+type JsonEditorAccessibleNameProps =
+  | { ariaLabel: string; ariaLabelledBy?: string }
+  | { ariaLabel?: string; ariaLabelledBy: string };
+
+export type JsonEditorProps = JsonEditorBaseProps &
+  JsonEditorAccessibleNameProps;
 
 function minimalTextChange(current: string, next: string) {
   let from = 0;
@@ -87,6 +95,9 @@ const JsonEditor: React.FC<JsonEditorProps> = ({
   id,
   className = "",
   ariaLabel,
+  ariaLabelledBy,
+  ariaDescribedBy,
+  ariaInvalid,
   value,
   onChange,
   placeholder: placeholderText = "",
@@ -102,6 +113,19 @@ const JsonEditor: React.FC<JsonEditorProps> = ({
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  const contentAttrsCompartment = useMemo(() => new Compartment(), []);
+  const contentAttributes = useMemo<Record<string, string>>(() => {
+    const attrs: Record<string, string> = {};
+    if (ariaLabel) attrs["aria-label"] = ariaLabel;
+    if (ariaLabelledBy) attrs["aria-labelledby"] = ariaLabelledBy;
+    if (ariaDescribedBy) attrs["aria-describedby"] = ariaDescribedBy;
+    if (ariaInvalid !== undefined) {
+      attrs["aria-invalid"] = ariaInvalid ? "true" : "false";
+    }
+    return attrs;
+  }, [ariaLabel, ariaLabelledBy, ariaDescribedBy, ariaInvalid]);
+  const contentAttributesRef = useRef(contentAttributes);
+  contentAttributesRef.current = contentAttributes;
   const hasExplicitHeight = height !== undefined;
   const heightValue =
     typeof height === "number" ? `${height}px` : (height ?? undefined);
@@ -241,8 +265,8 @@ const JsonEditor: React.FC<JsonEditorProps> = ({
       jsonLinter,
       EditorState.readOnly.of(readOnly),
       EditorView.editable.of(!readOnly),
-      EditorView.contentAttributes.of(
-        ariaLabel ? { "aria-label": ariaLabel } : {},
+      contentAttrsCompartment.of(
+        EditorView.contentAttributes.of(contentAttributesRef.current),
       ),
       EditorView.updateListener.of((update) => {
         if (!readOnly && update.docChanged) {
@@ -311,7 +335,7 @@ const JsonEditor: React.FC<JsonEditorProps> = ({
       viewRef.current = null;
     };
   }, [
-    ariaLabel,
+    contentAttrsCompartment,
     darkMode,
     hasExplicitHeight,
     jsonLinter,
@@ -320,6 +344,15 @@ const JsonEditor: React.FC<JsonEditorProps> = ({
     readOnly,
     rows,
   ]);
+
+  useEffect(() => {
+    if (!viewRef.current) return;
+    viewRef.current.dispatch({
+      effects: contentAttrsCompartment.reconfigure(
+        EditorView.contentAttributes.of(contentAttributes),
+      ),
+    });
+  }, [contentAttrsCompartment, contentAttributes]);
 
   // 当 value 从外部改变时更新编辑器内容
   useEffect(() => {

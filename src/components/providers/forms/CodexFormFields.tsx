@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { ComboboxTrigger } from "@/components/ui/combobox-trigger";
 import { FormLabel } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
@@ -815,13 +815,12 @@ export function CodexFormFields({
               }
               className="flex-1"
             />
-            <Button
-              type="button"
+            <IconButton
               variant="outline"
-              size="icon"
               onClick={handleFetchModels}
               disabled={isFetchingModels}
               className="shrink-0"
+              label={t("providerForm.fetchModels")}
               title={t("providerForm.fetchModels")}
             >
               {isFetchingModels ? (
@@ -829,7 +828,7 @@ export function CodexFormFields({
               ) : (
                 <Download className="h-4 w-4" />
               )}
-            </Button>
+            </IconButton>
             {defaultModelSuggestions.length > 0 && (
               <ModelDropdown
                 models={defaultModelSuggestions}
@@ -1341,16 +1340,15 @@ export function CodexFormFields({
                             })
                           }
                         />
-                        <Button
-                          type="button"
+                        <IconButton
                           variant="ghost"
-                          size="icon"
                           className="h-9 w-9 text-muted-foreground hover:text-destructive"
                           onClick={() => handleRemoveCatalogRow(index)}
+                          label={t("common.delete", { defaultValue: "删除" })}
                           title={t("common.delete", { defaultValue: "删除" })}
                         >
                           <Trash2 className="h-4 w-4" />
-                        </Button>
+                        </IconButton>
                       </div>
                     ))}
                   </div>

@@ -20,7 +20,7 @@ export function SkillSyncMethodSettings({
   return (
     <section className="space-y-2">
       <header className="space-y-1">
-        <h3 className="text-sm font-medium">{t("settings.skillSync.title")}</h3>
+        <h2 className="text-sm font-medium">{t("settings.skillSync.title")}</h2>
         <p className="text-xs text-muted-foreground">
           {t("settings.skillSync.description")}
         </p>

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, ChevronDown, ChevronUp, X, Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { EnvConflict } from "@/types/env";
 import { deleteEnvVars } from "@/lib/api/env";
@@ -160,16 +160,15 @@ export function EnvWarningBanner({
                     )}
                   </Button>
 
-                  <Button
+                  <IconButton
                     variant="ghost"
-                    size="icon"
                     onClick={onDismiss}
-                    aria-label={t("common.close")}
+                    label={t("common.close")}
                     title={t("common.close")}
                     className="text-yellow-900 dark:text-yellow-100 hover:bg-yellow-100 dark:hover:bg-yellow-900/50"
                   >
                     <X aria-hidden="true" className="h-4 w-4" />
-                  </Button>
+                  </IconButton>
                 </div>
               </div>
 
