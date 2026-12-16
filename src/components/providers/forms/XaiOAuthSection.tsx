@@ -13,7 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -195,17 +195,16 @@ export const XaiOAuthSection: React.FC<XaiOAuthSectionProps> = ({
                         {t("xaiOauth.setAsDefault", "设为默认")}
                       </Button>
                     )}
-                  <Button
-                    type="button"
+                  <IconButton
                     variant="ghost"
-                    size="icon"
                     className="h-7 w-7 text-muted-foreground hover:text-red-500"
                     disabled={isRemovingAccount}
                     onClick={(event) => remove(account.id, event)}
+                    label={t("xaiOauth.removeAccount", "移除账号")}
                     title={t("xaiOauth.removeAccount", "移除账号")}
                   >
                     <X className="h-4 w-4" />
-                  </Button>
+                  </IconButton>
                 </div>
               </div>
             ))}
@@ -246,18 +245,18 @@ export const XaiOAuthSection: React.FC<XaiOAuthSectionProps> = ({
               <code className="rounded border bg-background px-4 py-2 font-mono text-2xl font-bold tracking-wider">
                 {deviceCode.user_code}
               </code>
-              <Button
-                type="button"
-                size="icon"
+              <IconButton
                 variant="ghost"
                 onClick={copyUserCode}
+                label={t("xaiOauth.copyCode", { defaultValue: "Copy code" })}
+                title={t("xaiOauth.copyCode", { defaultValue: "Copy code" })}
               >
                 {copied ? (
                   <Check className="h-4 w-4 text-green-500" />
                 ) : (
                   <Copy className="h-4 w-4" />
                 )}
-              </Button>
+              </IconButton>
             </div>
           </div>
           <div className="text-center">

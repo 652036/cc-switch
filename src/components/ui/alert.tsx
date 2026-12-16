@@ -32,16 +32,27 @@ const Alert = React.forwardRef<
 ));
 Alert.displayName = "Alert";
 
-const AlertTitle = React.forwardRef<
-  HTMLParagraphElement,
-  React.HTMLAttributes<HTMLHeadingElement>
->(({ className, ...props }, ref) => (
-  <h5
-    ref={ref}
-    className={cn("mb-1 font-medium leading-none tracking-tight", className)}
-    {...props}
-  />
-));
+export type AlertTitleElement = "p" | "div" | "h2" | "h3" | "h4" | "h5" | "h6";
+
+export interface AlertTitleProps extends React.HTMLAttributes<HTMLElement> {
+  as?: AlertTitleElement;
+}
+
+const AlertTitle = React.forwardRef<HTMLElement, AlertTitleProps>(
+  ({ className, as = "p", ...props }, ref) => {
+    const Comp = as;
+    return (
+      <Comp
+        ref={ref as React.Ref<never>}
+        className={cn(
+          "mb-1 font-medium leading-none tracking-tight",
+          className,
+        )}
+        {...props}
+      />
+    );
+  },
+);
 AlertTitle.displayName = "AlertTitle";
 
 const AlertDescription = React.forwardRef<

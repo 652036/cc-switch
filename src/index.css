@@ -26,7 +26,7 @@
     --destructive-foreground: 0 0% 98%;
 
     --border: 240 5.9% 90%;
-    --input: 240 5.9% 90%;
+    --input: 240 4% 46%;
     --ring: 214 100% 44%;
 
     --radius: 0.5rem;
@@ -55,7 +55,7 @@
     --destructive-foreground: 240 10% 3.9%;
 
     --border: 240 5% 24%;
-    --input: 240 5% 24%;
+    --input: 240 5% 56%;
     --ring: 212 100% 66%;
   }
 }
@@ -264,6 +264,20 @@ html[data-window-active="false"] .status-heartbeat {
     @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:forced-colors:outline focus-visible:forced-colors:outline-2 focus-visible:forced-colors:outline-offset-2 focus-visible:forced-colors:outline-[Highlight];
   }
 
+  .target-min-24 {
+    min-height: 24px;
+    min-width: 24px;
+  }
+
+  .hit-target-24 {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 24px;
+    min-width: 24px;
+  }
+
   .scroll-overlay {
     scrollbar-gutter: stable both-edges;
     padding-right: 0.5rem;
@@ -366,7 +380,7 @@ input[type="password"]::-ms-clear {
   max-width: 100%;
   height: 32px;
   padding: 6px 10px;
-  border: 1px solid hsl(var(--border));
+  border: 1px solid hsl(var(--input));
   border-radius: 6px;
   background: hsl(var(--background));
   color: hsl(var(--foreground));
@@ -381,7 +395,7 @@ input[type="password"]::-ms-clear {
 .visible-scrollbars .cm-editor .cm-search .cm-button {
   min-height: 32px;
   padding: 5px 10px;
-  border: 1px solid hsl(var(--border));
+  border: 1px solid hsl(var(--input));
   border-radius: 6px;
   background: hsl(var(--secondary));
   color: hsl(var(--secondary-foreground));

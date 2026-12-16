@@ -1,6 +1,7 @@
 import React from "react";
 import { RefreshCw, AlertCircle, Clock } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { IconButton } from "@/components/ui/button";
 import { type AppId } from "@/lib/api";
 import { useUsageQuery } from "@/lib/query/queries";
 import { UsageData, Provider } from "@/types";
@@ -102,14 +103,21 @@ const UsageFooter: React.FC<UsageFooterProps> = ({
             <AlertCircle size={12} />
             <span>{t("usage.queryFailed")}</span>
           </div>
-          <button
+          <IconButton
+            variant="ghost"
+            size="icon-xs"
             onClick={() => refetch()}
             disabled={loading}
-            className="p-1 rounded hover:bg-muted transition-colors disabled:opacity-50 flex-shrink-0"
+            className="hover:bg-muted flex-shrink-0"
+            label={t("usage.refreshUsage")}
             title={t("usage.refreshUsage")}
           >
-            <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
-          </button>
+            <RefreshCw
+              size={12}
+              aria-hidden="true"
+              className={loading ? "animate-spin" : ""}
+            />
+          </IconButton>
         </div>
       );
     }
@@ -123,14 +131,21 @@ const UsageFooter: React.FC<UsageFooterProps> = ({
           </div>
 
           {/* 刷新按钮 */}
-          <button
+          <IconButton
+            variant="ghost"
+            size="icon-xs"
             onClick={() => refetch()}
             disabled={loading}
-            className="p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-50 flex-shrink-0"
+            className="hover:bg-gray-100 dark:hover:bg-gray-800 flex-shrink-0"
+            label={t("usage.refreshUsage")}
             title={t("usage.refreshUsage")}
           >
-            <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
-          </button>
+            <RefreshCw
+              size={12}
+              aria-hidden="true"
+              className={loading ? "animate-spin" : ""}
+            />
+          </IconButton>
         </div>
       </div>
     );
@@ -153,17 +168,24 @@ const UsageFooter: React.FC<UsageFooterProps> = ({
               ? formatRelativeTime(lastQueriedAt, now, t)
               : t("usage.never", { defaultValue: "从未更新" })}
           </span>
-          <button
+          <IconButton
+            variant="ghost"
+            size="icon-xs"
             onClick={(e) => {
               e.stopPropagation();
               refetch();
             }}
             disabled={loading}
-            className="p-1 rounded hover:bg-muted transition-colors disabled:opacity-50 flex-shrink-0 text-muted-foreground"
+            className="hover:bg-muted flex-shrink-0 text-muted-foreground"
+            label={t("usage.refreshUsage")}
             title={t("usage.refreshUsage")}
           >
-            <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
-          </button>
+            <RefreshCw
+              size={12}
+              aria-hidden="true"
+              className={loading ? "animate-spin" : ""}
+            />
+          </IconButton>
         </div>
         {/* 第二行：tier 徽章（复用官方订阅的 TierBadge） */}
         <div className="flex items-center gap-2">
@@ -206,17 +228,24 @@ const UsageFooter: React.FC<UsageFooterProps> = ({
           </span>
 
           {/* 刷新按钮 */}
-          <button
+          <IconButton
+            variant="ghost"
+            size="icon-xs"
             onClick={(e) => {
               e.stopPropagation();
               refetch();
             }}
             disabled={loading}
-            className="p-1 rounded hover:bg-muted transition-colors disabled:opacity-50 flex-shrink-0 text-muted-foreground"
+            className="hover:bg-muted flex-shrink-0 text-muted-foreground"
+            label={t("usage.refreshUsage")}
             title={t("usage.refreshUsage")}
           >
-            <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
-          </button>
+            <RefreshCw
+              size={12}
+              aria-hidden="true"
+              className={loading ? "animate-spin" : ""}
+            />
+          </IconButton>
         </div>
 
         {/* 第二行：用量和剩余 */}
@@ -290,14 +319,21 @@ const UsageFooter: React.FC<UsageFooterProps> = ({
               {formatRelativeTime(lastQueriedAt, now, t)}
             </span>
           )}
-          <button
+          <IconButton
+            variant="ghost"
+            size="icon-xs"
             onClick={() => refetch()}
             disabled={loading}
-            className="p-1 rounded hover:bg-muted transition-colors disabled:opacity-50"
+            className="hover:bg-muted"
+            label={t("usage.refreshUsage")}
             title={t("usage.refreshUsage")}
           >
-            <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
-          </button>
+            <RefreshCw
+              size={12}
+              aria-hidden="true"
+              className={loading ? "animate-spin" : ""}
+            />
+          </IconButton>
         </div>
       </div>
 

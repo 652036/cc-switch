@@ -1,6 +1,6 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -527,17 +527,16 @@ export const CodexOAuthSection: React.FC<CodexOAuthSectionProps> = ({
                         {t("codexOauth.setAsDefault", "设为默认")}
                       </Button>
                     )}
-                    <Button
-                      type="button"
+                    <IconButton
                       variant="ghost"
-                      size="icon"
                       className="h-7 w-7 text-muted-foreground hover:text-red-500"
                       onClick={(e) => handleRemoveAccount(account.id, e)}
                       disabled={isRemovingAccount}
+                      label={t("codexOauth.removeAccount", "移除账号")}
                       title={t("codexOauth.removeAccount", "移除账号")}
                     >
                       <X className="h-4 w-4" />
-                    </Button>
+                    </IconButton>
                   </div>
                 </div>
                 {showAccountQuota && (
@@ -598,11 +597,10 @@ export const CodexOAuthSection: React.FC<CodexOAuthSectionProps> = ({
               <code className="text-2xl font-mono font-bold tracking-wider bg-background px-4 py-2 rounded border">
                 {deviceCode.user_code}
               </code>
-              <Button
-                type="button"
-                size="icon"
+              <IconButton
                 variant="ghost"
                 onClick={copyUserCode}
+                label={t("codexOauth.copyCode", "复制代码")}
                 title={t("codexOauth.copyCode", "复制代码")}
               >
                 {copied ? (
@@ -610,7 +608,7 @@ export const CodexOAuthSection: React.FC<CodexOAuthSectionProps> = ({
                 ) : (
                   <Copy className="h-4 w-4" />
                 )}
-              </Button>
+              </IconButton>
             </div>
           </div>
 

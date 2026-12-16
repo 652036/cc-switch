@@ -59,7 +59,11 @@ describe("JsonEditor", () => {
     const original = '{\n  "a": 1,\n  "b": 2\n}';
     const normalized = '{\n  "a": 1,\n  "added": true,\n  "b": 2\n}';
     const { container, rerender } = render(
-      <JsonEditor value={original} onChange={vi.fn()} />,
+      <JsonEditor
+        ariaLabel="Normalized JSON"
+        value={original}
+        onChange={vi.fn()}
+      />,
     );
     const content = container.querySelector(".cm-content");
     const view = EditorView.findFromDOM(content as HTMLElement);
@@ -68,7 +72,13 @@ describe("JsonEditor", () => {
     act(() => {
       view?.dispatch({ selection: { anchor: originalCursor } });
     });
-    rerender(<JsonEditor value={normalized} onChange={vi.fn()} />);
+    rerender(
+      <JsonEditor
+        ariaLabel="Normalized JSON"
+        value={normalized}
+        onChange={vi.fn()}
+      />,
+    );
 
     expect(view?.state.selection.main.head).toBe(normalized.indexOf('"b"') + 1);
   });
@@ -77,7 +87,11 @@ describe("JsonEditor", () => {
     const original = '{"a":1,"b":2,"c":3}';
     const normalized = '{"a":100,"b":2,"c":300}';
     const { container, rerender } = render(
-      <JsonEditor value={original} onChange={vi.fn()} />,
+      <JsonEditor
+        ariaLabel="Context JSON"
+        value={original}
+        onChange={vi.fn()}
+      />,
     );
     const content = container.querySelector(".cm-content");
     const view = EditorView.findFromDOM(content as HTMLElement);
@@ -86,7 +100,13 @@ describe("JsonEditor", () => {
     act(() => {
       view?.dispatch({ selection: { anchor: originalCursor } });
     });
-    rerender(<JsonEditor value={normalized} onChange={vi.fn()} />);
+    rerender(
+      <JsonEditor
+        ariaLabel="Context JSON"
+        value={normalized}
+        onChange={vi.fn()}
+      />,
+    );
 
     expect(view?.state.selection.main.head).toBe(normalized.indexOf('"b"') + 1);
   });
@@ -96,6 +116,7 @@ describe("JsonEditor", () => {
     const { container } = render(
       <form onSubmit={onSubmit}>
         <JsonEditor
+          ariaLabel="Searchable editor"
           value="alpha beta alpha"
           onChange={onChange}
           language="javascript"
@@ -134,7 +155,12 @@ describe("JsonEditor", () => {
 
   it("keeps replacement controls out of read-only search panels", () => {
     const { container } = render(
-      <JsonEditor value="alpha" onChange={vi.fn()} readOnly />,
+      <JsonEditor
+        ariaLabel="Read-only editor"
+        value="alpha"
+        onChange={vi.fn()}
+        readOnly
+      />,
     );
     fireEvent.keyDown(container.querySelector(".cm-content")!, {
       key: "f",
@@ -147,5 +173,36 @@ describe("JsonEditor", () => {
     expect(panel.querySelector('input[name="search"]')).not.toBeNull();
     expect(panel.querySelector('input[name="replace"]')).toBeNull();
     expect(panel.querySelector('button[name="replaceAll"]')).toBeNull();
+  });
+
+  it("updates aria-labelledby, aria-describedby, and aria-invalid without recreating the editor view", () => {
+    const { container, rerender } = render(
+      <JsonEditor
+        ariaLabelledBy="config-heading"
+        value="{}"
+        onChange={vi.fn()}
+      />,
+    );
+    const content = container.querySelector(".cm-content") as HTMLElement;
+    const originalView = EditorView.findFromDOM(content);
+    expect(content).toHaveAttribute("aria-labelledby", "config-heading");
+    expect(content).not.toHaveAttribute("aria-invalid");
+    expect(content).not.toHaveAttribute("aria-describedby");
+
+    rerender(
+      <JsonEditor
+        ariaLabelledBy="config-heading"
+        ariaDescribedBy="config-error"
+        ariaInvalid={true}
+        value="{"
+        onChange={vi.fn()}
+      />,
+    );
+
+    const updatedContent = container.querySelector(".cm-content") as HTMLElement;
+    expect(EditorView.findFromDOM(updatedContent)).toBe(originalView);
+    expect(updatedContent).toHaveAttribute("aria-labelledby", "config-heading");
+    expect(updatedContent).toHaveAttribute("aria-describedby", "config-error");
+    expect(updatedContent).toHaveAttribute("aria-invalid", "true");
   });
 });

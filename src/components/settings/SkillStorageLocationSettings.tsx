@@ -70,9 +70,9 @@ export function SkillStorageLocationSettings({
   return (
     <section className="space-y-2">
       <header className="space-y-1">
-        <h3 className="text-sm font-medium">
+        <h2 className="text-sm font-medium">
           {t("settings.skillStorage.title")}
-        </h3>
+        </h2>
         <p className="text-xs text-muted-foreground">
           {t("settings.skillStorage.description")}
         </p>

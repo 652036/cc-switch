@@ -92,7 +92,7 @@ export function CodexAuthSettings({
     <section className="space-y-4">
       <div className="flex items-center gap-2 pb-2 border-b border-border/40">
         <KeyRound className="h-4 w-4 text-primary" />
-        <h3 className="text-sm font-medium">{t("settings.codexAuth")}</h3>
+        <h2 className="text-sm font-medium">{t("settings.codexAuth")}</h2>
       </div>
 
       <ToggleRow

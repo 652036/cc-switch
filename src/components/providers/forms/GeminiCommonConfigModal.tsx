@@ -132,6 +132,9 @@ export const GeminiCommonConfigModal: React.FC<
         )}
 
         <JsonEditor
+          ariaLabel={t("geminiConfig.editCommonConfigTitle", {
+            defaultValue: "Edit Gemini common configuration",
+          })}
           value={draftValue}
           onChange={setDraftValue}
           placeholder={`{
