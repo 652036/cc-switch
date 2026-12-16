@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { useDarkMode } from "@/hooks/useDarkMode";
 import { useTranslation } from "react-i18next";
 import { Eye, EyeOff, RefreshCw } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -433,19 +433,23 @@ requires_openai_auth = true`;
                 placeholder="sk-..."
                 className="pr-10"
               />
-              <Button
-                type="button"
+              <IconButton
                 variant="ghost"
-                size="icon"
                 className="absolute right-0 top-0 h-full px-3"
                 onClick={() => setShowApiKey(!showApiKey)}
+                label={
+                  showApiKey
+                    ? t("apiKeyInput.hide", { defaultValue: "Hide API key" })
+                    : t("apiKeyInput.show", { defaultValue: "Show API key" })
+                }
+                aria-pressed={showApiKey}
               >
                 {showApiKey ? (
                   <EyeOff className="h-4 w-4" />
                 ) : (
                   <Eye className="h-4 w-4" />
                 )}
-              </Button>
+              </IconButton>
             </div>
           </div>
 
@@ -657,6 +661,7 @@ requires_openai_auth = true`;
                   Claude
                 </div>
                 <JsonEditor
+                  ariaLabel={`Claude ${t("provider.configJson")}`}
                   value={JSON.stringify(claudeConfigJson, null, 2)}
                   onChange={() => {}}
                   height={180}
@@ -673,6 +678,7 @@ requires_openai_auth = true`;
                   Codex
                 </div>
                 <JsonEditor
+                  ariaLabel={`Codex ${t("provider.configJson")}`}
                   value={JSON.stringify(codexConfigJson, null, 2)}
                   onChange={() => {}}
                   height={280}
@@ -689,6 +695,7 @@ requires_openai_auth = true`;
                   Gemini
                 </div>
                 <JsonEditor
+                  ariaLabel={`Gemini ${t("provider.configJson")}`}
                   value={JSON.stringify(geminiConfigJson, null, 2)}
                   onChange={() => {}}
                   height={140}

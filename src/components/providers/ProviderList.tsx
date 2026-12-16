@@ -1,5 +1,10 @@
 import { CSS } from "@dnd-kit/utilities";
-import { DndContext, closestCenter } from "@dnd-kit/core";
+import {
+  DndContext,
+  closestCenter,
+  type Announcements,
+  type ScreenReaderInstructions,
+} from "@dnd-kit/core";
 import {
   SortableContext,
   useSortable,
@@ -45,7 +50,7 @@ import {
 } from "@/lib/query/omo";
 import { useCallback } from "react";
 import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { isTextEditableTarget } from "@/utils/domUtils";
 import { usePiCurrentState } from "@/lib/query/pi";
 import { isProxyAppId } from "@/config/appConfig";
@@ -398,6 +403,84 @@ export function ProviderList({
       </div>
     ) : null;
 
+  const dndAccessibility = useMemo(() => {
+    const getProviderName = (id: string | number) => {
+      const key = String(id);
+      return providers[key]?.name || key;
+    };
+
+    const getProviderPosition = (id: string | number) => {
+      const key = String(id);
+      const index = filteredProviders.findIndex((item) => item.id === key);
+      return index >= 0 ? index + 1 : null;
+    };
+
+    const total = filteredProviders.length;
+
+    const screenReaderInstructions: ScreenReaderInstructions = {
+      draggable: t("provider.dnd.instructions", {
+        defaultValue:
+          "To pick up a provider, press the space bar. While dragging, use the arrow keys to move the item. Press space again to drop the item in its new position, or press escape to cancel.",
+      }),
+    };
+
+    const announcements: Announcements = {
+      onDragStart({ active }) {
+        return t("provider.dnd.pickedUp", {
+          name: getProviderName(active.id),
+          defaultValue: "Picked up provider {{name}}.",
+        });
+      },
+      onDragOver({ active, over }) {
+        const name = getProviderName(active.id);
+        if (over) {
+          const position = getProviderPosition(over.id);
+          if (position !== null) {
+            return t("provider.dnd.movedOver", {
+              name,
+              position,
+              total,
+              defaultValue:
+                "Provider {{name}} moved to position {{position}} of {{total}}.",
+            });
+          }
+        }
+        return t("provider.dnd.movedOut", {
+          name,
+          defaultValue: "Provider {{name}} is no longer over a droppable area.",
+        });
+      },
+      onDragEnd({ active, over }) {
+        const name = getProviderName(active.id);
+        if (over) {
+          const position = getProviderPosition(over.id);
+          if (position !== null) {
+            return t("provider.dnd.droppedOver", {
+              name,
+              position,
+              total,
+              defaultValue:
+                "Provider {{name}} dropped at position {{position}} of {{total}}.",
+            });
+          }
+        }
+        return t("provider.dnd.dropped", {
+          name,
+          defaultValue: "Provider {{name}} was dropped.",
+        });
+      },
+      onDragCancel({ active }) {
+        return t("provider.dnd.cancelled", {
+          name: getProviderName(active.id),
+          defaultValue:
+            "Dragging was cancelled. Provider {{name}} was not moved.",
+        });
+      },
+    };
+
+    return { announcements, screenReaderInstructions };
+  }, [filteredProviders, providers, t]);
+
   if (isLoading) {
     return (
       <div className="space-y-3">
@@ -429,6 +512,7 @@ export function ProviderList({
       sensors={sensors}
       collisionDetection={closestCenter}
       onDragEnd={handleDragEnd}
+      accessibility={dndAccessibility}
     >
       <SortableContext
         items={filteredProviders.map((provider) => provider.id)}
@@ -582,17 +666,16 @@ export function ProviderList({
                     {t("common.clear", { defaultValue: "Clear" })}
                   </Button>
                 )}
-                <Button
+                <IconButton
                   variant="ghost"
-                  size="icon"
                   className="ml-auto"
                   onClick={() => setIsSearchOpen(false)}
-                  aria-label={t("provider.searchCloseAriaLabel", {
+                  label={t("provider.searchCloseAriaLabel", {
                     defaultValue: "Close provider search",
                   })}
                 >
                   <X className="w-4 h-4" />
-                </Button>
+                </IconButton>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
                 <span>

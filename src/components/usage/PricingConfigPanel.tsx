@@ -8,7 +8,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   Dialog,
@@ -413,26 +413,26 @@ export function PricingConfigPanel() {
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-1">
-                          <Button
+                          <IconButton
                             variant="ghost"
-                            size="icon"
                             onClick={() => {
                               setIsAddingNew(false);
                               setEditingModel(model);
                             }}
+                            label={t("common.edit")}
                             title={t("common.edit")}
                           >
                             <Pencil className="h-4 w-4" />
-                          </Button>
-                          <Button
+                          </IconButton>
+                          <IconButton
                             variant="ghost"
-                            size="icon"
                             onClick={() => setDeleteConfirm(model.modelId)}
+                            label={t("common.delete")}
                             title={t("common.delete")}
                             className="text-destructive hover:text-destructive"
                           >
                             <Trash2 className="h-4 w-4" />
-                          </Button>
+                          </IconButton>
                         </div>
                       </TableCell>
                     </TableRow>

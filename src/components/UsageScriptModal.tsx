@@ -1569,6 +1569,7 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
               </div>
               <JsonEditor
                 id="usage-code"
+                ariaLabel={t("usageScript.extractorCode")}
                 value={script.code || ""}
                 onChange={(value) =>
                   setScript((prev) => ({ ...prev, code: value }))

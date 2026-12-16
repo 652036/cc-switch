@@ -36,22 +36,41 @@ const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
       }
     });
 
+    const { onClick, disabled, ...restProps } = props;
+
     return (
-      <input
-        {...props}
-        ref={inputRef}
-        type="checkbox"
-        checked={isIndeterminate ? false : checked}
-        aria-checked={isIndeterminate ? "mixed" : ariaChecked}
-        onChange={(event) => {
-          onChange?.(event);
-          onCheckedChange?.(event.target.checked);
-        }}
+      <span
         className={cn(
-          "w-4 h-4 text-blue-500 bg-white dark:bg-gray-800 border-border-default rounded focus:ring-blue-500 dark:focus:ring-blue-400 focus:ring-2",
-          className,
+          "hit-target-24 h-6 w-6 shrink-0",
+          disabled ? "cursor-not-allowed" : "cursor-pointer",
         )}
-      />
+        onClick={(event) => {
+          if (event.target === event.currentTarget) {
+            onClick?.(event as unknown as React.MouseEvent<HTMLInputElement>);
+            if (!disabled && !event.defaultPrevented) {
+              inputRef.current?.click();
+            }
+          }
+        }}
+      >
+        <input
+          {...restProps}
+          disabled={disabled}
+          onClick={onClick}
+          ref={inputRef}
+          type="checkbox"
+          checked={isIndeterminate ? false : checked}
+          aria-checked={isIndeterminate ? "mixed" : ariaChecked}
+          onChange={(event) => {
+            onChange?.(event);
+            onCheckedChange?.(event.target.checked);
+          }}
+          className={cn(
+            "w-4 h-4 text-blue-500 bg-white dark:bg-gray-800 border border-input rounded focus-ring focus:ring-blue-500 dark:focus:ring-blue-400 focus:ring-2",
+            className,
+          )}
+        />
+      </span>
     );
   },
 );

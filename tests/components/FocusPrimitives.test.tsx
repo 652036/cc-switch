@@ -14,11 +14,14 @@ import ApiKeyInput from "@/components/providers/forms/ApiKeyInput";
 import McpWizardModal from "@/components/mcp/McpWizardModal";
 import { OmoFormFields } from "@/components/providers/forms/OmoFormFields";
 import { CodexFormFields } from "@/components/providers/forms/CodexFormFields";
+import MarkdownEditor from "@/components/MarkdownEditor";
+import { UsageDateRangePicker } from "@/components/usage/UsageDateRangePicker";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, options?: { defaultValue?: string }) =>
       options?.defaultValue ?? key,
+    i18n: { resolvedLanguage: "en", language: "en" },
   }),
 }));
 
@@ -223,5 +226,46 @@ describe("Shared two-color focus primitives", () => {
     for (const combobox of comboboxes) {
       expectSharedFocusRing(combobox);
     }
+  });
+
+  it("applies focus-within ring on MarkdownEditor without ring suppression", () => {
+    const { container } = render(
+      <MarkdownEditor value="# Hello" onChange={vi.fn()} />,
+    );
+
+    const editorShell = container.querySelector(".focus-within\\:ring-2");
+    expect(editorShell).toBeTruthy();
+    expect(editorShell?.className).toContain("focus-within:ring-ring");
+    expect(editorShell?.className).not.toMatch(/\bfocus-within:ring-0\b/);
+  });
+
+  it("keeps shared focus rings on UsageDateRangePicker inputs and names navigation buttons", () => {
+    render(
+      <UsageDateRangePicker
+        selection={{ preset: "7d" }}
+        onApply={vi.fn()}
+        triggerLabel="Last 7 days"
+      />,
+    );
+
+    const trigger = screen.getByRole("button", { name: /Last 7 days/i });
+    fireEvent.click(trigger);
+
+    const inputs = Array.from(
+      document.querySelectorAll<HTMLInputElement>(
+        'input[type="date"], input[type="time"]',
+      ),
+    );
+    expect(inputs.length).toBeGreaterThanOrEqual(2);
+    for (const input of inputs) {
+      expectSharedFocusRing(input);
+    }
+
+    expect(
+      screen.getByRole("button", { name: "Previous month" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Next month" }),
+    ).toBeInTheDocument();
   });
 });

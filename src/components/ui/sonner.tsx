@@ -12,9 +12,11 @@ export function Toaster() {
     <SonnerToaster
       position="top-center"
       richColors
+      closeButton
+      visibleToasts={4}
       theme={sonnerTheme}
       toastOptions={{
-        duration: 2000,
+        duration: Infinity,
         classNames: {
           toast:
             "group rounded-md border bg-background text-foreground shadow-lg",

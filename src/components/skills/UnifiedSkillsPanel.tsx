@@ -8,8 +8,9 @@ import {
   Loader2,
   Search,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { StatusRegion } from "@/components/ui/status-region";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   type ImportSkillSelection,
@@ -673,26 +674,33 @@ const UnifiedSkillsPanel = React.forwardRef<
       <ScrollArea className="-mr-3 flex-1 min-h-0" type="auto">
         <div className="pb-24 pr-3">
           {isLoading ? (
-            <div className="text-center py-12 text-muted-foreground">
+            <StatusRegion className="text-center py-12 text-muted-foreground">
               {t("skills.loading")}
-            </div>
+            </StatusRegion>
           ) : !skills || skills.length === 0 ? (
             <div className="text-center py-12">
               <div className="w-16 h-16 mx-auto mb-4 bg-muted rounded-full flex items-center justify-center">
-                <Sparkles size={24} className="text-muted-foreground" />
+                <Sparkles
+                  size={24}
+                  className="text-muted-foreground"
+                  aria-hidden="true"
+                />
               </div>
-              <h3 className="text-lg font-medium text-foreground mb-2">
+              <h2 className="text-lg font-medium text-foreground mb-2">
                 {t("skills.noInstalled")}
-              </h3>
+              </h2>
               <p className="text-muted-foreground text-sm">
                 {t("skills.noInstalledDescription")}
               </p>
             </div>
           ) : filteredSkills.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground">
-              <Search className="mb-4 h-10 w-10 opacity-40" />
+            <StatusRegion className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground">
+              <Search
+                className="mb-4 h-10 w-10 opacity-40"
+                aria-hidden="true"
+              />
               <p className="text-sm">{t("skills.noInstalledSearchResults")}</p>
-            </div>
+            </StatusRegion>
           ) : (
             <TooltipProvider delayDuration={300}>
               <div className="rounded-xl border border-border-default overflow-hidden">
@@ -845,20 +853,19 @@ const InstalledSkillListItem: React.FC<InstalledSkillListItemProps> = ({
       />
 
       <div
-        className="flex-shrink-0 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
+        className="flex-shrink-0 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity"
         style={hasUpdate ? { opacity: 1 } : undefined}
       >
         {hasUpdate && onUpdate && (
-          <Button
-            type="button"
+          <IconButton
             variant="ghost"
-            size="icon"
             className={cn(
               "h-7 w-7 hover:text-blue-500 hover:bg-blue-100 dark:hover:text-blue-400 dark:hover:bg-blue-500/10",
               actionsDisabled && !isUpdating && "disabled:opacity-100",
             )}
             onClick={onUpdate}
             disabled={actionsDisabled || isUpdating}
+            label={t("skills.update")}
             title={t("skills.update")}
           >
             {isUpdating ? (
@@ -866,19 +873,18 @@ const InstalledSkillListItem: React.FC<InstalledSkillListItemProps> = ({
             ) : (
               <RefreshCw size={14} />
             )}
-          </Button>
+          </IconButton>
         )}
-        <Button
-          type="button"
+        <IconButton
           variant="ghost"
-          size="icon"
           className="h-7 w-7 hover:text-red-500 hover:bg-red-100 disabled:opacity-100 dark:hover:text-red-400 dark:hover:bg-red-500/10"
           onClick={onUninstall}
           disabled={actionsDisabled}
+          label={t("skills.uninstall")}
           title={t("skills.uninstall")}
         >
           <Trash2 size={14} />
-        </Button>
+        </IconButton>
       </div>
     </ListItemRow>
   );

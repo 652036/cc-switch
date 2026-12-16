@@ -8,6 +8,7 @@ import {
   type CSSProperties,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { syncDocumentMetadata } from "@/i18n/documentMetadata";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import { invoke } from "@tauri-apps/api/core";
@@ -182,7 +183,6 @@ interface SyncStatusUpdatedPayload {
 }
 
 const DEFAULT_DRAG_BAR_HEIGHT = isWindows() || isLinux() ? 0 : 28; // px
-const HEADER_HEIGHT = 64; // px
 
 const STORAGE_KEY = "cc-switch-last-app";
 const getInitialApp = (): AppId => {
@@ -220,7 +220,7 @@ const getInitialView = (): View => {
 };
 
 function App() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
 
   const [activeApp, setActiveApp] = useState<AppId>(getInitialApp);
@@ -251,7 +251,51 @@ function App() {
   const useAppWindowControls =
     isLinux() && (settingsData?.useAppWindowControls ?? false);
   const dragBarHeight = useAppWindowControls ? 32 : DEFAULT_DRAG_BAR_HEIGHT;
-  const contentTopOffset = dragBarHeight + HEADER_HEIGHT;
+
+  const currentViewTitle = useMemo(() => {
+    switch (currentView) {
+      case "settings":
+        return t("settings.title");
+      case "prompts":
+        return t("prompts.title", {
+          appName: t(`apps.${sharedFeatureApp}`),
+        });
+      case "skills":
+      case "skillsDiscovery":
+        return t("skills.title");
+      case "mcp":
+        return t("mcp.unifiedPanel.title");
+      case "agents":
+        return t("agents.title");
+      case "universal":
+        return t("universalProvider.title", {
+          defaultValue: "统一供应商",
+        });
+      case "sessions":
+        return t("sessionManager.title");
+      case "workspace":
+        return t("workspace.title");
+      case "openclawEnv":
+        return t("openclaw.env.title");
+      case "openclawTools":
+        return t("openclaw.tools.title");
+      case "openclawAgents":
+        return t("openclaw.agents.title");
+      case "hermesMemory":
+        return t("hermes.memory.title");
+      case "providers":
+      default:
+        return t("provider.pageHeading", {
+          app: getAppLabel(activeApp),
+          defaultValue: `${getAppLabel(activeApp)} Providers`,
+        });
+    }
+  }, [activeApp, currentView, sharedFeatureApp, t]);
+
+  const activeLanguage = i18n.resolvedLanguage || i18n.language;
+  useEffect(() => {
+    syncDocumentMetadata(activeLanguage, currentViewTitle);
+  }, [activeLanguage, currentViewTitle]);
   const visibleApps = useMemo<VisibleApps>(
     () => ({
       ...DEFAULT_VISIBLE_APPS,
@@ -1136,12 +1180,7 @@ function App() {
         default:
           return (
             <div className="px-6 flex flex-col flex-1 min-h-0 overflow-hidden">
-              <h1 className="sr-only">
-                {t("provider.pageHeading", {
-                  app: getAppLabel(activeApp),
-                  defaultValue: `${getAppLabel(activeApp)} Providers`,
-                })}
-              </h1>
+              <h1 className="sr-only">{currentViewTitle}</h1>
               <div className="flex-1 overflow-y-auto overflow-x-hidden pb-12 px-1">
                 <AnimatePresence mode="wait">
                   <motion.div
@@ -1240,7 +1279,7 @@ function App() {
   return (
     <div
       className="flex flex-col h-screen overflow-hidden bg-background text-foreground selection:bg-primary/30 pb-4"
-      style={{ overflowX: "hidden", paddingTop: contentTopOffset }}
+      style={{ overflowX: "hidden", paddingTop: dragBarHeight }}
     >
       <a
         href="#main-content"
@@ -1338,23 +1377,21 @@ function App() {
       )}
 
       <header
-        className="fixed z-50 w-full transition-all duration-300 bg-background/80 backdrop-blur-md"
+        className="relative sm:sticky top-0 z-50 w-full shrink-0 min-h-[64px] h-auto transition-all duration-300 bg-background/80 backdrop-blur-md"
         {...DRAG_REGION_ATTR}
         style={
           {
             ...DRAG_REGION_STYLE,
-            top: dragBarHeight,
-            height: HEADER_HEIGHT,
           } as any
         }
       >
         <div
-          className="flex h-full items-center justify-between gap-2 px-6"
+          className="flex min-h-[64px] flex-wrap items-center justify-between gap-x-2 gap-y-2 px-3 py-2 sm:flex-nowrap sm:px-6 sm:py-0"
           {...DRAG_REGION_ATTR}
           style={{ ...DRAG_REGION_STYLE } as any}
         >
           <div
-            className="flex items-center gap-1"
+            className="flex min-w-0 items-center gap-1"
             style={{ WebkitAppRegion: "no-drag" } as any}
           >
             {currentView !== "providers" ? (
@@ -1377,28 +1414,7 @@ function App() {
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </IconButton>
-                <h1 className="text-lg font-semibold">
-                  {currentView === "settings" && t("settings.title")}
-                  {currentView === "prompts" &&
-                    t("prompts.title", {
-                      appName: t(`apps.${sharedFeatureApp}`),
-                    })}
-                  {currentView === "skills" && t("skills.title")}
-                  {currentView === "skillsDiscovery" && t("skills.title")}
-                  {currentView === "mcp" && t("mcp.unifiedPanel.title")}
-                  {currentView === "agents" && t("agents.title")}
-                  {currentView === "universal" &&
-                    t("universalProvider.title", {
-                      defaultValue: "统一供应商",
-                    })}
-                  {currentView === "sessions" && t("sessionManager.title")}
-                  {currentView === "workspace" && t("workspace.title")}
-                  {currentView === "openclawEnv" && t("openclaw.env.title")}
-                  {currentView === "openclawTools" && t("openclaw.tools.title")}
-                  {currentView === "openclawAgents" &&
-                    t("openclaw.agents.title")}
-                  {currentView === "hermesMemory" && t("hermes.memory.title")}
-                </h1>
+                <h1 className="text-lg font-semibold">{currentViewTitle}</h1>
               </div>
             ) : (
               <div className="flex items-center gap-2">
@@ -1449,11 +1465,11 @@ function App() {
             )}
           </div>
 
-          <div className="flex flex-1 min-w-0 items-center justify-end gap-1.5">
+          <div className="flex flex-1 min-w-0 flex-wrap items-center justify-end gap-1.5 sm:flex-nowrap">
             {currentView === "providers" &&
               (activeApp === "claude-desktop" || proxyAppId) && (
                 <div
-                  className="flex shrink-0 items-center gap-1.5"
+                  className="flex flex-wrap items-center gap-1.5 sm:shrink-0"
                   style={{ WebkitAppRegion: "no-drag" } as any}
                 >
                   {activeApp === "claude-desktop" ? (
@@ -1473,7 +1489,7 @@ function App() {
             {currentView === "providers" &&
               (settingsData?.showProfileSwitcher ?? true) && (
                 <div
-                  className="flex shrink-0 items-center"
+                  className="flex items-center sm:shrink-0"
                   style={{ WebkitAppRegion: "no-drag" } as any}
                 >
                   <ProfileSwitcher activeApp={activeApp} />
@@ -1481,7 +1497,7 @@ function App() {
               )}
             {/* 弹性中段：空间不足时由 AppSwitcher 自行收纳溢出应用；
                 justify-end + overflow-x-clip overflow-y-visible 只水平裁剪 resize 瞬间的过渡帧，不裁剪外侧焦点环 */}
-            <div className="flex flex-1 min-w-0 items-center justify-end overflow-x-clip overflow-y-visible py-4">
+            <div className="flex basis-full sm:basis-auto flex-1 min-w-0 items-center justify-start sm:justify-end overflow-x-clip overflow-y-visible py-1 sm:py-4">
               {currentView === "providers" && (
                 <AppSwitcher
                   activeApp={activeApp}
@@ -1490,10 +1506,10 @@ function App() {
                 />
               )}
             </div>
-            {/* 固定右端：主操作（添加供应商等）shrink-0，任何配置下不被挤出 */}
-            <div className="flex shrink-0 items-center py-4">
+            {/* 固定右端：主操作（添加供应商等）在桌面端 shrink-0，窄屏允许换行 */}
+            <div className="flex flex-wrap items-center py-1 sm:shrink-0 sm:flex-nowrap sm:py-4">
               <div
-                className="flex shrink-0 items-center gap-1.5"
+                className="flex flex-wrap items-center justify-end gap-1.5 sm:shrink-0 sm:flex-nowrap"
                 style={{ WebkitAppRegion: "no-drag" } as any}
               >
                 {currentView === "prompts" && promptPrimaryAction && (
@@ -1644,7 +1660,12 @@ function App() {
                 )}
                 {currentView === "providers" && (
                   <>
-                    <div className="flex items-center gap-1 p-1 bg-muted rounded-xl">
+                    <nav
+                      aria-label={t("common.viewNavigation", {
+                        defaultValue: "View navigation",
+                      })}
+                      className="flex flex-wrap items-center gap-1 p-1 bg-muted rounded-xl"
+                    >
                       <AnimatePresence mode="wait">
                         <motion.div
                           key={
@@ -1656,7 +1677,7 @@ function App() {
                                   ? "grokbuild"
                                   : "default"
                           }
-                          className="flex items-center gap-1"
+                          className="flex flex-wrap items-center gap-1"
                           initial={{ opacity: 0 }}
                           animate={{ opacity: 1 }}
                           exit={{ opacity: 0 }}
@@ -1812,17 +1833,17 @@ function App() {
                           )}
                         </motion.div>
                       </AnimatePresence>
-                    </div>
+                    </nav>
 
-                    <Button
+                    <IconButton
                       onClick={() => setIsAddOpen(true)}
                       size="icon"
                       className={`ml-2 ${addActionButtonClass}`}
-                      aria-label={t("provider.addNewProvider")}
+                      label={t("provider.addNewProvider")}
                       title={t("provider.addNewProvider")}
                     >
                       <Plus className="w-5 h-5" />
-                    </Button>
+                    </IconButton>
                   </>
                 )}
               </div>

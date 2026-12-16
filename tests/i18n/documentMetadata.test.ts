@@ -44,4 +44,22 @@ describe("i18n document metadata synchronization", () => {
     syncDocumentMetadata("zh");
     expect(document.documentElement.lang).toBe("zh-CN");
   });
+
+  it("formats document.title as '<View Title> - <App Title>' and handles edge cases", async () => {
+    await i18n.changeLanguage("en");
+
+    syncDocumentMetadata("en", "Settings");
+    expect(document.title).toBe("Settings - CC Switch");
+
+    syncDocumentMetadata("en", "   ");
+    expect(document.title).toBe("CC Switch");
+
+    syncDocumentMetadata("en", "CC Switch");
+    expect(document.title).toBe("CC Switch");
+
+    await i18n.changeLanguage("ja");
+    syncDocumentMetadata("ja", "設定");
+    expect(document.documentElement.lang).toBe("ja");
+    expect(document.title).toBe("設定 - CC Switch");
+  });
 });

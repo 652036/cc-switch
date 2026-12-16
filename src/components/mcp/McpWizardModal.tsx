@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Save } from "lucide-react";
@@ -82,6 +82,14 @@ const McpWizardModal: React.FC<McpWizardModalProps> = ({
   initialServer,
 }) => {
   const { t } = useTranslation();
+  const idPrefix = useId();
+  const typeRadioName = `${idPrefix}-type`;
+  const titleId = `${idPrefix}-title`;
+  const commandId = `${idPrefix}-command`;
+  const argsId = `${idPrefix}-args`;
+  const envId = `${idPrefix}-env`;
+  const urlId = `${idPrefix}-url`;
+  const headersId = `${idPrefix}-headers`;
   const [wizardType, setWizardType] = useState<"stdio" | "http" | "sse">(
     "stdio",
   );
@@ -248,14 +256,15 @@ const McpWizardModal: React.FC<McpWizardModalProps> = ({
           {/* Form Fields */}
           <div className="space-y-4 min-h-[400px]">
             {/* Type */}
-            <div>
-              <label className="mb-2 block text-sm font-medium text-foreground">
+            <fieldset>
+              <legend className="mb-2 block text-sm font-medium text-foreground">
                 {t("mcp.wizard.type")} <span className="text-red-500">*</span>
-              </label>
+              </legend>
               <div className="flex gap-4">
                 <label className="inline-flex items-center gap-2 cursor-pointer">
                   <input
                     type="radio"
+                    name={typeRadioName}
                     value="stdio"
                     checked={wizardType === "stdio"}
                     onChange={(e) =>
@@ -270,6 +279,7 @@ const McpWizardModal: React.FC<McpWizardModalProps> = ({
                 <label className="inline-flex items-center gap-2 cursor-pointer">
                   <input
                     type="radio"
+                    name={typeRadioName}
                     value="http"
                     checked={wizardType === "http"}
                     onChange={(e) =>
@@ -284,6 +294,7 @@ const McpWizardModal: React.FC<McpWizardModalProps> = ({
                 <label className="inline-flex items-center gap-2 cursor-pointer">
                   <input
                     type="radio"
+                    name={typeRadioName}
                     value="sse"
                     checked={wizardType === "sse"}
                     onChange={(e) =>
@@ -296,14 +307,18 @@ const McpWizardModal: React.FC<McpWizardModalProps> = ({
                   </span>
                 </label>
               </div>
-            </div>
+            </fieldset>
 
             {/* Title */}
             <div>
-              <label className="mb-1 block text-sm font-medium text-foreground">
+              <label
+                htmlFor={titleId}
+                className="mb-1 block text-sm font-medium text-foreground"
+              >
                 {t("mcp.form.title")} <span className="text-red-500">*</span>
               </label>
               <Input
+                id={titleId}
                 type="text"
                 value={wizardTitle}
                 onChange={(e) => setWizardTitle(e.target.value)}
@@ -318,11 +333,15 @@ const McpWizardModal: React.FC<McpWizardModalProps> = ({
               <>
                 {/* Command */}
                 <div>
-                  <label className="mb-1 block text-sm font-medium text-foreground">
+                  <label
+                    htmlFor={commandId}
+                    className="mb-1 block text-sm font-medium text-foreground"
+                  >
                     {t("mcp.wizard.command")}{" "}
                     <span className="text-red-500">*</span>
                   </label>
                   <Input
+                    id={commandId}
                     type="text"
                     value={wizardCommand}
                     onChange={(e) => setWizardCommand(e.target.value)}
@@ -334,10 +353,14 @@ const McpWizardModal: React.FC<McpWizardModalProps> = ({
 
                 {/* Args */}
                 <div>
-                  <label className="mb-1 block text-sm font-medium text-foreground">
+                  <label
+                    htmlFor={argsId}
+                    className="mb-1 block text-sm font-medium text-foreground"
+                  >
                     {t("mcp.wizard.args")}
                   </label>
                   <Textarea
+                    id={argsId}
                     value={wizardArgs}
                     onChange={(e) => setWizardArgs(e.target.value)}
                     placeholder={t("mcp.wizard.argsPlaceholder")}
@@ -348,10 +371,14 @@ const McpWizardModal: React.FC<McpWizardModalProps> = ({
 
                 {/* Env */}
                 <div>
-                  <label className="mb-1 block text-sm font-medium text-foreground">
+                  <label
+                    htmlFor={envId}
+                    className="mb-1 block text-sm font-medium text-foreground"
+                  >
                     {t("mcp.wizard.env")}
                   </label>
                   <Textarea
+                    id={envId}
                     value={wizardEnv}
                     onChange={(e) => setWizardEnv(e.target.value)}
                     placeholder={t("mcp.wizard.envPlaceholder")}
@@ -367,11 +394,15 @@ const McpWizardModal: React.FC<McpWizardModalProps> = ({
               <>
                 {/* URL */}
                 <div>
-                  <label className="mb-1 block text-sm font-medium text-foreground">
+                  <label
+                    htmlFor={urlId}
+                    className="mb-1 block text-sm font-medium text-foreground"
+                  >
                     {t("mcp.wizard.url")}{" "}
                     <span className="text-red-500">*</span>
                   </label>
                   <Input
+                    id={urlId}
                     type="text"
                     value={wizardUrl}
                     onChange={(e) => setWizardUrl(e.target.value)}
@@ -383,10 +414,14 @@ const McpWizardModal: React.FC<McpWizardModalProps> = ({
 
                 {/* Headers */}
                 <div>
-                  <label className="mb-1 block text-sm font-medium text-foreground">
+                  <label
+                    htmlFor={headersId}
+                    className="mb-1 block text-sm font-medium text-foreground"
+                  >
                     {t("mcp.wizard.headers")}
                   </label>
                   <Textarea
+                    id={headersId}
                     value={wizardHeaders}
                     onChange={(e) => setWizardHeaders(e.target.value)}
                     placeholder={t("mcp.wizard.headersPlaceholder")}
