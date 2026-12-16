@@ -83,6 +83,22 @@ describe("WCAG 2.2 Accessibility Batch Shared Primitives", () => {
     expect(headingTitle.tagName).toBe("H3");
   });
 
+  it("IconButton asChild keeps the interactive element visible to assistive technology", () => {
+    render(
+      <IconButton asChild label="Open search">
+        <a href="#search">
+          <Search aria-hidden="true" />
+        </a>
+      </IconButton>,
+    );
+
+    const link = screen.getByRole("link", { name: "Open search" });
+    expect(link).toHaveAttribute("href", "#search");
+    expect(link).not.toHaveAttribute("aria-hidden");
+    expect(link).not.toHaveAttribute("type");
+    expect(link.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+  });
+
   it("IconButton icon-xs and Checkbox enforce 24px minimum target sizes", () => {
     render(
       <div>
