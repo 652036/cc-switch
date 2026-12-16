@@ -20,10 +20,7 @@ pub fn factors(model: &str, tier: Option<&str>, _input_tokens: u64) -> Option<(D
     }
     // Exact model names and official dated snapshots only; never guess reseller aliases.
     let matches = |base: &str| model_matches(model, base);
-    if ["claude-opus-5", "claude-opus-4-8"]
-        .iter()
-        .any(|m| model == *m)
-    {
+    if ["claude-opus-5", "claude-opus-4-8"].contains(&model) {
         return (tier == Some("fast")).then_some((Decimal::from(2), Decimal::from(2)));
     }
     if [
