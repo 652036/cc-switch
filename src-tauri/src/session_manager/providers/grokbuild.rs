@@ -227,7 +227,7 @@ mod tests {
         assert_eq!(sessions[0].provider_id, "grokbuild");
         assert_eq!(sessions[0].session_id, session_id);
         assert_eq!(sessions[0].title.as_deref(), Some("Grok session"));
-        let expected_resume = format!("grok --resume '{session_id}'");
+        let expected_resume = format!("grok --resume {session_id}");
         assert_eq!(
             sessions[0].resume_command.as_deref(),
             Some(expected_resume.as_str())

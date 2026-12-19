@@ -687,6 +687,7 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
         script.accessToken,
         script.userId,
         selectedTemplate as "custom" | "general" | "newapi" | undefined,
+        Boolean(script.allowLocalNetwork),
       );
       if (result.success && result.data && result.data.length > 0) {
         const summary = result.data
@@ -1549,6 +1550,31 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
                 />
               </div>
             </div>
+
+            {/* 本地网络访问开关（仅脚本模板显示，默认关闭） */}
+            {!NATIVE_USAGE_TEMPLATES.has(selectedTemplate || "") && (
+              <div className="flex items-center justify-between gap-4 pt-4 border-t border-white/10">
+                <div className="space-y-1">
+                  <Label
+                    htmlFor="usage-allow-local-network"
+                    className="text-sm font-medium"
+                  >
+                    {t("usageScript.allowLocalNetwork")}
+                  </Label>
+                  <p className="text-xs text-muted-foreground">
+                    {t("usageScript.allowLocalNetworkHint")}
+                  </p>
+                </div>
+                <Switch
+                  id="usage-allow-local-network"
+                  checked={Boolean(script.allowLocalNetwork)}
+                  onCheckedChange={(checked) =>
+                    setScript({ ...script, allowLocalNetwork: checked })
+                  }
+                  aria-label={t("usageScript.allowLocalNetwork")}
+                />
+              </div>
+            )}
           </div>
 
           {/* 提取器代码 - 专用模板不需要 */}

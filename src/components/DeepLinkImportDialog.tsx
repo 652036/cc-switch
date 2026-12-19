@@ -798,8 +798,6 @@ export function DeepLinkImportDialog() {
                       className="rounded-lg border border-red-300 bg-red-50 dark:border-red-800 dark:bg-red-900/20 p-3 text-sm text-red-800 dark:text-red-200"
                     >
                       {t("deeplink.controlCharBlocked", {
-                        defaultValue:
-                          "检测到非法换行或控制字符（{{fields}}），已阻止导入。",
                         fields: controlCharFields.join(", "),
                       })}
                     </div>

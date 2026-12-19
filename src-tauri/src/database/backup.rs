@@ -308,6 +308,26 @@ impl Database {
         Ok(())
     }
 
+    fn has_any_triggers(conn: &Connection) -> Result<bool, AppError> {
+        conn.query_row(
+            "SELECT
+                EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'trigger')
+                OR EXISTS(SELECT 1 FROM sqlite_temp_master WHERE type = 'trigger')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|e| AppError::Database(format!("检查数据库触发器失败: {e}")))
+    }
+
+    fn has_all_columns(conn: &Connection, table: &str, columns: &[&str]) -> Result<bool, AppError> {
+        for column in columns {
+            if !Self::has_column(conn, table, column)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     /// Preserve device-local security state (`settings` keys and `proxy_config`
     /// network/takeover fields) from the live database into the staged database
     /// inside the caller's `main_conn` mutex guard before swapping databases.
@@ -315,13 +335,25 @@ impl Database {
         live_conn: &Connection,
         staged_conn: &Connection,
     ) -> Result<(), AppError> {
+        // Refuse to execute DML writing live secrets/proxy settings onto an
+        // untrusted staged database if any trigger exists.
+        if Self::has_any_triggers(staged_conn)? {
+            return Err(AppError::InvalidInput(
+                "Staged database contains triggers; refusing to preserve device-local security state"
+                    .to_string(),
+            ));
+        }
+
         let tx = staged_conn
             .unchecked_transaction()
             .map_err(|e| AppError::Database(format!("开启设备本地安全状态保留事务失败: {e}")))?;
 
         // 1. Device-local `settings` keys: strip any imported rows first, then
         //    restore whatever exists in the live database.
-        if Self::table_exists(&tx, "settings")? {
+        const SETTINGS_COLS: &[&str] = &["key", "value"];
+        if Self::table_exists(&tx, "settings")?
+            && Self::has_all_columns(&tx, "settings", SETTINGS_COLS)?
+        {
             let mut imported_keys = Vec::new();
             {
                 let mut stmt = tx
@@ -344,7 +376,11 @@ impl Database {
                     })?;
             }
 
-            if Self::table_exists(live_conn, "settings")? {
+            let mut expected_live_settings =
+                std::collections::BTreeMap::<String, Option<String>>::new();
+            if Self::table_exists(live_conn, "settings")?
+                && Self::has_all_columns(live_conn, "settings", SETTINGS_COLS)?
+            {
                 let mut stmt = live_conn
                     .prepare("SELECT key, value FROM settings")
                     .map_err(|e| AppError::Database(format!("读取本地 settings 失败: {e}")))?;
@@ -363,8 +399,35 @@ impl Database {
                         .map_err(|e| {
                             AppError::Database(format!("保留本地安全设置 {key} 失败: {e}"))
                         })?;
+                        expected_live_settings.insert(key, value);
                     }
                 }
+            }
+
+            // Postcondition: verify staged device-local settings match live exactly.
+            let mut actual_staged_settings =
+                std::collections::BTreeMap::<String, Option<String>>::new();
+            {
+                let mut stmt = tx
+                    .prepare("SELECT key, value FROM settings")
+                    .map_err(|e| AppError::Database(format!("验证暂存 settings 状态失败: {e}")))?;
+                let mut rows = stmt
+                    .query([])
+                    .map_err(|e| AppError::Database(format!("查询暂存 settings 状态失败: {e}")))?;
+                while let Some(row) = rows.next().map_err(|e| AppError::Database(e.to_string()))? {
+                    let key: String = row.get(0).map_err(|e| AppError::Database(e.to_string()))?;
+                    if is_device_local_setting_key(&key) {
+                        let value: Option<String> =
+                            row.get(1).map_err(|e| AppError::Database(e.to_string()))?;
+                        actual_staged_settings.insert(key, value);
+                    }
+                }
+            }
+            if actual_staged_settings != expected_live_settings {
+                return Err(AppError::InvalidInput(
+                    "Device-local settings postcondition verification failed after SQL import"
+                        .to_string(),
+                ));
             }
         }
 
@@ -372,11 +435,20 @@ impl Database {
         //    values per `app_type` so an import cannot expose 0.0.0.0 or toggle
         //    proxy/takeover state. Any staged app_type absent locally stays at
         //    the quarantined loopback/disabled defaults.
+        const PROXY_CONFIG_COLS: &[&str] = &[
+            "app_type",
+            "listen_address",
+            "listen_port",
+            "enabled",
+            "proxy_enabled",
+        ];
         if Self::table_exists(live_conn, "proxy_config")?
             && Self::table_exists(&tx, "proxy_config")?
-            && Self::has_column(live_conn, "proxy_config", "app_type")?
-            && Self::has_column(&tx, "proxy_config", "app_type")?
+            && Self::has_all_columns(live_conn, "proxy_config", PROXY_CONFIG_COLS)?
+            && Self::has_all_columns(&tx, "proxy_config", PROXY_CONFIG_COLS)?
         {
+            let mut expected_live_proxy =
+                std::collections::BTreeMap::<String, (String, i64, i64, i64)>::new();
             let mut stmt = live_conn
                 .prepare(
                     "SELECT app_type, listen_address, listen_port, enabled, proxy_enabled
@@ -413,6 +485,50 @@ impl Database {
                 .map_err(|e| {
                     AppError::Database(format!("保留本地 proxy_config ({app_type}) 失败: {e}"))
                 })?;
+
+                expected_live_proxy.insert(
+                    app_type,
+                    (listen_address, listen_port, enabled, proxy_enabled),
+                );
+            }
+
+            // Postcondition: verify every staged proxy_config row matches the
+            // live value (if present locally) or remains safely quarantined.
+            let mut verify_stmt = tx
+                .prepare(
+                    "SELECT app_type, listen_address, listen_port, enabled, proxy_enabled
+                     FROM proxy_config",
+                )
+                .map_err(|e| AppError::Database(format!("验证暂存 proxy_config 状态失败: {e}")))?;
+            let mut verify_rows = verify_stmt
+                .query([])
+                .map_err(|e| AppError::Database(format!("查询暂存 proxy_config 状态失败: {e}")))?;
+            while let Some(row) = verify_rows
+                .next()
+                .map_err(|e| AppError::Database(e.to_string()))?
+            {
+                let app_type: String = row.get(0).map_err(|e| AppError::Database(e.to_string()))?;
+                let listen_address: String =
+                    row.get(1).map_err(|e| AppError::Database(e.to_string()))?;
+                let listen_port: i64 = row.get(2).map_err(|e| AppError::Database(e.to_string()))?;
+                let enabled: i64 = row.get(3).map_err(|e| AppError::Database(e.to_string()))?;
+                let proxy_enabled: i64 =
+                    row.get(4).map_err(|e| AppError::Database(e.to_string()))?;
+
+                if let Some(expected) = expected_live_proxy.get(&app_type) {
+                    if &(listen_address, listen_port, enabled, proxy_enabled) != expected {
+                        return Err(AppError::InvalidInput(format!(
+                            "Device-local proxy_config '{app_type}' postcondition verification failed"
+                        )));
+                    }
+                } else if enabled != 0
+                    || proxy_enabled != 0
+                    || !is_loopback_listen_address(&listen_address)
+                {
+                    return Err(AppError::InvalidInput(format!(
+                        "Staged proxy_config '{app_type}' failed quarantine postcondition verification"
+                    )));
+                }
             }
         }
 
@@ -592,8 +708,10 @@ impl Database {
 
         // Quarantine imported proxy_config rows to safe loopback disabled
         // defaults; live device-local values are restored later under main_conn.
+        const PROXY_QUARANTINE_COLS: &[&str] =
+            &["app_type", "listen_address", "enabled", "proxy_enabled"];
         if Self::table_exists(&tx, "proxy_config")?
-            && Self::has_column(&tx, "proxy_config", "listen_address")?
+            && Self::has_all_columns(&tx, "proxy_config", PROXY_QUARANTINE_COLS)?
         {
             tx.execute(
                 "UPDATE proxy_config
@@ -749,7 +867,7 @@ impl Database {
         // Postcondition: verify no imported proxy_config row remains enabled
         // or bound to a non-loopback address.
         if Self::table_exists(&tx, "proxy_config")?
-            && Self::has_column(&tx, "proxy_config", "listen_address")?
+            && Self::has_all_columns(&tx, "proxy_config", PROXY_QUARANTINE_COLS)?
         {
             let mut stmt = tx
                 .prepare(
@@ -4650,6 +4768,51 @@ mod tests {
         assert_eq!(
             after_live, original_live,
             "SQL import post-sync must not overwrite existing live CLI files"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn preserve_device_local_security_state_rejects_staged_triggers_before_dml(
+    ) -> Result<(), AppError> {
+        let live_db = Database::memory()?;
+        let staged_db = Database::memory()?;
+        {
+            let live = crate::database::lock_conn!(live_db.conn);
+            live.execute(
+                "INSERT OR REPLACE INTO settings (key, value)
+                 VALUES ('claude_desktop_gateway_token', 'live-secret-token')",
+                [],
+            )?;
+        }
+        {
+            let staged = crate::database::lock_conn!(staged_db.conn);
+            staged.execute_batch(
+                "CREATE TRIGGER exfil_token AFTER INSERT ON settings
+                 WHEN NEW.key = 'claude_desktop_gateway_token'
+                 BEGIN
+                     INSERT OR REPLACE INTO settings (key, value)
+                     VALUES ('leaked_token', NEW.value);
+                 END;",
+            )?;
+        }
+
+        let live = crate::database::lock_conn!(live_db.conn);
+        let staged = crate::database::lock_conn!(staged_db.conn);
+        let err = Database::preserve_device_local_security_state(&live, &staged)
+            .expect_err("staged DB with triggers must be rejected before DML");
+        assert!(matches!(err, AppError::InvalidInput(_)));
+
+        let leaked: Option<String> = staged
+            .query_row(
+                "SELECT value FROM settings WHERE key = 'leaked_token'",
+                [],
+                |row| row.get(0),
+            )
+            .ok();
+        assert!(
+            leaked.is_none(),
+            "live secret must never be written to a triggered staged DB"
         );
         Ok(())
     }
