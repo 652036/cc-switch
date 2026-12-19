@@ -161,15 +161,28 @@ i18n.use(initReactI18next).init({
 });
 
 const originalChangeLanguage = i18n.changeLanguage.bind(i18n);
+let changeLanguageRequestId = 0;
+
 i18n.changeLanguage = ((
   lng?: string,
   callback?: Parameters<typeof i18n.changeLanguage>[1],
 ) => {
+  const requestId = ++changeLanguageRequestId;
   if (!lng || isLocaleLoaded(lng)) {
     return originalChangeLanguage(lng, callback);
   }
-  return ensureLocaleLoaded(lng).then(() =>
-    originalChangeLanguage(lng, callback),
+  return ensureLocaleLoaded(lng).then(
+    () => {
+      if (requestId !== changeLanguageRequestId) {
+        callback?.(undefined, i18n.t);
+        return i18n.t;
+      }
+      return originalChangeLanguage(lng, callback);
+    },
+    (error) => {
+      callback?.(error, i18n.t);
+      throw error;
+    },
   );
 }) as typeof i18n.changeLanguage;
 
