@@ -317,6 +317,31 @@ fn layout_for_current_root(root: &Path) -> Result<SessionLayout, String> {
     Ok(layout)
 }
 
+/// Strip Windows verbatim path prefixes (`\\?\` and `\\?\UNC\`) returned by
+/// `std::fs::canonicalize` so shell resume commands remain practical in
+/// `cmd.exe`, PowerShell, and CLI tools like `pi`.
+#[cfg(any(target_os = "windows", test))]
+fn strip_windows_verbatim_prefix(raw: &str) -> std::borrow::Cow<'_, str> {
+    if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
+        std::borrow::Cow::Owned(format!(r"\\{unc}"))
+    } else if let Some(local) = raw.strip_prefix(r"\\?\") {
+        std::borrow::Cow::Borrowed(local)
+    } else {
+        std::borrow::Cow::Borrowed(raw)
+    }
+}
+
+fn resume_command_path(source_path: &str) -> std::borrow::Cow<'_, str> {
+    #[cfg(target_os = "windows")]
+    {
+        strip_windows_verbatim_prefix(source_path)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        std::borrow::Cow::Borrowed(source_path)
+    }
+}
+
 fn parse_session(path: &Path) -> Result<SessionMeta, String> {
     let source = path
         .canonicalize()
@@ -341,6 +366,7 @@ fn parse_session(path: &Path) -> Result<SessionMeta, String> {
         .as_deref()
         .map(|message| truncate_summary(message, 160))
         .filter(|message| !message.is_empty());
+    let resume_path = resume_command_path(&source_path);
     Ok(SessionMeta {
         provider_id: PROVIDER_ID.to_string(),
         session_id: header.id,
@@ -353,7 +379,7 @@ fn parse_session(path: &Path) -> Result<SessionMeta, String> {
         resume_command: crate::session_manager::terminal::build_resume_command(
             "pi",
             &["--session"],
-            &source_path,
+            resume_path.as_ref(),
         ),
     })
 }
@@ -1106,20 +1132,55 @@ mod tests {
     }
 
     #[test]
+    fn strip_windows_verbatim_prefix_normalizes_local_and_unc_paths() {
+        assert_eq!(
+            strip_windows_verbatim_prefix(r"\\?\C:\Users\alice\.pi\sessions\s.jsonl"),
+            r"C:\Users\alice\.pi\sessions\s.jsonl"
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix(r"\\?\UNC\server\share\sessions\s.jsonl"),
+            r"\\server\share\sessions\s.jsonl"
+        );
+        assert_eq!(
+            strip_windows_verbatim_prefix(r"C:\Users\alice\.pi\sessions\s.jsonl"),
+            r"C:\Users\alice\.pi\sessions\s.jsonl"
+        );
+    }
+
+    #[test]
     fn parse_session_escapes_shell_metacharacters_in_resume_command() {
         let temp = tempfile::tempdir().expect("tempdir");
         let path = temp.path().join("session;$(touch pwn)`id`'quote'.jsonl");
         write_session_header(&path, "pi-session-1");
 
         let meta = parse_session(&path).expect("parse");
-        let path_str = path.to_string_lossy();
-        let expected =
-            crate::session_manager::terminal::build_resume_command("pi", &["--session"], &path_str);
+        let canonical_path = path.canonicalize().expect("canonicalize");
+        let canonical_str = canonical_path.to_str().expect("utf-8 canonical path");
+        assert_eq!(meta.source_path.as_deref(), Some(canonical_str));
+
+        let expected_arg = resume_command_path(canonical_str);
+        let expected = crate::session_manager::terminal::build_resume_command(
+            "pi",
+            &["--session"],
+            expected_arg.as_ref(),
+        );
         assert!(expected.is_some());
         assert_eq!(meta.resume_command, expected);
+        #[cfg(target_os = "windows")]
+        {
+            assert!(
+                !meta
+                    .resume_command
+                    .as_deref()
+                    .unwrap_or_default()
+                    .contains(r"\\?\"),
+                "Windows resume_command should not expose verbatim \\\\?\\ prefix: {:?}",
+                meta.resume_command
+            );
+        }
         #[cfg(not(target_os = "windows"))]
         {
-            let expected_path = crate::session_manager::terminal::shell_escape(&path_str);
+            let expected_path = crate::session_manager::terminal::shell_escape(canonical_str);
             assert_eq!(
                 meta.resume_command.as_deref(),
                 Some(format!("pi --session {expected_path}").as_str())
