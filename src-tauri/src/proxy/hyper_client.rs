@@ -104,6 +104,7 @@ type WriteSlot = Arc<Mutex<Option<QueuedRawWrite>>>;
 struct PooledRawConn {
     sender: hyper::client::conn::http1::SendRequest<http_body_util::Full<Bytes>>,
     write_slot: WriteSlot,
+    bytes_written: Arc<AtomicU64>,
     closed: Arc<AtomicBool>,
     idle_since: Instant,
     generation: u64,
@@ -641,7 +642,9 @@ where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
     let write_slot: WriteSlot = Arc::new(Mutex::new(None));
-    let filtered = ReusableWriteFilter::new(stream, Arc::clone(&write_slot));
+    let bytes_written = Arc::new(AtomicU64::new(0));
+    let filtered =
+        ReusableWriteFilter::new(stream, Arc::clone(&write_slot), Arc::clone(&bytes_written));
     let io = hyper_util::rt::TokioIo::new(filtered);
 
     let (sender, conn) = hyper::client::conn::http1::Builder::new()
@@ -662,6 +665,7 @@ where
     Ok(PooledRawConn {
         sender,
         write_slot,
+        bytes_written,
         closed,
         idle_since: Instant::now(),
         generation,
@@ -674,6 +678,8 @@ async fn execute_on_pooled_conn(
     raw_headers: Bytes,
     body: Bytes,
 ) -> Result<hyper::Response<hyper::body::Incoming>, ProxyError> {
+    conn.bytes_written.store(0, Ordering::Release);
+
     conn.sender
         .ready()
         .await
@@ -749,9 +755,9 @@ async fn send_raw_request(
     let (conn, response) = if let Some(mut pooled) = maybe_pooled {
         match execute_on_pooled_conn(&mut pooled, method, raw_headers.clone(), body.clone()).await {
             Ok(resp) => (pooled, resp),
-            Err(e) => {
+            Err(e) if pooled.bytes_written.load(Ordering::Acquire) == 0 => {
                 log::debug!(
-                    "[HyperClient] Pooled connection stale ({e}); retrying once on fresh socket"
+                    "[HyperClient] Pooled connection stale before write ({e}); retrying once on fresh socket"
                 );
                 drop(pooled);
                 let mut fresh =
@@ -759,6 +765,10 @@ async fn send_raw_request(
                         .await?;
                 let resp = execute_on_pooled_conn(&mut fresh, method, raw_headers, body).await?;
                 (fresh, resp)
+            }
+            Err(e) => {
+                drop(pooled);
+                return Err(e);
             }
         }
     } else {
@@ -768,15 +778,25 @@ async fn send_raw_request(
         (fresh, resp)
     };
 
-    let can_pool = !req_wants_close
+    // Check whether the queued request was completely drained before clearing.
+    // If the upstream replied early (e.g. 401/413/429) while request bytes were
+    // still queued, the HTTP/1.1 connection framing may be desynchronized and
+    // must not be returned to the idle pool.
+    let request_fully_drained = conn
+        .write_slot
+        .lock()
+        .map(|mut slot| {
+            let drained = slot.is_none();
+            *slot = None;
+            drained
+        })
+        .unwrap_or(false);
+
+    let can_pool = request_fully_drained
+        && !req_wants_close
         && !has_connection_close(response.headers())
         && !conn.closed.load(Ordering::Acquire)
         && !conn.sender.is_closed();
-
-    // Clear any residual slot reference just in case
-    if let Ok(mut slot) = conn.write_slot.lock() {
-        *slot = None;
-    }
 
     let return_guard = if can_pool {
         Some(PoolReturnGuard {
@@ -1006,11 +1026,16 @@ fn build_raw_headers(
 struct ReusableWriteFilter<S> {
     inner: S,
     slot: WriteSlot,
+    bytes_written: Arc<AtomicU64>,
 }
 
 impl<S> ReusableWriteFilter<S> {
-    fn new(inner: S, slot: WriteSlot) -> Self {
-        Self { inner, slot }
+    fn new(inner: S, slot: WriteSlot, bytes_written: Arc<AtomicU64>) -> Self {
+        Self {
+            inner,
+            slot,
+            bytes_written,
+        }
     }
 
     fn poll_drain_queued(
@@ -1037,7 +1062,10 @@ impl<S> ReusableWriteFilter<S> {
                             "failed to write raw headers",
                         )));
                     }
-                    std::task::Poll::Ready(Ok(n)) => queued.headers_pos += n,
+                    std::task::Poll::Ready(Ok(n)) => {
+                        queued.headers_pos += n;
+                        this.bytes_written.fetch_add(n as u64, Ordering::Release);
+                    }
                     std::task::Poll::Ready(Err(e)) => return std::task::Poll::Ready(Err(e)),
                 }
             }
@@ -1052,7 +1080,10 @@ impl<S> ReusableWriteFilter<S> {
                             "failed to write raw body",
                         )));
                     }
-                    std::task::Poll::Ready(Ok(n)) => queued.body_pos += n,
+                    std::task::Poll::Ready(Ok(n)) => {
+                        queued.body_pos += n;
+                        this.bytes_written.fetch_add(n as u64, Ordering::Release);
+                    }
                     std::task::Poll::Ready(Err(e)) => return std::task::Poll::Ready(Err(e)),
                 }
             }
@@ -1642,6 +1673,219 @@ mod tests {
             connect_count.load(Ordering::SeqCst),
             1,
             "expected 1 CONNECT tunnel reused across 3 requests"
+        );
+    }
+
+    #[tokio::test]
+    async fn pooled_raw_client_does_not_retry_post_after_bytes_written() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+
+        clear_raw_connection_pool();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let post_count = Arc::new(AtomicUsize::new(0));
+        let post_count_srv = Arc::clone(&post_count);
+
+        let srv = tokio::spawn(async move {
+            loop {
+                let Ok((socket, _)) = listener.accept().await else {
+                    break;
+                };
+                let post_count_srv = Arc::clone(&post_count_srv);
+                tokio::spawn(async move {
+                    let mut reader = BufReader::new(socket);
+                    loop {
+                        let mut req_line = String::new();
+                        if reader.read_line(&mut req_line).await.unwrap_or(0) == 0 {
+                            break;
+                        }
+                        let mut content_len = 0usize;
+                        loop {
+                            let mut line = String::new();
+                            if reader.read_line(&mut line).await.unwrap_or(0) == 0 {
+                                return;
+                            }
+                            let trimmed = line.trim_end_matches(['\r', '\n']);
+                            if trimmed.is_empty() {
+                                break;
+                            }
+                            if let Some((k, v)) = trimmed.split_once(':') {
+                                if k.eq_ignore_ascii_case("content-length") {
+                                    content_len = v.trim().parse().unwrap_or(0);
+                                }
+                            }
+                        }
+                        if content_len > 0 {
+                            let mut body = vec![0u8; content_len];
+                            if reader.read_exact(&mut body).await.is_err() {
+                                break;
+                            }
+                        }
+
+                        if req_line.starts_with("POST ") {
+                            post_count_srv.fetch_add(1, Ordering::SeqCst);
+                            // Simulate upstream failure after receiving the full POST body
+                            let _ = reader
+                                .get_mut()
+                                .write_all(b"NOT_HTTP_RESPONSE\r\n\r\n")
+                                .await;
+                            let _ = reader.get_mut().flush().await;
+                            break;
+                        } else {
+                            let resp =
+                                b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: keep-alive\r\n\r\nok";
+                            if reader.get_mut().write_all(resp).await.is_err() {
+                                break;
+                            }
+                            let _ = reader.get_mut().flush().await;
+                        }
+                    }
+                });
+            }
+        });
+
+        let uri: http::Uri = format!("http://127.0.0.1:{port}/v1/messages")
+            .parse()
+            .unwrap();
+        let cases = OriginalHeaderCases {
+            cases: vec![("host".into(), b"Host".to_vec())],
+        };
+        let mut headers = http::HeaderMap::new();
+        headers.insert(
+            "host",
+            http::HeaderValue::from_str(&format!("127.0.0.1:{port}")).unwrap(),
+        );
+
+        // 1. Seed a live keep-alive connection into the pool.
+        let warm = send_raw_request(
+            &uri,
+            &http::Method::GET,
+            &headers,
+            &cases,
+            Bytes::new(),
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            warm.bytes_with_limit(1024).await.unwrap(),
+            Bytes::from_static(b"ok")
+        );
+
+        // 2. Send a non-idempotent POST on the pooled connection. Because bytes
+        //    were written before the response parse failure, send_raw_request
+        //    must NOT retry on a fresh socket.
+        let post_result = send_raw_request(
+            &uri,
+            &http::Method::POST,
+            &headers,
+            &cases,
+            Bytes::from_static(b"{\"prompt\":\"once\"}"),
+            None,
+        )
+        .await;
+        assert!(post_result.is_err());
+
+        srv.abort();
+        assert_eq!(
+            post_count.load(Ordering::SeqCst),
+            1,
+            "POST must not be replayed after request bytes were written"
+        );
+    }
+
+    #[tokio::test]
+    async fn pooled_raw_client_drops_connection_when_write_slot_not_drained() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        clear_raw_connection_pool();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let accepts = Arc::new(AtomicUsize::new(0));
+        let accepts_srv = Arc::clone(&accepts);
+
+        let srv = tokio::spawn(async move {
+            for conn_idx in 0..2 {
+                let Ok((socket, _)) = listener.accept().await else {
+                    break;
+                };
+                accepts_srv.fetch_add(1, Ordering::SeqCst);
+                tokio::spawn(async move {
+                    let mut reader = BufReader::new(socket);
+                    // Read request headers only; on conn 0 do NOT read the large body
+                    // and immediately reply 413 keep-alive so the write slot stays undrained.
+                    let mut line = String::new();
+                    while reader.read_line(&mut line).await.unwrap_or(0) > 0 {
+                        if line == "\r\n" || line == "\n" {
+                            break;
+                        }
+                        line.clear();
+                    }
+                    let resp = if conn_idx == 0 {
+                        b"HTTP/1.1 413 Payload Too Large\r\nContent-Length: 9\r\nConnection: keep-alive\r\n\r\ntoo large".as_slice()
+                    } else {
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: keep-alive\r\n\r\nok"
+                            .as_slice()
+                    };
+                    let _ = reader.get_mut().write_all(resp).await;
+                    let _ = reader.get_mut().flush().await;
+                    // Keep socket open briefly so only the client's pool-drop logic forces a new TCP dial
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                });
+            }
+        });
+
+        let uri: http::Uri = format!("http://127.0.0.1:{port}/v1/messages")
+            .parse()
+            .unwrap();
+        let cases = OriginalHeaderCases {
+            cases: vec![("host".into(), b"Host".to_vec())],
+        };
+        let mut headers = http::HeaderMap::new();
+        headers.insert(
+            "host",
+            http::HeaderValue::from_str(&format!("127.0.0.1:{port}")).unwrap(),
+        );
+
+        // Use a body larger than loopback socket buffers (16 MiB) so the server's
+        // immediate 413 arrives while ReusableWriteFilter still has undrained bytes.
+        let large_body = Bytes::from(vec![b'x'; 16 * 1024 * 1024]);
+        let resp1 = send_raw_request(
+            &uri,
+            &http::Method::POST,
+            &headers,
+            &cases,
+            large_body,
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(resp1.status(), http::StatusCode::PAYLOAD_TOO_LARGE);
+        let body1 = resp1.bytes_with_limit(1024).await.unwrap();
+        assert_eq!(&body1[..], b"too large");
+
+        // The second request must NOT reuse the dirty connection.
+        let resp2 = send_raw_request(
+            &uri,
+            &http::Method::GET,
+            &headers,
+            &cases,
+            Bytes::new(),
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(resp2.status(), http::StatusCode::OK);
+        let body2 = resp2.bytes_with_limit(1024).await.unwrap();
+        assert_eq!(&body2[..], b"ok");
+
+        srv.abort();
+        assert_eq!(
+            accepts.load(Ordering::SeqCst),
+            2,
+            "connection with undrained request body must not be returned to the idle pool"
         );
     }
 }
