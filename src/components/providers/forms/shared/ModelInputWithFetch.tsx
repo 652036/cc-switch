@@ -10,6 +10,7 @@ interface ModelInputWithFetchProps {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
+  ariaLabel?: string;
   fetchedModels: FetchedModel[];
   isLoading: boolean;
   /** 传入时显示获取按钮；不传时只在有数据后显示下拉 */
@@ -21,6 +22,7 @@ export function ModelInputWithFetch({
   value,
   onChange,
   placeholder,
+  ariaLabel,
   fetchedModels,
   isLoading,
   onFetch,
@@ -37,6 +39,7 @@ export function ModelInputWithFetch({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
+          aria-label={ariaLabel}
           autoComplete="off"
           className="flex-1"
         />
@@ -55,6 +58,7 @@ export function ModelInputWithFetch({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
+          aria-label={ariaLabel}
           autoComplete="off"
           className="flex-1"
         />
@@ -80,6 +84,7 @@ export function ModelInputWithFetch({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
+          aria-label={ariaLabel}
           autoComplete="off"
           className="flex-1"
         />
@@ -104,6 +109,7 @@ export function ModelInputWithFetch({
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
+      aria-label={ariaLabel}
       autoComplete="off"
     />
   );

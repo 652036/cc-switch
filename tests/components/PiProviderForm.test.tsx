@@ -1366,7 +1366,7 @@ describe("PiProviderForm", () => {
     await user.click(screen.getByLabelText("pi.form.reasoning"));
     await user.click(
       screen.getByRole("button", {
-        name: "pi.form.customizeThinkingLevels",
+        name: "pi.form.thinkingLevelsLabel",
       }),
     );
 
@@ -1451,7 +1451,7 @@ describe("PiProviderForm", () => {
 
     await user.click(
       screen.getByRole("button", {
-        name: "pi.form.customizeThinkingLevels",
+        name: "pi.form.thinkingLevelsLabel",
       }),
     );
     await user.click(

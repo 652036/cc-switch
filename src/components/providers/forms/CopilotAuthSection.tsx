@@ -283,6 +283,10 @@ export const CopilotAuthSection: React.FC<CopilotAuthSectionProps> = ({
                 "copilot.enterpriseDomainPlaceholder",
                 "例如：company.ghe.com",
               )}
+              aria-label={t(
+                "copilot.enterpriseDomainPlaceholder",
+                "例如：company.ghe.com",
+              )}
               value={enterpriseDomain}
               onChange={(e) => setEnterpriseDomain(e.target.value)}
             />

@@ -275,6 +275,7 @@ export function UsageDateRangePicker({
         <div className="flex items-center gap-1.5">
           <Input
             type="date"
+            aria-label={`${label} ${t("usage.dateInput", { defaultValue: "Date" })}`}
             className={cn(
               "h-7 flex-1 rounded-sm border-0 bg-transparent px-1 py-0 text-sm shadow-none",
               isEndLive && "pointer-events-none",
@@ -296,6 +297,7 @@ export function UsageDateRangePicker({
           <Input
             type="time"
             step={60}
+            aria-label={`${label} ${t("usage.timeInput", { defaultValue: "Time" })}`}
             className={cn(
               "h-7 w-[90px] flex-none rounded-sm border-0 bg-transparent px-1 py-0 text-sm shadow-none",
               isEndLive && "pointer-events-none",

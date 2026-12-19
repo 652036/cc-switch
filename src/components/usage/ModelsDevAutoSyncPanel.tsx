@@ -287,6 +287,7 @@ function AutoSyncDialog({ state, onClose, onSaved }: AutoSyncDialogProps) {
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
                     placeholder={t("usage.modelsDevSearchPlaceholder")}
+                    aria-label={t("usage.modelsDevSearchPlaceholder")}
                     className="pl-8"
                   />
                 </div>
