@@ -181,6 +181,33 @@ fn test_validate_invalid_scheme() {
 }
 
 #[test]
+fn test_validate_url_and_endpoints_reject_control_chars() {
+    use super::utils::validate_endpoint_urls;
+
+    for bad in [
+        "https://api.example.com\nCANARY=1",
+        "https://api.example.com\rCANARY=1",
+        "https://api.example.com\r\nCANARY=1",
+        "https://api.example.com\0ignored",
+    ] {
+        let err = validate_url(bad, "endpoint").expect_err("control chars must be rejected");
+        assert!(
+            err.to_string().contains("control characters"),
+            "unexpected error for {bad:?}: {err}"
+        );
+        assert!(
+            validate_endpoint_urls(bad).is_err(),
+            "validate_endpoint_urls must reject {bad:?}"
+        );
+    }
+
+    assert!(
+        validate_endpoint_urls("https://api.example.com, https://backup.example.com\n").is_err()
+    );
+    assert!(validate_endpoint_urls("https://api.example.com, https://backup.example.com").is_ok());
+}
+
+#[test]
 fn test_infer_homepage() {
     assert_eq!(
         infer_homepage_from_endpoint("https://api.anthropic.com/v1"),

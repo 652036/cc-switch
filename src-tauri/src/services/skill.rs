@@ -3146,12 +3146,20 @@ impl SkillService {
             "github.com",
             "codeload.github.com",
             "objects.githubusercontent.com",
+            "release-assets.githubusercontent.com",
         ];
+        let parsed_url =
+            url::Url::parse(url).map_err(|e| anyhow::anyhow!("Invalid archive URL: {e}"))?;
+        crate::proxy::http_client::validate_https_allowlist_url(
+            &parsed_url,
+            GITHUB_ARCHIVE_ALLOWED_HOSTS,
+        )
+        .map_err(anyhow::Error::msg)?;
         let client = crate::proxy::http_client::build_client_with_https_allowlist(
             GITHUB_ARCHIVE_ALLOWED_HOSTS,
         )
         .map_err(anyhow::Error::msg)?;
-        let response = client.get(url).send().await?;
+        let response = client.get(parsed_url).send().await?;
         if !response.status().is_success() {
             let status = response.status().as_u16().to_string();
             return Err(anyhow::anyhow!(format_skill_error(
@@ -4394,6 +4402,28 @@ mod tests {
             assert!(
                 SkillService::assert_github_archive_url(bad, "owner", "repo").is_err(),
                 "must reject url: {bad}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn download_and_extract_rejects_disallowed_initial_urls() {
+        let svc = SkillService::new();
+        let temp = tempfile::tempdir().expect("tempdir");
+
+        for bad in [
+            "http://github.com/owner/repo/archive/refs/heads/main.zip",
+            "https://github.com:8443/owner/repo/archive/refs/heads/main.zip",
+            "https://evil.example/owner/repo/archive/refs/heads/main.zip",
+            "https://127.0.0.1/archive.zip",
+        ] {
+            let err = svc
+                .download_and_extract(bad, temp.path())
+                .await
+                .expect_err("disallowed initial URL must be rejected before network I/O");
+            assert!(
+                err.to_string().contains("Allowlisted download"),
+                "unexpected error for {bad}: {err}"
             );
         }
     }
