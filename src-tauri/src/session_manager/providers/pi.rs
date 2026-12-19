@@ -1112,10 +1112,18 @@ mod tests {
         write_session_header(&path, "pi-session-1");
 
         let meta = parse_session(&path).expect("parse");
-        let expected_path = crate::session_manager::terminal::shell_escape(&path.to_string_lossy());
-        assert_eq!(
-            meta.resume_command.as_deref(),
-            Some(format!("pi --session {expected_path}").as_str())
-        );
+        let path_str = path.to_string_lossy();
+        let expected =
+            crate::session_manager::terminal::build_resume_command("pi", &["--session"], &path_str);
+        assert!(expected.is_some());
+        assert_eq!(meta.resume_command, expected);
+        #[cfg(not(target_os = "windows"))]
+        {
+            let expected_path = crate::session_manager::terminal::shell_escape(&path_str);
+            assert_eq!(
+                meta.resume_command.as_deref(),
+                Some(format!("pi --session {expected_path}").as_str())
+            );
+        }
     }
 }

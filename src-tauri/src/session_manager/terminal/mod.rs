@@ -567,6 +567,7 @@ pub(crate) fn shell_escape(value: &str) -> String {
 /// Target shell syntax for formatting a session resume command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ResumeShell {
+    #[cfg_attr(target_os = "windows", allow(dead_code))]
     Posix,
     #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     WindowsCmd,
