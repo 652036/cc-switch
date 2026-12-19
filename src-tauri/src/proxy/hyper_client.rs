@@ -1357,9 +1357,12 @@ mod tests {
 
     async fn lock_raw_pool_for_test() -> tokio::sync::MutexGuard<'static, ()> {
         static LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
-        LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
-            .lock()
-            .await
+        tokio::time::timeout(
+            Duration::from_secs(30),
+            LOCK.get_or_init(|| tokio::sync::Mutex::new(())).lock(),
+        )
+        .await
+        .expect("timed out waiting for raw pool test lock")
     }
 
     #[tokio::test]
@@ -1452,20 +1455,27 @@ mod tests {
             let mut ext = http::Extensions::new();
             ext.insert(cases.clone());
 
-            let resp = send_request(
-                uri.clone(),
-                "test",
-                http::Method::POST,
-                headers,
-                ext,
-                Bytes::from(format!("{{\"turn\":{i}}}")),
-                Duration::from_secs(5),
-                None,
+            let resp = tokio::time::timeout(
+                Duration::from_secs(10),
+                send_request(
+                    uri.clone(),
+                    "test",
+                    http::Method::POST,
+                    headers,
+                    ext,
+                    Bytes::from(format!("{{\"turn\":{i}}}")),
+                    Duration::from_secs(5),
+                    None,
+                ),
             )
             .await
+            .unwrap_or_else(|_| panic!("reuse test request {i} timed out"))
             .unwrap();
             assert_eq!(resp.status(), http::StatusCode::OK);
-            let body = resp.bytes_with_limit(1024).await.unwrap();
+            let body = tokio::time::timeout(Duration::from_secs(10), resp.bytes_with_limit(1024))
+                .await
+                .unwrap_or_else(|_| panic!("reuse test body {i} timed out"))
+                .unwrap();
             assert_eq!(&body[..], b"ok");
         }
 
@@ -1536,19 +1546,26 @@ mod tests {
             );
             let mut ext = http::Extensions::new();
             ext.insert(cases.clone());
-            let resp = send_request(
-                uri.clone(),
-                "stale-test",
-                http::Method::GET,
-                headers,
-                ext,
-                Bytes::new(),
-                Duration::from_secs(5),
-                None,
+            let resp = tokio::time::timeout(
+                Duration::from_secs(10),
+                send_request(
+                    uri.clone(),
+                    "stale-test",
+                    http::Method::GET,
+                    headers,
+                    ext,
+                    Bytes::new(),
+                    Duration::from_secs(5),
+                    None,
+                ),
             )
             .await
+            .unwrap_or_else(|_| panic!("stale-retry request ({expected}) timed out"))
             .unwrap();
-            let body = resp.bytes_with_limit(1024).await.unwrap();
+            let body = tokio::time::timeout(Duration::from_secs(10), resp.bytes_with_limit(1024))
+                .await
+                .unwrap_or_else(|_| panic!("stale-retry body ({expected}) timed out"))
+                .unwrap();
             assert_eq!(&body[..], expected.as_bytes());
             // Give server time to close first socket
             tokio::time::sleep(Duration::from_millis(30)).await;
@@ -1661,19 +1678,26 @@ mod tests {
             );
             let mut ext = http::Extensions::new();
             ext.insert(cases.clone());
-            let resp = send_request(
-                uri.clone(),
-                "connect-test",
-                http::Method::GET,
-                headers,
-                ext,
-                Bytes::new(),
-                Duration::from_secs(5),
-                Some(&proxy_url),
+            let resp = tokio::time::timeout(
+                Duration::from_secs(10),
+                send_request(
+                    uri.clone(),
+                    "connect-test",
+                    http::Method::GET,
+                    headers,
+                    ext,
+                    Bytes::new(),
+                    Duration::from_secs(5),
+                    Some(&proxy_url),
+                ),
             )
             .await
+            .expect("CONNECT tunnel request timed out")
             .unwrap();
-            let body = resp.bytes_with_limit(1024).await.unwrap();
+            let body = tokio::time::timeout(Duration::from_secs(10), resp.bytes_with_limit(1024))
+                .await
+                .expect("CONNECT tunnel body timed out")
+                .unwrap();
             assert_eq!(&body[..], b"tun");
         }
 
@@ -1769,33 +1793,44 @@ mod tests {
         );
 
         // 1. Seed a live keep-alive connection into the pool.
-        let warm = send_raw_request(
-            &uri,
-            &http::Method::GET,
-            &headers,
-            &cases,
-            Bytes::new(),
-            None,
+        let warm = tokio::time::timeout(
+            Duration::from_secs(10),
+            send_raw_request(
+                &uri,
+                &http::Method::GET,
+                &headers,
+                &cases,
+                Bytes::new(),
+                None,
+            ),
         )
         .await
+        .expect("warm GET send_raw_request timed out")
         .unwrap();
         assert_eq!(
-            warm.bytes_with_limit(1024).await.unwrap(),
+            tokio::time::timeout(Duration::from_secs(10), warm.bytes_with_limit(1024))
+                .await
+                .expect("warm GET body timed out")
+                .unwrap(),
             Bytes::from_static(b"ok")
         );
 
         // 2. Send a non-idempotent POST on the pooled connection. Because bytes
         //    were written before the response parse failure, send_raw_request
         //    must NOT retry on a fresh socket.
-        let post_result = send_raw_request(
-            &uri,
-            &http::Method::POST,
-            &headers,
-            &cases,
-            Bytes::from_static(b"{\"prompt\":\"once\"}"),
-            None,
+        let post_result = tokio::time::timeout(
+            Duration::from_secs(10),
+            send_raw_request(
+                &uri,
+                &http::Method::POST,
+                &headers,
+                &cases,
+                Bytes::from_static(b"{\"prompt\":\"once\"}"),
+                None,
+            ),
         )
-        .await;
+        .await
+        .expect("POST send_raw_request timed out");
         assert!(post_result.is_err());
 
         srv.abort();
@@ -1847,9 +1882,11 @@ mod tests {
                     };
                     let _ = reader.get_mut().write_all(resp).await;
                     let _ = reader.get_mut().flush().await;
-                    // Keep socket open until the test finishes so only the client's pool-drop
-                    // logic forces a new TCP dial (and slow runners never hit early RST).
-                    done_conn.notified().await;
+                    // Keep socket open until the test finishes (bounded by a 10s timeout)
+                    // so only the client's pool-drop logic forces a new TCP dial and a
+                    // stalled exchange can never hang the test suite.
+                    let _ =
+                        tokio::time::timeout(Duration::from_secs(10), done_conn.notified()).await;
                 });
             }
         });
@@ -1869,33 +1906,57 @@ mod tests {
         // Use a body larger than loopback socket buffers (16 MiB) so the server's
         // immediate 413 arrives while ReusableWriteFilter still has undrained bytes.
         let large_body = Bytes::from(vec![b'x'; 16 * 1024 * 1024]);
-        let resp1 = send_raw_request(
-            &uri,
-            &http::Method::POST,
-            &headers,
-            &cases,
-            large_body,
-            None,
+        let resp1 = tokio::time::timeout(
+            Duration::from_secs(10),
+            send_raw_request(
+                &uri,
+                &http::Method::POST,
+                &headers,
+                &cases,
+                large_body,
+                None,
+            ),
         )
         .await
+        .unwrap_or_else(|_| {
+            panic!(
+                "resp1 send_raw_request (413 early response) timed out (accepts={})",
+                accepts.load(Ordering::SeqCst)
+            )
+        })
         .unwrap();
         assert_eq!(resp1.status(), http::StatusCode::PAYLOAD_TOO_LARGE);
-        let body1 = resp1.bytes_with_limit(1024).await.unwrap();
+        let body1 = tokio::time::timeout(Duration::from_secs(10), resp1.bytes_with_limit(1024))
+            .await
+            .expect("resp1 body timed out")
+            .unwrap();
         assert_eq!(&body1[..], b"too large");
 
         // The second request must NOT reuse the dirty connection.
-        let resp2 = send_raw_request(
-            &uri,
-            &http::Method::GET,
-            &headers,
-            &cases,
-            Bytes::new(),
-            None,
+        let resp2 = tokio::time::timeout(
+            Duration::from_secs(10),
+            send_raw_request(
+                &uri,
+                &http::Method::GET,
+                &headers,
+                &cases,
+                Bytes::new(),
+                None,
+            ),
         )
         .await
+        .unwrap_or_else(|_| {
+            panic!(
+                "resp2 send_raw_request timed out (accepts={}; conn 0 may have been mistakenly pooled)",
+                accepts.load(Ordering::SeqCst)
+            )
+        })
         .unwrap();
         assert_eq!(resp2.status(), http::StatusCode::OK);
-        let body2 = resp2.bytes_with_limit(1024).await.unwrap();
+        let body2 = tokio::time::timeout(Duration::from_secs(10), resp2.bytes_with_limit(1024))
+            .await
+            .expect("resp2 body timed out")
+            .unwrap();
         assert_eq!(&body2[..], b"ok");
 
         done.notify_waiters();
