@@ -1355,11 +1355,19 @@ mod tests {
         assert!(raw_headers.len() < 1024);
     }
 
+    async fn lock_raw_pool_for_test() -> tokio::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
+        LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+            .lock()
+            .await
+    }
+
     #[tokio::test]
     async fn pooled_raw_client_reuses_single_tcp_connection_and_preserves_headers() {
         use std::sync::atomic::{AtomicUsize, Ordering};
         use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
+        let _pool_guard = lock_raw_pool_for_test().await;
         clear_raw_connection_pool();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -1481,6 +1489,7 @@ mod tests {
         use std::sync::atomic::{AtomicUsize, Ordering};
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
+        let _pool_guard = lock_raw_pool_for_test().await;
         clear_raw_connection_pool();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -1554,6 +1563,7 @@ mod tests {
         use std::sync::atomic::{AtomicUsize, Ordering};
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
+        let _pool_guard = lock_raw_pool_for_test().await;
         clear_raw_connection_pool();
         // 1. Upstream target HTTP/1.1 keep-alive server
         let target_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -1681,6 +1691,7 @@ mod tests {
         use std::sync::atomic::{AtomicUsize, Ordering};
         use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
+        let _pool_guard = lock_raw_pool_for_test().await;
         clear_raw_connection_pool();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -1799,12 +1810,16 @@ mod tests {
     async fn pooled_raw_client_drops_connection_when_write_slot_not_drained() {
         use std::sync::atomic::{AtomicUsize, Ordering};
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        use tokio::sync::Notify;
 
+        let _pool_guard = lock_raw_pool_for_test().await;
         clear_raw_connection_pool();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let accepts = Arc::new(AtomicUsize::new(0));
         let accepts_srv = Arc::clone(&accepts);
+        let done = Arc::new(Notify::new());
+        let done_srv = Arc::clone(&done);
 
         let srv = tokio::spawn(async move {
             for conn_idx in 0..2 {
@@ -1812,6 +1827,7 @@ mod tests {
                     break;
                 };
                 accepts_srv.fetch_add(1, Ordering::SeqCst);
+                let done_conn = Arc::clone(&done_srv);
                 tokio::spawn(async move {
                     let mut reader = BufReader::new(socket);
                     // Read request headers only; on conn 0 do NOT read the large body
@@ -1831,8 +1847,9 @@ mod tests {
                     };
                     let _ = reader.get_mut().write_all(resp).await;
                     let _ = reader.get_mut().flush().await;
-                    // Keep socket open briefly so only the client's pool-drop logic forces a new TCP dial
-                    tokio::time::sleep(Duration::from_millis(200)).await;
+                    // Keep socket open until the test finishes so only the client's pool-drop
+                    // logic forces a new TCP dial (and slow runners never hit early RST).
+                    done_conn.notified().await;
                 });
             }
         });
@@ -1881,6 +1898,7 @@ mod tests {
         let body2 = resp2.bytes_with_limit(1024).await.unwrap();
         assert_eq!(&body2[..], b"ok");
 
+        done.notify_waiters();
         srv.abort();
         assert_eq!(
             accepts.load(Ordering::SeqCst),
