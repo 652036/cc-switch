@@ -260,6 +260,33 @@ fn validate_default_redirect(
     Ok(())
 }
 
+/// 校验 URL 是否满足 HTTPS + 默认 443 端口 + 显式主机白名单约束（用于初始 URL 与重定向目标）
+pub(crate) fn validate_https_allowlist_url(
+    url: &url::Url,
+    allowed_hosts: &[&str],
+) -> Result<(), &'static str> {
+    if url.scheme() != "https" {
+        return Err("Allowlisted downloads require HTTPS");
+    }
+
+    if url.port_or_known_default() != Some(443) {
+        return Err("Allowlisted downloads require standard HTTPS port 443");
+    }
+
+    let Some(host) = url.host_str() else {
+        return Err("Allowlisted download host is missing");
+    };
+
+    if !allowed_hosts
+        .iter()
+        .any(|allowed| host.eq_ignore_ascii_case(allowed))
+    {
+        return Err("Allowlisted download host is not in the allowlist");
+    }
+
+    Ok(())
+}
+
 fn validate_https_allowlist_redirect(
     previous: &[url::Url],
     destination: &url::Url,
@@ -270,22 +297,7 @@ fn validate_https_allowlist_redirect(
         return Err("Too many redirects");
     }
 
-    if destination.scheme() != "https" {
-        return Err("Redirect blocked: allowlisted downloads require HTTPS");
-    }
-
-    let Some(host) = destination.host_str() else {
-        return Err("Redirect blocked: destination host is missing");
-    };
-
-    if !allowed_hosts
-        .iter()
-        .any(|allowed| host.eq_ignore_ascii_case(allowed))
-    {
-        return Err("Redirect blocked: destination host is not in the allowlist");
-    }
-
-    Ok(())
+    validate_https_allowlist_url(destination, allowed_hosts)
 }
 
 /// 构建允许显式 HTTPS 主机白名单的重定向策略（用于 GitHub 归档下载等合法跨主机场景）
@@ -596,18 +608,42 @@ mod tests {
 
     #[test]
     fn test_validate_https_allowlist_redirect_rules() {
-        let allowed = &["github.com", "codeload.github.com"];
+        let allowed = &[
+            "github.com",
+            "codeload.github.com",
+            "objects.githubusercontent.com",
+            "release-assets.githubusercontent.com",
+        ];
         let initial = url::Url::parse("https://github.com/org/repo/archive/main.zip").unwrap();
         let codeload_https =
             url::Url::parse("https://codeload.github.com/org/repo/zip/refs/heads/main").unwrap();
+        let explicit_443 =
+            url::Url::parse("https://release-assets.githubusercontent.com:443/asset.zip").unwrap();
+        let non_443_port =
+            url::Url::parse("https://codeload.github.com:8443/org/repo/zip/refs/heads/main")
+                .unwrap();
         let codeload_http =
             url::Url::parse("http://codeload.github.com/org/repo/zip/refs/heads/main").unwrap();
         let evil_host = url::Url::parse("https://evil.example/archive.zip").unwrap();
         let loopback = url::Url::parse("https://127.0.0.1/internal").unwrap();
 
+        assert!(validate_https_allowlist_url(&initial, allowed).is_ok());
+        assert!(validate_https_allowlist_url(&explicit_443, allowed).is_ok());
+        assert!(validate_https_allowlist_url(&non_443_port, allowed).is_err());
+        assert!(validate_https_allowlist_url(&codeload_http, allowed).is_err());
+        assert!(validate_https_allowlist_url(&evil_host, allowed).is_err());
+
         assert!(
             validate_https_allowlist_redirect(&[initial.clone()], &codeload_https, allowed, 5)
                 .is_ok()
+        );
+        assert!(
+            validate_https_allowlist_redirect(&[initial.clone()], &explicit_443, allowed, 5)
+                .is_ok()
+        );
+        assert!(
+            validate_https_allowlist_redirect(&[initial.clone()], &non_443_port, allowed, 5)
+                .is_err()
         );
         assert!(
             validate_https_allowlist_redirect(&[initial.clone()], &codeload_http, allowed, 5)

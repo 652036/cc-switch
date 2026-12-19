@@ -340,26 +340,61 @@ pub fn write_json_file_private<T: Serialize>(path: &Path, data: &T) -> Result<()
     write_json_file_private_with_contents(path, data).map(|_| ())
 }
 
-/// 创建私有目录并在 Unix 上强制设置 0700 权限
+/// 创建私有目录并在 Unix 上强制设置 0700 权限（不跟随符号链接）
 pub fn ensure_private_dir(path: &Path) -> Result<(), AppError> {
     fs::create_dir_all(path).map_err(|e| AppError::io(path, e))?;
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700))
-            .map_err(|e| AppError::io(path, e))?;
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        match fs::symlink_metadata(path) {
+            Ok(meta) if meta.file_type().is_dir() => {
+                let mut opts = fs::OpenOptions::new();
+                opts.read(true)
+                    .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY);
+                match opts.open(path) {
+                    Ok(dir) => {
+                        dir.set_permissions(fs::Permissions::from_mode(0o700))
+                            .map_err(|e| AppError::io(path, e))?;
+                    }
+                    Err(e)
+                        if e.raw_os_error() == Some(libc::ELOOP)
+                            || e.raw_os_error() == Some(libc::ENOTDIR) => {}
+                    Err(e) => return Err(AppError::io(path, e)),
+                }
+            }
+            Ok(_) => {}
+            Err(e) => return Err(AppError::io(path, e)),
+        }
     }
     Ok(())
 }
 
-/// 在 Unix 上将已存在的文件权限收紧为 0600（Windows 上为无操作）
+/// 在 Unix 上将已存在的普通文件权限收紧为 0600，不跟随符号链接（Windows 上为无操作）
 pub fn set_file_permissions_private(path: &Path) -> Result<(), AppError> {
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        if path.exists() {
-            fs::set_permissions(path, fs::Permissions::from_mode(0o600))
-                .map_err(|e| AppError::io(path, e))?;
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        match fs::symlink_metadata(path) {
+            Ok(meta) if meta.file_type().is_file() => {
+                let mut opts = fs::OpenOptions::new();
+                opts.read(true).custom_flags(libc::O_NOFOLLOW);
+                match opts.open(path) {
+                    Ok(file) => {
+                        let fd_meta = file.metadata().map_err(|e| AppError::io(path, e))?;
+                        if fd_meta.file_type().is_file() {
+                            file.set_permissions(fs::Permissions::from_mode(0o600))
+                                .map_err(|e| AppError::io(path, e))?;
+                        }
+                    }
+                    Err(e)
+                        if e.kind() == std::io::ErrorKind::NotFound
+                            || e.raw_os_error() == Some(libc::ELOOP) => {}
+                    Err(e) => return Err(AppError::io(path, e)),
+                }
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(AppError::io(path, e)),
         }
     }
     #[cfg(not(unix))]
@@ -801,6 +836,67 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&sorted_a).unwrap(),
             serde_json::to_string(&sorted_b).unwrap(),
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn set_file_permissions_private_tightens_regular_file_and_ignores_symlinks() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let temp = tempfile::tempdir().expect("tempdir");
+        let regular = temp.path().join("secret.json");
+        fs::write(&regular, "{}").expect("write regular");
+        fs::set_permissions(&regular, fs::Permissions::from_mode(0o644)).expect("chmod regular");
+
+        set_file_permissions_private(&regular).expect("set private");
+        assert_eq!(
+            fs::metadata(&regular).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+
+        let target = temp.path().join("target.txt");
+        fs::write(&target, "keep-mode").expect("write target");
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o644)).expect("chmod target");
+        let link = temp.path().join("link.txt");
+        std::os::unix::fs::symlink(&target, &link).expect("create symlink");
+
+        set_file_permissions_private(&link).expect("symlink should be skipped safely");
+        assert_eq!(
+            fs::metadata(&target).unwrap().permissions().mode() & 0o777,
+            0o644,
+            "symlink target permissions must not be modified"
+        );
+
+        let missing = temp.path().join("does-not-exist.json");
+        set_file_permissions_private(&missing).expect("missing path should be no-op");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ensure_private_dir_sets_0700_and_ignores_symlink_target() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let temp = tempfile::tempdir().expect("tempdir");
+        let private_dir = temp.path().join("private");
+        ensure_private_dir(&private_dir).expect("ensure private dir");
+        assert_eq!(
+            fs::metadata(&private_dir).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+
+        let target_dir = temp.path().join("target_dir");
+        fs::create_dir(&target_dir).expect("create target dir");
+        fs::set_permissions(&target_dir, fs::Permissions::from_mode(0o755))
+            .expect("chmod target dir");
+        let dir_link = temp.path().join("dir_link");
+        std::os::unix::fs::symlink(&target_dir, &dir_link).expect("create dir symlink");
+
+        ensure_private_dir(&dir_link).expect("symlink dir should not chmod target");
+        assert_eq!(
+            fs::metadata(&target_dir).unwrap().permissions().mode() & 0o777,
+            0o755,
+            "symlink target directory permissions must not be modified"
         );
     }
 }

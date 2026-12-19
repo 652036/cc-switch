@@ -187,10 +187,14 @@ fn create_backup_in_dir(
 
 /// Get backup directory path
 fn get_backup_dir() -> Result<PathBuf, String> {
+    #[cfg(not(target_os = "windows"))]
     let home = std::env::var_os("HOME")
+        .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .or_else(dirs::home_dir)
         .ok_or("无法获取用户主目录")?;
+    #[cfg(target_os = "windows")]
+    let home = dirs::home_dir().ok_or("无法获取用户主目录")?;
     Ok(home.join(".cc-switch").join("backups"))
 }
 
