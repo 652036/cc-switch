@@ -91,7 +91,7 @@ function hasAncestorTag(node: ts.Node, tags: Set<string>): boolean {
   return false;
 }
 
-describe("Accessible name primitives & AST regression guard", () => {
+describe("Accessible name AST regression guard & scoped table primitives", () => {
   describe("TypeScript AST guard across src/components/**/*.tsx", () => {
     const componentsRoot = path.resolve(process.cwd(), "src/components");
     const files = walkTsxFiles(componentsRoot);
@@ -111,7 +111,10 @@ describe("Accessible name primitives & AST regression guard", () => {
 
         const labelHtmlFors = new Set<string>();
         const collectLabels = (node: ts.Node) => {
-          if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+          if (
+            ts.isJsxOpeningElement(node) ||
+            ts.isJsxSelfClosingElement(node)
+          ) {
             const tag = getJsxTagName(node);
             if (tag === "Label" || tag === "label" || tag === "FormLabel") {
               const htmlFor = getJsxAttr(node.attributes, "htmlFor");
@@ -131,7 +134,10 @@ describe("Accessible name primitives & AST regression guard", () => {
         collectLabels(sf);
 
         const visit = (node: ts.Node) => {
-          if (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) {
+          if (
+            ts.isJsxSelfClosingElement(node) ||
+            ts.isJsxOpeningElement(node)
+          ) {
             const tag = getJsxTagName(node);
             if (tag === "Input" || tag === "Textarea") {
               const attrs = node.attributes;
@@ -159,7 +165,7 @@ describe("Accessible name primitives & AST regression guard", () => {
                   : ts.isJsxExpression(idAttr.initializer)
                     ? (idAttr.initializer.expression?.getText(sf) ?? "")
                     : "";
-                if (idVal && (labelHtmlFors.has(idVal) || idVal === "id")) {
+                if (idVal && labelHtmlFors.has(idVal)) {
                   idMatchesLabel = true;
                 }
               }
@@ -202,8 +208,14 @@ describe("Accessible name primitives & AST regression guard", () => {
         );
 
         const visit = (node: ts.Node) => {
-          if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
-            if (getJsxTagName(node) === "th" && !getJsxAttr(node.attributes, "scope")) {
+          if (
+            ts.isJsxOpeningElement(node) ||
+            ts.isJsxSelfClosingElement(node)
+          ) {
+            if (
+              getJsxTagName(node) === "th" &&
+              !getJsxAttr(node.attributes, "scope")
+            ) {
               const { line } = sf.getLineAndCharacterOfPosition(
                 node.getStart(sf),
               );
@@ -240,10 +252,9 @@ describe("Accessible name primitives & AST regression guard", () => {
         </Table>,
       );
 
-      expect(screen.getByRole("columnheader", { name: "Name" })).toHaveAttribute(
-        "scope",
-        "col",
-      );
+      expect(
+        screen.getByRole("columnheader", { name: "Name" }),
+      ).toHaveAttribute("scope", "col");
       expect(screen.getByRole("rowheader", { name: "Claude" })).toHaveAttribute(
         "scope",
         "row",
