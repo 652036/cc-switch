@@ -710,6 +710,47 @@ async fn execute_on_pooled_conn(
         .map_err(|e| ProxyError::ForwardFailed(format!("Response parse failed: {e}")))
 }
 
+fn finalize_pooled_response(
+    pool_key: PoolKey,
+    conn: PooledRawConn,
+    response: hyper::Response<hyper::body::Incoming>,
+    req_wants_close: bool,
+) -> ProxyResponse {
+    // Check whether the queued request was completely drained before clearing.
+    // If the upstream replied early (e.g. 401/413/429) while request bytes were
+    // still queued, the HTTP/1.1 connection framing may be desynchronized and
+    // must not be returned to the idle pool.
+    let request_fully_drained = conn
+        .write_slot
+        .lock()
+        .map(|mut slot| {
+            let drained = slot.is_none();
+            *slot = None;
+            drained
+        })
+        .unwrap_or(false);
+
+    let can_pool = request_fully_drained
+        && !req_wants_close
+        && !has_connection_close(response.headers())
+        && !conn.closed.load(Ordering::Acquire)
+        && !conn.sender.is_closed();
+
+    let return_guard = if can_pool {
+        Some(PoolReturnGuard {
+            key: pool_key,
+            conn: Some(conn),
+        })
+    } else {
+        None
+    };
+
+    ProxyResponse::HyperPooled {
+        response,
+        return_guard,
+    }
+}
+
 /// Send request via pooled raw TCP/TLS with exact original header casing.
 ///
 /// When `proxy_url` is provided, establishes an HTTP CONNECT tunnel through
@@ -778,39 +819,12 @@ async fn send_raw_request(
         (fresh, resp)
     };
 
-    // Check whether the queued request was completely drained before clearing.
-    // If the upstream replied early (e.g. 401/413/429) while request bytes were
-    // still queued, the HTTP/1.1 connection framing may be desynchronized and
-    // must not be returned to the idle pool.
-    let request_fully_drained = conn
-        .write_slot
-        .lock()
-        .map(|mut slot| {
-            let drained = slot.is_none();
-            *slot = None;
-            drained
-        })
-        .unwrap_or(false);
-
-    let can_pool = request_fully_drained
-        && !req_wants_close
-        && !has_connection_close(response.headers())
-        && !conn.closed.load(Ordering::Acquire)
-        && !conn.sender.is_closed();
-
-    let return_guard = if can_pool {
-        Some(PoolReturnGuard {
-            key: pool_key,
-            conn: Some(conn),
-        })
-    } else {
-        None
-    };
-
-    Ok(ProxyResponse::HyperPooled {
+    Ok(finalize_pooled_response(
+        pool_key,
+        conn,
         response,
-        return_guard,
-    })
+        req_wants_close,
+    ))
 }
 
 /// Establish a connection through an HTTP CONNECT proxy tunnel.
@@ -1843,127 +1857,155 @@ mod tests {
 
     #[tokio::test]
     async fn pooled_raw_client_drops_connection_when_write_slot_not_drained() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-        use tokio::sync::Notify;
+        use std::pin::Pin;
+        use std::task::{Context, Poll, Waker};
+
+        struct EarlyResponsePendingBodyStream {
+            expected_headers_len: usize,
+            headers_written: usize,
+            response: &'static [u8],
+            read_pos: usize,
+            read_waker: Option<Waker>,
+        }
+
+        impl tokio::io::AsyncRead for EarlyResponsePendingBodyStream {
+            fn poll_read(
+                mut self: Pin<&mut Self>,
+                cx: &mut Context<'_>,
+                buf: &mut tokio::io::ReadBuf<'_>,
+            ) -> Poll<std::io::Result<()>> {
+                if self.headers_written < self.expected_headers_len {
+                    self.read_waker = Some(cx.waker().clone());
+                    return Poll::Pending;
+                }
+                if self.read_pos < self.response.len() {
+                    let remaining = &self.response[self.read_pos..];
+                    let to_copy = remaining.len().min(buf.remaining());
+                    buf.put_slice(&remaining[..to_copy]);
+                    self.read_pos += to_copy;
+                    return Poll::Ready(Ok(()));
+                }
+                // Keep the mock connection open after delivering the 413 response so
+                // only the undrained write_slot prevents returning it to the pool.
+                Poll::Pending
+            }
+        }
+
+        impl tokio::io::AsyncWrite for EarlyResponsePendingBodyStream {
+            fn poll_write(
+                mut self: Pin<&mut Self>,
+                _cx: &mut Context<'_>,
+                buf: &[u8],
+            ) -> Poll<std::io::Result<usize>> {
+                let remaining_headers = self
+                    .expected_headers_len
+                    .saturating_sub(self.headers_written);
+                if remaining_headers > 0 {
+                    let to_accept = buf.len().min(remaining_headers);
+                    self.headers_written += to_accept;
+                    if self.headers_written == self.expected_headers_len {
+                        if let Some(waker) = self.read_waker.take() {
+                            waker.wake();
+                        }
+                    }
+                    return Poll::Ready(Ok(to_accept));
+                }
+                // Stall body writes so ReusableWriteFilter keeps write_slot undrained
+                // when the early 413 response arrives.
+                Poll::Pending
+            }
+
+            fn poll_flush(
+                self: Pin<&mut Self>,
+                _cx: &mut Context<'_>,
+            ) -> Poll<std::io::Result<()>> {
+                Poll::Ready(Ok(()))
+            }
+
+            fn poll_shutdown(
+                self: Pin<&mut Self>,
+                _cx: &mut Context<'_>,
+            ) -> Poll<std::io::Result<()>> {
+                Poll::Ready(Ok(()))
+            }
+        }
 
         let _pool_guard = lock_raw_pool_for_test().await;
         clear_raw_connection_pool();
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let accepts = Arc::new(AtomicUsize::new(0));
-        let accepts_srv = Arc::clone(&accepts);
-        let done = Arc::new(Notify::new());
-        let done_srv = Arc::clone(&done);
+        let current_gen = POOL_GENERATION.load(Ordering::Acquire);
+        let pool_key = PoolKey {
+            scheme: "http".to_string(),
+            host: "mock.undrained.local".to_string(),
+            port: 80,
+            proxy_url: None,
+        };
 
-        let srv = tokio::spawn(async move {
-            for conn_idx in 0..2 {
-                let Ok((socket, _)) = listener.accept().await else {
-                    break;
-                };
-                accepts_srv.fetch_add(1, Ordering::SeqCst);
-                let done_conn = Arc::clone(&done_srv);
-                tokio::spawn(async move {
-                    let mut reader = BufReader::new(socket);
-                    // Read request headers only; on conn 0 do NOT read the large body
-                    // and immediately reply 413 keep-alive so the write slot stays undrained.
-                    let mut line = String::new();
-                    while reader.read_line(&mut line).await.unwrap_or(0) > 0 {
-                        if line == "\r\n" || line == "\n" {
-                            break;
-                        }
-                        line.clear();
-                    }
-                    let resp = if conn_idx == 0 {
-                        b"HTTP/1.1 413 Payload Too Large\r\nContent-Length: 9\r\nConnection: keep-alive\r\n\r\ntoo large".as_slice()
-                    } else {
-                        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: keep-alive\r\n\r\nok"
-                            .as_slice()
-                    };
-                    let _ = reader.get_mut().write_all(resp).await;
-                    let _ = reader.get_mut().flush().await;
-                    // Keep socket open until the test finishes (bounded by a 10s timeout)
-                    // so only the client's pool-drop logic forces a new TCP dial and a
-                    // stalled exchange can never hang the test suite.
-                    let _ =
-                        tokio::time::timeout(Duration::from_secs(10), done_conn.notified()).await;
-                });
-            }
-        });
-
-        let uri: http::Uri = format!("http://127.0.0.1:{port}/v1/messages")
-            .parse()
-            .unwrap();
         let cases = OriginalHeaderCases {
             cases: vec![("host".into(), b"Host".to_vec())],
         };
         let mut headers = http::HeaderMap::new();
         headers.insert(
             "host",
-            http::HeaderValue::from_str(&format!("127.0.0.1:{port}")).unwrap(),
+            http::HeaderValue::from_static("mock.undrained.local"),
+        );
+        let body = Bytes::from_static(b"undrained-request-body");
+        let raw_headers = build_raw_headers(
+            &http::Method::POST,
+            "/v1/messages",
+            &headers,
+            &cases,
+            body.len(),
         );
 
-        // Use a body larger than loopback socket buffers (16 MiB) so the server's
-        // immediate 413 arrives while ReusableWriteFilter still has undrained bytes.
-        let large_body = Bytes::from(vec![b'x'; 16 * 1024 * 1024]);
-        let resp1 = tokio::time::timeout(
+        let stream = EarlyResponsePendingBodyStream {
+            expected_headers_len: raw_headers.len(),
+            headers_written: 0,
+            response: b"HTTP/1.1 413 Payload Too Large\r\nContent-Length: 9\r\nConnection: keep-alive\r\n\r\ntoo large",
+            read_pos: 0,
+            read_waker: None,
+        };
+
+        let mut conn = tokio::time::timeout(
             Duration::from_secs(10),
-            send_raw_request(
-                &uri,
-                &http::Method::POST,
-                &headers,
-                &cases,
-                large_body,
-                None,
-            ),
+            handshake_pooled_conn(stream, current_gen),
         )
         .await
-        .unwrap_or_else(|_| {
-            panic!(
-                "resp1 send_raw_request (413 early response) timed out (accepts={})",
-                accepts.load(Ordering::SeqCst)
-            )
-        })
+        .expect("handshake_pooled_conn timed out")
         .unwrap();
+        let write_slot = Arc::clone(&conn.write_slot);
+
+        let raw_resp = tokio::time::timeout(
+            Duration::from_secs(10),
+            execute_on_pooled_conn(&mut conn, &http::Method::POST, raw_headers, body),
+        )
+        .await
+        .expect("execute_on_pooled_conn (413 early response) timed out")
+        .unwrap();
+
+        assert!(
+            write_slot.lock().unwrap().is_some(),
+            "expected write_slot to remain undrained when early 413 response arrived"
+        );
+
+        let resp1 = finalize_pooled_response(pool_key.clone(), conn, raw_resp, false);
+        assert!(
+            write_slot.lock().unwrap().is_none(),
+            "finalize_pooled_response must clear write_slot"
+        );
         assert_eq!(resp1.status(), http::StatusCode::PAYLOAD_TOO_LARGE);
+
         let body1 = tokio::time::timeout(Duration::from_secs(10), resp1.bytes_with_limit(1024))
             .await
             .expect("resp1 body timed out")
             .unwrap();
         assert_eq!(&body1[..], b"too large");
 
-        // The second request must NOT reuse the dirty connection.
-        let resp2 = tokio::time::timeout(
-            Duration::from_secs(10),
-            send_raw_request(
-                &uri,
-                &http::Method::GET,
-                &headers,
-                &cases,
-                Bytes::new(),
-                None,
-            ),
-        )
-        .await
-        .unwrap_or_else(|_| {
-            panic!(
-                "resp2 send_raw_request timed out (accepts={}; conn 0 may have been mistakenly pooled)",
-                accepts.load(Ordering::SeqCst)
-            )
-        })
-        .unwrap();
-        assert_eq!(resp2.status(), http::StatusCode::OK);
-        let body2 = tokio::time::timeout(Duration::from_secs(10), resp2.bytes_with_limit(1024))
-            .await
-            .expect("resp2 body timed out")
-            .unwrap();
-        assert_eq!(&body2[..], b"ok");
-
-        done.notify_waiters();
-        srv.abort();
-        assert_eq!(
-            accepts.load(Ordering::SeqCst),
-            2,
+        assert!(
+            global_raw_pool()
+                .lock()
+                .unwrap()
+                .checkout(&pool_key, current_gen)
+                .is_none(),
             "connection with undrained request body must not be returned to the idle pool"
         );
     }
