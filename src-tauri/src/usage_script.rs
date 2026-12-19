@@ -344,6 +344,7 @@ async fn send_http_request(
     let client = crate::proxy::http_client::build_client_with_redirect_and_dns_resolver(
         redirect_policy,
         dns_resolver,
+        allow_local_network,
     )
     .map_err(|e| {
         AppError::localized(
@@ -692,9 +693,65 @@ fn filter_resolved_socket_addrs(
     Ok(addrs)
 }
 
+/// Decode an embedded IPv4 address from IPv6 transition encodings:
+/// - IPv4-mapped (`::ffff:0:0/96`)
+/// - IPv4-compatible (`::/96`, excluding `::` and `::1`)
+/// - IPv4-translated (`::ffff:0:0:0/96`)
+/// - NAT64 well-known prefix (`64:ff9b::/96`, RFC 6052)
+/// - NAT64 local-use prefix (`64:ff9b:1::/48`, RFC 8215 — trailing 32 bits)
+/// - 6to4 (`2002::/16`, RFC 3056)
+/// - Teredo (`2001:0000::/32`, RFC 4380 — client IPv4 is bitwise-inverted in last 32 bits)
+fn extract_embedded_ipv4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
+    if let Some(v4) = ip.to_ipv4_mapped() {
+        return Some(v4);
+    }
+
+    let s = ip.segments();
+
+    // IPv4-compatible IPv6 (`::a.b.c.d`), excluding `::` and `::1`
+    if s[0..6] == [0, 0, 0, 0, 0, 0] && !ip.is_unspecified() && !ip.is_loopback() {
+        return Some(Ipv4Addr::from(((s[6] as u32) << 16) | (s[7] as u32)));
+    }
+
+    // IPv4-translated (`::ffff:0:a.b.c.d`, RFC 2765)
+    if s[0..4] == [0, 0, 0, 0] && s[4] == 0xffff && s[5] == 0 {
+        return Some(Ipv4Addr::from(((s[6] as u32) << 16) | (s[7] as u32)));
+    }
+
+    // NAT64 well-known prefix (`64:ff9b::/96`, RFC 6052)
+    if s[0] == 0x0064 && s[1] == 0xff9b && s[2..6] == [0, 0, 0, 0] {
+        return Some(Ipv4Addr::from(((s[6] as u32) << 16) | (s[7] as u32)));
+    }
+
+    // NAT64 local-use prefix (`64:ff9b:1::/48`, RFC 8215)
+    if s[0] == 0x0064 && s[1] == 0xff9b && s[2] == 0x0001 {
+        return Some(Ipv4Addr::from(((s[6] as u32) << 16) | (s[7] as u32)));
+    }
+
+    // 6to4 (`2002::/16`, RFC 3056): embedded IPv4 in segments[1..3]
+    if s[0] == 0x2002 {
+        return Some(Ipv4Addr::from(((s[1] as u32) << 16) | (s[2] as u32)));
+    }
+
+    // Teredo (`2001:0000::/32`, RFC 4380): client IPv4 is bitwise NOT of segments[6..8]
+    if s[0] == 0x2001 && s[1] == 0x0000 {
+        return Some(Ipv4Addr::from(!(((s[6] as u32) << 16) | (s[7] as u32))));
+    }
+
+    None
+}
+
+fn is_ipv6_tunnel_or_local_nat64(ip: Ipv6Addr) -> bool {
+    let s = ip.segments();
+    // NAT64 local-use (`64:ff9b:1::/48`), Teredo (`2001::/32`), 6to4 (`2002::/16`)
+    (s[0] == 0x0064 && s[1] == 0xff9b && s[2] == 0x0001)
+        || (s[0] == 0x2001 && s[1] == 0x0000)
+        || s[0] == 0x2002
+}
+
 fn canonicalize_ip(ip: IpAddr) -> IpAddr {
     match ip {
-        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+        IpAddr::V6(v6) => match extract_embedded_ipv4(v6) {
             Some(v4) => IpAddr::V4(v4),
             None => IpAddr::V6(v6),
         },
@@ -703,16 +760,33 @@ fn canonicalize_ip(ip: IpAddr) -> IpAddr {
 }
 
 fn is_link_local_or_metadata_v4(ip: Ipv4Addr) -> bool {
-    // 169.254.0.0/16 (includes AWS/GCP/Azure IMDS 169.254.169.254)
-    ip.is_link_local()
+    // 169.254.0.0/16 (AWS/GCP/Azure/DigitalOcean/Oracle IMDS 169.254.169.254)
+    // 100.100.100.200 (Alibaba Cloud IMDS)
+    ip.is_link_local() || ip == Ipv4Addr::new(100, 100, 100, 200)
 }
 
 fn is_link_local_or_metadata_v6(ip: Ipv6Addr) -> bool {
-    // fe80::/10
+    // fe80::/10 (link-local)
+    // fd00:ec2::254 (AWS IPv6 IMDS)
     (ip.segments()[0] & 0xffc0) == 0xfe80
+        || ip == Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254)
 }
 
 fn is_link_local_or_metadata_ip(ip: IpAddr) -> bool {
+    if let IpAddr::V6(v6) = ip {
+        if is_link_local_or_metadata_v6(v6) {
+            return true;
+        }
+        // Teredo also embeds the Teredo server IPv4 in segments[2..4]; block if
+        // either the client or server embedded IPv4 is link-local/metadata.
+        let s = v6.segments();
+        if s[0] == 0x2001 && s[1] == 0x0000 {
+            let server_v4 = Ipv4Addr::from(((s[2] as u32) << 16) | (s[3] as u32));
+            if is_link_local_or_metadata_v4(server_v4) {
+                return true;
+            }
+        }
+    }
     match canonicalize_ip(ip) {
         IpAddr::V4(v4) => is_link_local_or_metadata_v4(v4),
         IpAddr::V6(v6) => is_link_local_or_metadata_v6(v6),
@@ -744,6 +818,7 @@ fn is_non_public_v6(ip: Ipv6Addr) -> bool {
     let is_ula = (seg0 & 0xfe00) == 0xfc00; // fc00::/7
     let is_link_local = is_link_local_or_metadata_v6(ip);
     let is_documentation = seg0 == 0x2001 && ip.segments()[1] == 0x0db8; // 2001:db8::/32
+    let is_transition_tunnel = is_ipv6_tunnel_or_local_nat64(ip);
 
     ip.is_loopback()
         || ip.is_unspecified()
@@ -751,9 +826,15 @@ fn is_non_public_v6(ip: Ipv6Addr) -> bool {
         || is_ula
         || is_link_local
         || is_documentation
+        || is_transition_tunnel
 }
 
 fn is_internal_or_non_public_ip(ip: IpAddr) -> bool {
+    if let IpAddr::V6(v6) = ip {
+        if is_ipv6_tunnel_or_local_nat64(v6) {
+            return true;
+        }
+    }
     match canonicalize_ip(ip) {
         IpAddr::V4(v4) => is_non_public_v4(v4),
         IpAddr::V6(v6) => is_non_public_v6(v6),
@@ -1058,7 +1139,7 @@ mod tests {
         // Empty base_url must fail for non-custom templates
         assert!(validate_request_url("https://api.example.com/v1", "", false, false).is_err());
 
-        // Loopback, RFC1918, ULA, IPv4-mapped IPv6, and cloud metadata blocked by default
+        // Loopback, RFC1918, ULA, IPv4-mapped/compatible/NAT64/Teredo/6to4, and cloud metadata blocked by default
         let blocked_default = [
             "http://127.0.0.1:15721/v1",
             "https://127.0.0.1:15721/v1",
@@ -1070,8 +1151,20 @@ mod tests {
             "https://[fc00::1]/v1",
             "https://[::ffff:127.0.0.1]/v1",
             "https://[::ffff:169.254.169.254]/latest/meta-data/",
+            "https://[::127.0.0.1]/v1",
+            "https://[::169.254.169.254]/latest/meta-data/",
+            "https://[64:ff9b::127.0.0.1]/v1",
+            "https://[64:ff9b::169.254.169.254]/latest/meta-data/",
+            "https://[64:ff9b:1::127.0.0.1]/v1",
+            "https://[64:ff9b:1::1]/v1",
+            "https://[2001:0000:4136:e378:8000:63bf:5601:5601]/v1",
+            "https://[2001:0000:4136:e378:8000:63bf:3fff:fdd2]/v1",
+            "https://[2002:7f00:0001::1]/v1",
+            "https://[2002:a9fe:a9fe::1]/v1",
             "http://169.254.169.254/latest/meta-data/",
             "https://169.254.169.254/latest/meta-data/",
+            "http://100.100.100.200/latest/meta-data/",
+            "https://[fd00:ec2::254]/latest/meta-data/",
             "https://[fe80::1]/v1",
             "https://metadata.google.internal/computeMetadata/v1/",
             "https://internal.local/api",
@@ -1083,11 +1176,24 @@ mod tests {
             );
         }
 
-        // Link-local and cloud metadata MUST remain blocked even when allow_local_network=true
+        // Link-local and cloud metadata (including IPv6 transition encodings, Alibaba IMDS, and AWS IPv6 IMDS)
+        // MUST remain blocked even when allow_local_network=true
         let always_blocked = [
             "http://169.254.169.254/latest/meta-data/",
             "https://169.254.169.254/latest/meta-data/",
+            "http://100.100.100.200/latest/meta-data/",
+            "https://100.100.100.200/latest/meta-data/",
+            "https://[fd00:ec2::254]/latest/meta-data/",
+            "http://[fd00:ec2::254]/latest/meta-data/",
             "https://[::ffff:169.254.169.254]/latest/meta-data/",
+            "https://[::ffff:100.100.100.200]/latest/meta-data/",
+            "https://[::169.254.169.254]/latest/meta-data/",
+            "https://[::100.100.100.200]/latest/meta-data/",
+            "https://[64:ff9b::169.254.169.254]/latest/meta-data/",
+            "https://[64:ff9b::100.100.100.200]/latest/meta-data/",
+            "https://[64:ff9b:1::169.254.169.254]/latest/meta-data/",
+            "https://[2001:0000:4136:e378:8000:63bf:5601:5601]/latest/meta-data/",
+            "https://[2002:a9fe:a9fe::1]/latest/meta-data/",
             "https://[fe80::1]/v1",
             "https://metadata.google.internal/computeMetadata/v1/",
         ];
@@ -1097,6 +1203,12 @@ mod tests {
                 "metadata/link-local URL must remain blocked even with allow_local_network=true: {url}"
             );
         }
+
+        // Legitimate NAT64 well-known prefix embedding a public IPv4 remains allowed
+        assert!(
+            validate_request_url("https://[64:ff9b::93.184.216.34]/v1", "", true, false).is_ok(),
+            "NAT64 with public IPv4 should be allowed"
+        );
 
         // DNS rebinding / resolved IP filtering
         let rebind_addrs = vec![

@@ -215,6 +215,7 @@ pub async fn test_usage_script(
     access_token: Option<&str>,
     user_id: Option<&str>,
     template_type: Option<&str>,
+    allow_local_network_override: Option<bool>,
 ) -> Result<UsageResult, AppError> {
     let providers = state.db.get_all_providers(app_type.as_str())?;
     let provider = providers.get(provider_id).ok_or_else(|| {
@@ -229,12 +230,14 @@ pub async fn test_usage_script(
     // explicit values win, empty ones fall back to the provider config.
     let (api_key, base_url) = resolve_script_credentials(&app_type, provider, api_key, base_url);
 
-    let allow_local_network = provider
-        .meta
-        .as_ref()
-        .and_then(|m| m.usage_script.as_ref())
-        .map(|s| s.allow_local_network)
-        .unwrap_or(false);
+    let allow_local_network = allow_local_network_override.unwrap_or_else(|| {
+        provider
+            .meta
+            .as_ref()
+            .and_then(|m| m.usage_script.as_ref())
+            .map(|s| s.allow_local_network)
+            .unwrap_or(false)
+    });
 
     execute_and_format_usage_result(
         script_code,

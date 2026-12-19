@@ -835,7 +835,7 @@ mod tests {
         );
         assert_eq!(
             sessions[1].resume_command.as_deref(),
-            Some("opencode -s 'ses_1'")
+            Some("opencode -s ses_1")
         );
     }
 

@@ -4484,9 +4484,11 @@ fn which_command(cmd: &str) -> bool {
 
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 fn build_windows_launcher_batch(config_file: &Path, cwd_command: &str) -> String {
-    let config_path_for_batch = escape_windows_batch_value(&config_file.to_string_lossy());
+    let raw_path = config_file.to_string_lossy();
+    let config_path_unquoted = escape_windows_batch_unquoted(&raw_path);
+    let config_path_quoted = escape_windows_batch_quoted(&raw_path);
     format!(
-        "@echo off\r\n{cwd_command}echo Using provider-specific claude config:\r\necho {config_path_for_batch}\r\nclaude --settings \"{config_path_for_batch}\"\r\ndel \"{config_path_for_batch}\" >nul 2>&1\r\ndel \"%~f0\" >nul 2>&1\r\n",
+        "@echo off\r\n{cwd_command}echo Using provider-specific claude config:\r\necho {config_path_unquoted}\r\nclaude --settings \"{config_path_quoted}\"\r\ndel \"{config_path_quoted}\" >nul 2>&1\r\ndel \"%~f0\" >nul 2>&1\r\n",
     )
 }
 
@@ -4550,7 +4552,7 @@ fn is_windows_unc_path(path: &str) -> bool {
 
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 fn build_windows_cwd_command_str(path: &str) -> String {
-    let escaped = escape_windows_batch_value(path);
+    let escaped = escape_windows_batch_quoted(path);
 
     if is_windows_unc_path(path) {
         // `cmd.exe` cannot make a UNC path current via `cd`; `pushd` maps it first.
@@ -4566,10 +4568,22 @@ fn build_windows_cwd_command(cwd: Option<&Path>) -> String {
         .unwrap_or_default()
 }
 
+/// Escape a value interpolated inside `"..."` in a Windows `.bat` script.
+///
+/// Inside double quotes in `cmd.exe`, `^` is treated literally rather than as an
+/// escape character, while `&`, `|`, `<`, `>`, `(`, `)` are already literal.
+/// Stripping CR/LF/NUL/`"` prevents breaking out of `"..."` or injecting new
+/// batch lines, and doubling `%` prevents environment variable expansion.
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
-fn escape_windows_batch_value(value: &str) -> String {
-    // Strip CR, LF, NUL, and double quotes so values cannot break out of
-    // `"..."` arguments or inject additional batch lines.
+fn escape_windows_batch_quoted(value: &str) -> String {
+    value
+        .replace(['\r', '\n', '\0', '"'], "")
+        .replace('%', "%%")
+}
+
+/// Escape a value interpolated outside quotes (e.g. `echo ...`) in a Windows `.bat` script.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn escape_windows_batch_unquoted(value: &str) -> String {
     value
         .replace(['\r', '\n', '\0', '"'], "")
         .replace('^', "^^")
@@ -4731,7 +4745,7 @@ pub(crate) fn launch_terminal_running(command_line: &str, label: &str) -> Result
         let preferred = crate::settings::get_preferred_terminal();
         let terminal = preferred.as_deref().unwrap_or("cmd");
 
-        let safe_label = escape_windows_batch_value(label);
+        let safe_label = escape_windows_batch_unquoted(label);
         let content = format!(
             "@echo off\r\necho [cc-switch] Starting: {safe_label}\r\necho.\r\n{cmd}\r\necho.\r\necho [cc-switch] Command exited. Press any key to close.\r\npause >nul\r\ndel \"%~f0\" >nul 2>&1\r\n",
             cmd = command_line,
@@ -7242,9 +7256,11 @@ mod tests {
     fn build_windows_cwd_command_str_escapes_batch_metacharacters() {
         let command = build_windows_cwd_command_str(r"\\server\share\100%&(test)");
 
+        // Inside `"..."` in cmd.exe, `%` must be doubled, while `&`/`(`/`)` are
+        // literal and must NOT be prefixed with `^` (which is literal inside quotes).
         assert_eq!(
             command,
-            "pushd \"\\\\server\\share\\100%%^&^(test^)\" || exit /b 1\r\n"
+            "pushd \"\\\\server\\share\\100%%&(test)\" || exit /b 1\r\n"
         );
     }
 
@@ -7323,18 +7339,40 @@ mod tests {
     }
 
     #[test]
-    fn escape_windows_batch_value_strips_quotes_and_newlines() {
-        let malicious = "C:\\tmp\\a\" & calc.exe\r\necho pwned\0";
-        let escaped = escape_windows_batch_value(malicious);
+    fn escape_windows_batch_quoted_and_unquoted_handle_quotes_percent_and_ampersand() {
+        let malicious = "C:\\Users\\A&B\\%TEMP%\\a\" & calc.exe\r\necho pwned\0";
 
-        assert!(!escaped.contains('"'));
-        assert!(!escaped.contains('\r'));
-        assert!(!escaped.contains('\n'));
-        assert!(!escaped.contains('\0'));
-        assert!(escaped.contains("^&"));
+        let unquoted = escape_windows_batch_unquoted(malicious);
+        assert!(!unquoted.contains('"'));
+        assert!(!unquoted.contains('\r'));
+        assert!(!unquoted.contains('\n'));
+        assert!(!unquoted.contains('\0'));
+        assert!(unquoted.contains("A^&B\\%%TEMP%%"));
 
-        let batch = build_windows_launcher_batch(Path::new(malicious), "");
-        assert!(!batch.contains("calc.exe\r\necho pwned"));
-        assert!(batch.contains("claude --settings \""));
+        let quoted = escape_windows_batch_quoted(malicious);
+        assert!(!quoted.contains('"'));
+        assert!(!quoted.contains('\r'));
+        assert!(!quoted.contains('\n'));
+        assert!(!quoted.contains('\0'));
+        assert!(quoted.contains("A&B\\%%TEMP%%"));
+        assert!(
+            !quoted.contains("^&"),
+            "caret is literal inside cmd.exe double quotes and must not be inserted: {quoted}"
+        );
+
+        let benign_amp_path = Path::new(r"C:\Users\A&B\%TEMP%\claude.json");
+        let batch = build_windows_launcher_batch(benign_amp_path, "");
+        assert!(
+            batch.contains("echo C:\\Users\\A^&B\\%%TEMP%%\\claude.json\r\n"),
+            "unquoted echo line must caret-escape &: {batch}"
+        );
+        assert!(
+            batch.contains("claude --settings \"C:\\Users\\A&B\\%%TEMP%%\\claude.json\"\r\n"),
+            "double-quoted --settings arg must NOT caret-escape &: {batch}"
+        );
+        assert!(
+            batch.contains("del \"C:\\Users\\A&B\\%%TEMP%%\\claude.json\" >nul 2>&1\r\n"),
+            "double-quoted del arg must NOT caret-escape &: {batch}"
+        );
     }
 }
