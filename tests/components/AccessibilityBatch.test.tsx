@@ -178,6 +178,10 @@ describe("Accessibility batch regressions", () => {
 
       const alert = screen.getByRole("alert");
       expect(alert).toBeInTheDocument();
+      expect(alert).toHaveClass("relative", "shrink-0");
+      expect(alert).not.toHaveClass("fixed");
+      expect(alert.className).not.toContain("z-[100]");
+      expect(within(alert).queryByRole("heading")).not.toBeInTheDocument();
 
       const toggleBtn = within(alert)
         .getAllByRole("button")
@@ -187,6 +191,7 @@ describe("Accessibility batch regressions", () => {
 
       fireEvent.click(toggleBtn!);
       expect(toggleBtn).toHaveAttribute("aria-expanded", "true");
+      expect(alert.querySelector(".max-h-\\[35vh\\]")).toBeInTheDocument();
 
       const closeBtn = within(alert).getByRole("button", {
         name: /关闭|Close/i,

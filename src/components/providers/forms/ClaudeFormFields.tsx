@@ -1026,6 +1026,7 @@ export function ClaudeFormFields({
                             defaultValue: "例如 DeepSeek V4 Pro",
                           })
                         }
+                        aria-label={`${row.label} ${t("providerForm.modelDisplayNameLabel", { defaultValue: "Display Name" })}`}
                         autoComplete="off"
                       />
                     ) : (

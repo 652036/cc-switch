@@ -228,6 +228,7 @@ export function ProfileSwitcher({ activeApp }: ProfileSwitcherProps) {
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               placeholder={t("profiles.namePlaceholder")}
+              aria-label={t("profiles.namePlaceholder")}
               autoFocus
               onKeyDown={(e) => {
                 if (e.key === "Enter") handleCreate();

@@ -10,6 +10,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Plus, Trash2, Loader2, Info, AlertTriangle } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { IconButton } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -133,9 +134,9 @@ export function FailoverQueueManager({
               })}
             </span>
             {isFailoverEnabled && (
-              <span className="px-2 py-0.5 text-xs rounded-full bg-emerald-500/20 text-emerald-600 dark:text-emerald-400">
+              <Badge variant="success" className="px-2 py-0.5 font-normal">
                 {t("common.enabled", { defaultValue: "已开启" })}
-              </span>
+              </Badge>
             )}
           </div>
           <p className="text-xs text-muted-foreground">
