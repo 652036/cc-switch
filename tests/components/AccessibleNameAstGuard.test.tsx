@@ -16,35 +16,52 @@ import {
 import { LocalProxyRequestOverridesField } from "@/components/providers/forms/LocalProxyRequestOverridesField";
 import { PricingConfigPanel } from "@/components/usage/PricingConfigPanel";
 
-vi.mock("@/lib/query/usage", () => ({
-  useModelPricing: () => ({
-    data: [],
-    isLoading: false,
-  }),
-  useUpdateModelPricing: () => ({
-    mutateAsync: vi.fn(),
-    isPending: false,
-  }),
-  useDeleteModelPricing: () => ({
-    mutateAsync: vi.fn(),
-    isPending: false,
-  }),
-  useSyncPricingFromModelsDev: () => ({
-    mutateAsync: vi.fn(),
-    isPending: false,
-  }),
-}));
+vi.mock("@/lib/query/usage", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/query/usage")>();
+  return {
+    ...actual,
+    useModelPricing: () => ({
+      data: [],
+      isLoading: false,
+    }),
+    useUpdateModelPricing: () => ({
+      mutateAsync: vi.fn(),
+      isPending: false,
+    }),
+    useDeleteModelPricing: () => ({
+      mutateAsync: vi.fn(),
+      isPending: false,
+    }),
+    useSyncPricingFromModelsDev: () => ({
+      mutateAsync: vi.fn(),
+      isPending: false,
+    }),
+  };
+});
 
 vi.mock("@/lib/api/usage", () => ({
   usageApi: {
-    getAllDefaultCostMultipliers: vi.fn().mockResolvedValue({
-      claude: "1.0",
-      codex: "1.0",
-      gemini: "1.0",
-      opencode: "1.0",
-      openclaw: "1.0",
+    getModelsDevSyncConfig: vi.fn().mockResolvedValue({
+      config: {
+        autoSyncEnabled: false,
+        includeCommonModels: true,
+        selectedModelKeys: [],
+        excludedCommonModelKeys: [],
+        lastSyncAt: null,
+      },
+      localFilePath: "",
+      localFileExists: false,
     }),
+    saveModelsDevSyncConfig: vi.fn().mockResolvedValue(undefined),
+  },
+}));
+
+vi.mock("@/lib/api/proxy", () => ({
+  proxyApi: {
+    getDefaultCostMultiplier: vi.fn().mockResolvedValue("1"),
     setDefaultCostMultiplier: vi.fn().mockResolvedValue(undefined),
+    getPricingModelSource: vi.fn().mockResolvedValue("response"),
+    setPricingModelSource: vi.fn().mockResolvedValue(undefined),
   },
 }));
 
