@@ -1113,9 +1113,12 @@ export function AboutSection({ isPortable }: AboutSectionProps) {
                     <Loader2 className="mt-1 h-4 w-4 animate-spin text-muted-foreground" />
                   ) : tool?.version ? (
                     isOutdated ? (
-                      <span className="mt-1 shrink-0 rounded-full border border-yellow-500/20 bg-yellow-500/10 px-1.5 py-0.5 text-[10px] text-yellow-600 dark:text-yellow-400">
+                      <Badge
+                        variant="warning"
+                        className="mt-1 shrink-0 px-1.5 py-0.5 text-[10px] font-normal"
+                      >
                         {t("settings.updateAvailableShort")}
-                      </span>
+                      </Badge>
                     ) : (
                       <CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-green-500" />
                     )

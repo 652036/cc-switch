@@ -269,7 +269,9 @@
         "inactive": "開啟 Claude Desktop 本地路由，用於需要模型對應或格式轉換的供應商。目前設定位址：{{address}}:{{port}}"
       },
       "stopBlockedByTakeover": "其他應用正在使用代理接管。請先在設定中關閉對應應用接管，再停止本機路由。"
-    }
+    },
+    "displayName": "顯示名稱",
+    "targetModel": "目標模型"
   },
   "notifications": {
     "providerAdded": "供應商已新增",
@@ -930,7 +932,8 @@
       "defaultCostMultiplierRequired": "預設倍率不能為空",
       "defaultCostMultiplierInvalid": "預設倍率格式不正確",
       "showPassword": "顯示密碼",
-      "hidePassword": "隱藏密碼"
+      "hidePassword": "隱藏密碼",
+      "urlLabel": "代理網址"
     },
     "saveFailedGeneric": "儲存失敗，請重試"
   },
@@ -1934,7 +1937,11 @@
     "dateColumn": "時間",
     "noTrendData": "目前時間範圍內尚無使用資料。",
     "previousMonth": "上個月",
-    "nextMonth": "下個月"
+    "nextMonth": "下個月",
+    "dateInput": "日期",
+    "nextPage": "下一頁",
+    "previousPage": "上一頁",
+    "timeInput": "時間"
   },
   "usageScript": {
     "title": "設定用量查詢",
@@ -2709,7 +2716,8 @@
       "successSingle": "技能 {{name}} 已安裝",
       "successMultiple": "成功安裝 {{count}} 個技能",
       "noSkillsFound": "ZIP 檔案中未找到技能（需包含 SKILL.md 檔案）"
-    }
+    },
+    "viewDocs": "檢視文件"
   },
   "deeplink": {
     "confirmImport": "確認匯入供應商設定",
@@ -3273,7 +3281,8 @@
       "designer": "現代響應式設計、CSS / Tailwind 精通",
       "fixer": "程式碼實作、重構、測試、驗證",
       "council": "多模型共識代理，並行執行多個唯讀 councillor，再由 master 彙整最終答案。"
-    }
+    },
+    "advancedJsonLabel": "進階 JSON 設定"
   },
   "openclawConfig": {
     "defaultModel": {

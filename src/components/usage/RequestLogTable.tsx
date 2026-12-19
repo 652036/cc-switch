@@ -8,7 +8,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -408,14 +408,17 @@ export function RequestLogTable({
             <div className="flex items-center justify-between text-sm text-muted-foreground">
               <span>{t("usage.totalRecords", { total })}</span>
               <div className="flex items-center gap-1">
-                <Button
+                <IconButton
                   size="sm"
                   variant="outline"
+                  label={t("usage.previousPage", {
+                    defaultValue: "Previous page",
+                  })}
                   disabled={page === 0}
                   onClick={() => setPage((p) => Math.max(0, p - 1))}
                 >
                   <ChevronLeft className="h-4 w-4" />
-                </Button>
+                </IconButton>
                 {(() => {
                   const pages: (number | string)[] = [];
                   if (totalPages <= 9) {
@@ -457,16 +460,17 @@ export function RequestLogTable({
                     ),
                   );
                 })()}
-                <Button
+                <IconButton
                   size="sm"
                   variant="outline"
+                  label={t("usage.nextPage", { defaultValue: "Next page" })}
                   disabled={page >= totalPages - 1}
                   onClick={() =>
                     setPage((p) => Math.min(totalPages - 1, p + 1))
                   }
                 >
                   <ChevronRight className="h-4 w-4" />
-                </Button>
+                </IconButton>
                 <div className="flex items-center gap-1 ml-2">
                   <Input
                     type="text"
@@ -476,6 +480,7 @@ export function RequestLogTable({
                       if (e.key === "Enter") handleGoToPage();
                     }}
                     placeholder={t("usage.pageInputPlaceholder")}
+                    aria-label={t("usage.pageInputPlaceholder")}
                     className="h-8 w-16 text-center text-xs"
                   />
                   <Button variant="outline" size="sm" onClick={handleGoToPage}>

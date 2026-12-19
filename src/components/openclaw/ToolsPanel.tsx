@@ -203,6 +203,7 @@ const ToolsPanel: React.FC = () => {
                   updateListItem(setAllowList, index, e.target.value)
                 }
                 placeholder={t("openclaw.tools.patternPlaceholder")}
+                aria-label={`${t("openclaw.tools.allowList")} ${index + 1}`}
                 className="font-mono text-xs"
               />
               <IconButton
@@ -242,6 +243,7 @@ const ToolsPanel: React.FC = () => {
                   updateListItem(setDenyList, index, e.target.value)
                 }
                 placeholder={t("openclaw.tools.patternPlaceholder")}
+                aria-label={`${t("openclaw.tools.denyList")} ${index + 1}`}
                 className="font-mono text-xs"
               />
               <IconButton

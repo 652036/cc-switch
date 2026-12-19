@@ -617,7 +617,7 @@ export const CodexOAuthSection: React.FC<CodexOAuthSectionProps> = ({
               href={deviceCode.verification_uri}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-sm text-blue-500 hover:underline"
+              className="inline-flex items-center gap-1 text-sm text-primary hover:underline"
             >
               {deviceCode.verification_uri}
               <ExternalLink className="h-3 w-3" />
@@ -640,7 +640,7 @@ export const CodexOAuthSection: React.FC<CodexOAuthSectionProps> = ({
       {/* 错误状态 */}
       {mode === "manage" && pollingState === "error" && error && (
         <div className="space-y-2">
-          <p className="text-sm text-red-500">{error}</p>
+          <p className="text-sm text-destructive">{error}</p>
           <div className="flex gap-2">
             <Button
               type="button"
@@ -671,7 +671,7 @@ export const CodexOAuthSection: React.FC<CodexOAuthSectionProps> = ({
             type="button"
             variant="outline"
             onClick={logout}
-            className="w-full text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950"
+            className="w-full text-destructive hover:text-destructive hover:bg-status-danger-surface/60"
           >
             <LogOut className="mr-2 h-4 w-4" />
             {t("codexOauth.logoutAll", "注销所有账号")}

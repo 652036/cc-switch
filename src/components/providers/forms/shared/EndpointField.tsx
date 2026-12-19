@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { Button } from "@/components/ui/button";
 import { FormLabel } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -82,14 +83,16 @@ export function EndpointField({
           ) : null}
         </div>
         {showManageButton && onManageClick ? (
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="xs"
             onClick={onManageClick}
-            className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+            className="gap-1 font-normal text-muted-foreground hover:text-foreground"
           >
-            <Zap className="h-3.5 w-3.5" />
+            <Zap className="h-3.5 w-3.5" aria-hidden="true" />
             {manageButtonLabel || defaultManageLabel}
-          </button>
+          </Button>
         ) : null}
       </div>
       <Input

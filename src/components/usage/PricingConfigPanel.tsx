@@ -253,34 +253,37 @@ export function PricingConfigPanel() {
           </div>
         ) : (
           <div className="rounded-md border border-border/50 overflow-hidden">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border/50 bg-muted/30">
-                  <th className="px-3 py-2 text-left font-medium text-muted-foreground w-24">
+            <Table>
+              <TableHeader>
+                <TableRow className="border-b border-border/50 bg-muted/30 hover:bg-muted/30">
+                  <TableHead className="h-auto px-3 py-2 w-24">
                     {t("settings.globalProxy.pricingAppLabel")}
-                  </th>
-                  <th className="px-3 py-2 text-left font-medium text-muted-foreground">
+                  </TableHead>
+                  <TableHead className="h-auto px-3 py-2">
                     {t("settings.globalProxy.defaultCostMultiplierLabel")}
-                  </th>
-                  <th className="px-3 py-2 text-left font-medium text-muted-foreground">
+                  </TableHead>
+                  <TableHead className="h-auto px-3 py-2">
                     {t("settings.globalProxy.pricingModelSourceLabel")}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {PRICING_APPS.map((app, idx) => (
-                  <tr
+                  <TableRow
                     key={app}
                     className={
                       idx < PRICING_APPS.length - 1
                         ? "border-b border-border/30"
-                        : ""
+                        : "border-b-0"
                     }
                   >
-                    <td className="px-3 py-1.5 font-medium">
+                    <TableHead
+                      scope="row"
+                      className="h-auto px-3 py-1.5 font-medium text-foreground"
+                    >
                       {t(`apps.${app}`)}
-                    </td>
-                    <td className="px-3 py-1.5">
+                    </TableHead>
+                    <TableCell className="px-3 py-1.5">
                       <Input
                         type="number"
                         step="0.01"
@@ -295,10 +298,11 @@ export function PricingConfigPanel() {
                         }
                         disabled={isSaving}
                         placeholder="1"
+                        aria-label={`${t(`apps.${app}`)} ${t("settings.globalProxy.defaultCostMultiplierLabel")}`}
                         className="h-7 w-24"
                       />
-                    </td>
-                    <td className="px-3 py-1.5">
+                    </TableCell>
+                    <TableCell className="px-3 py-1.5">
                       <Select
                         value={appConfigs[app].source}
                         onValueChange={(value) =>
@@ -331,11 +335,11 @@ export function PricingConfigPanel() {
                           </SelectItem>
                         </SelectContent>
                       </Select>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         )}
       </div>

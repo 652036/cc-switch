@@ -35,6 +35,23 @@ module.exports = {
           DEFAULT: "hsl(var(--destructive))",
           foreground: "hsl(var(--destructive-foreground))",
         },
+        "status-success": {
+          DEFAULT: "hsl(var(--status-success))",
+          surface: "hsl(var(--status-success-surface))",
+        },
+        "status-warning": {
+          DEFAULT: "hsl(var(--status-warning))",
+          surface: "hsl(var(--status-warning-surface))",
+        },
+        "status-danger": {
+          DEFAULT: "hsl(var(--status-danger))",
+          surface: "hsl(var(--status-danger-surface))",
+        },
+        "status-info": {
+          DEFAULT: "hsl(var(--status-info))",
+          surface: "hsl(var(--status-info-surface))",
+        },
+        "role-tool": "hsl(var(--role-tool))",
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",

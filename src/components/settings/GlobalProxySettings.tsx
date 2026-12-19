@@ -7,6 +7,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Button, IconButton } from "@/components/ui/button";
 import { Loader2, TestTube2, Search, Eye, EyeOff, X } from "lucide-react";
 import {
@@ -155,109 +156,133 @@ export function GlobalProxySettings() {
       </p>
 
       {/* 代理地址输入框和按钮 */}
-      <div className="flex gap-2">
-        <Input
-          placeholder="http://127.0.0.1:7890 / socks5://127.0.0.1:1080"
-          value={url}
-          onChange={(e) => {
-            setUrl(e.target.value);
-            setDirty(true);
-          }}
-          onKeyDown={handleKeyDown}
-          className="font-mono text-sm flex-1"
-        />
-        <IconButton
-          variant="outline"
-          disabled={scanMutation.isPending}
-          onClick={handleScan}
-          label={t("settings.globalProxy.scan")}
-          title={t("settings.globalProxy.scan")}
-        >
-          {scanMutation.isPending ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <Search className="h-4 w-4" />
-          )}
-        </IconButton>
-        <IconButton
-          variant="outline"
-          disabled={!fullUrl || testMutation.isPending}
-          onClick={handleTest}
-          label={t("settings.globalProxy.test")}
-          title={t("settings.globalProxy.test")}
-        >
-          {testMutation.isPending ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <TestTube2 className="h-4 w-4" />
-          )}
-        </IconButton>
-        <IconButton
-          variant="outline"
-          disabled={!url && !username && !password}
-          onClick={handleClear}
-          label={t("settings.globalProxy.clear")}
-          title={t("settings.globalProxy.clear")}
-        >
-          <X className="h-4 w-4" />
-        </IconButton>
-        <Button
-          onClick={handleSave}
-          disabled={!dirty || setMutation.isPending}
-          size="sm"
-        >
-          {setMutation.isPending && (
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-          )}
-          {t("common.save")}
-        </Button>
-      </div>
-
-      {/* 认证信息：用户名 + 密码（可选） */}
-      <div className="flex gap-2">
-        <Input
-          placeholder={t("settings.globalProxy.username")}
-          value={username}
-          onChange={(e) => {
-            setUsername(e.target.value);
-            setDirty(true);
-          }}
-          onKeyDown={handleKeyDown}
-          className="font-mono text-sm flex-1"
-        />
-        <div className="relative flex-1">
+      <div className="space-y-1.5">
+        <Label htmlFor="global-proxy-url" className="text-xs font-medium">
+          {t("settings.globalProxy.urlLabel", { defaultValue: "Proxy URL" })}
+        </Label>
+        <div className="flex gap-2">
           <Input
-            type={showPassword ? "text" : "password"}
-            placeholder={t("settings.globalProxy.password")}
-            value={password}
+            id="global-proxy-url"
+            placeholder="http://127.0.0.1:7890 / socks5://127.0.0.1:1080"
+            value={url}
             onChange={(e) => {
-              setPassword(e.target.value);
+              setUrl(e.target.value);
               setDirty(true);
             }}
             onKeyDown={handleKeyDown}
-            className="font-mono text-sm pr-10"
+            className="font-mono text-sm flex-1"
           />
           <IconButton
-            variant="ghost"
-            className="absolute right-0 top-0 h-full px-3 hover:bg-transparent"
-            onClick={() => setShowPassword(!showPassword)}
-            label={
-              showPassword
-                ? t("settings.globalProxy.hidePassword", {
-                    defaultValue: "Hide password",
-                  })
-                : t("settings.globalProxy.showPassword", {
-                    defaultValue: "Show password",
-                  })
-            }
-            aria-pressed={showPassword}
+            variant="outline"
+            disabled={scanMutation.isPending}
+            onClick={handleScan}
+            label={t("settings.globalProxy.scan")}
+            title={t("settings.globalProxy.scan")}
           >
-            {showPassword ? (
-              <EyeOff className="h-4 w-4 text-muted-foreground" />
+            {scanMutation.isPending ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
-              <Eye className="h-4 w-4 text-muted-foreground" />
+              <Search className="h-4 w-4" />
             )}
           </IconButton>
+          <IconButton
+            variant="outline"
+            disabled={!fullUrl || testMutation.isPending}
+            onClick={handleTest}
+            label={t("settings.globalProxy.test")}
+            title={t("settings.globalProxy.test")}
+          >
+            {testMutation.isPending ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <TestTube2 className="h-4 w-4" />
+            )}
+          </IconButton>
+          <IconButton
+            variant="outline"
+            disabled={!url && !username && !password}
+            onClick={handleClear}
+            label={t("settings.globalProxy.clear")}
+            title={t("settings.globalProxy.clear")}
+          >
+            <X className="h-4 w-4" />
+          </IconButton>
+          <Button
+            onClick={handleSave}
+            disabled={!dirty || setMutation.isPending}
+            size="sm"
+          >
+            {setMutation.isPending && (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            )}
+            {t("common.save")}
+          </Button>
+        </div>
+      </div>
+
+      {/* 认证信息：用户名 + 密码（可选） */}
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <Label
+            htmlFor="global-proxy-username"
+            className="text-xs font-medium"
+          >
+            {t("settings.globalProxy.username")}
+          </Label>
+          <Input
+            id="global-proxy-username"
+            placeholder={t("settings.globalProxy.username")}
+            value={username}
+            onChange={(e) => {
+              setUsername(e.target.value);
+              setDirty(true);
+            }}
+            onKeyDown={handleKeyDown}
+            className="font-mono text-sm"
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label
+            htmlFor="global-proxy-password"
+            className="text-xs font-medium"
+          >
+            {t("settings.globalProxy.password")}
+          </Label>
+          <div className="relative">
+            <Input
+              id="global-proxy-password"
+              type={showPassword ? "text" : "password"}
+              placeholder={t("settings.globalProxy.password")}
+              value={password}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                setDirty(true);
+              }}
+              onKeyDown={handleKeyDown}
+              className="font-mono text-sm pr-10"
+            />
+            <IconButton
+              variant="ghost"
+              className="absolute right-0 top-0 h-full px-3 hover:bg-transparent"
+              onClick={() => setShowPassword(!showPassword)}
+              label={
+                showPassword
+                  ? t("settings.globalProxy.hidePassword", {
+                      defaultValue: "Hide password",
+                    })
+                  : t("settings.globalProxy.showPassword", {
+                      defaultValue: "Show password",
+                    })
+              }
+              aria-pressed={showPassword}
+            >
+              {showPassword ? (
+                <EyeOff className="h-4 w-4 text-muted-foreground" />
+              ) : (
+                <Eye className="h-4 w-4 text-muted-foreground" />
+              )}
+            </IconButton>
+          </div>
         </div>
       </div>
 
