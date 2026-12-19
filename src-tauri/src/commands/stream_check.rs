@@ -316,20 +316,42 @@ mod tests {
         use crate::services::stream_check::StreamCheckConfig;
         use indexmap::IndexMap;
         use std::collections::HashSet;
+        use std::sync::atomic::{AtomicUsize, Ordering};
         use std::sync::Arc;
         use std::time::{Duration, Instant};
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         use tokio::net::TcpListener;
+        use tokio::sync::Barrier;
+
+        const PROBE_COUNT: usize = 5;
+        let barrier = Arc::new(Barrier::new(PROBE_COUNT));
+        let in_flight = Arc::new(AtomicUsize::new(0));
+        let max_in_flight = Arc::new(AtomicUsize::new(0));
+        let barrier_reached = Arc::new(AtomicUsize::new(0));
 
         let mut servers = Vec::new();
-        for _ in 0..5 {
+        for _ in 0..PROBE_COUNT {
             let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
             let addr = listener.local_addr().expect("addr");
+            let barrier = Arc::clone(&barrier);
+            let in_flight = Arc::clone(&in_flight);
+            let max_in_flight = Arc::clone(&max_in_flight);
+            let barrier_reached = Arc::clone(&barrier_reached);
             let handle = tokio::spawn(async move {
                 if let Ok((mut socket, _)) = listener.accept().await {
                     let mut buf = [0u8; 512];
                     let _ = socket.read(&mut buf).await;
-                    tokio::time::sleep(Duration::from_millis(150)).await;
+                    let active = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+                    max_in_flight.fetch_max(active, Ordering::SeqCst);
+                    // All 5 probes must enter concurrently to pass the barrier; sequential
+                    // execution will time out here rather than silently succeeding.
+                    if tokio::time::timeout(Duration::from_secs(5), barrier.wait())
+                        .await
+                        .is_ok()
+                    {
+                        barrier_reached.fetch_add(1, Ordering::SeqCst);
+                    }
+                    in_flight.fetch_sub(1, Ordering::SeqCst);
                     let _ = socket
                         .write_all(
                             b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK",
@@ -381,13 +403,13 @@ mod tests {
         );
         providers.insert("excluded".to_string(), excluded);
 
-        let allowed: HashSet<String> = (0..5).map(|i| format!("p{i}")).collect();
+        let allowed: HashSet<String> = (0..PROBE_COUNT).map(|i| format!("p{i}")).collect();
         let temp_dir = tempfile::tempdir().expect("tempdir");
         let copilot_state = CopilotAuthState(Arc::new(CopilotAuthManager::new(
             temp_dir.path().to_path_buf(),
         )));
         let config = StreamCheckConfig {
-            timeout_secs: 3,
+            timeout_secs: 10,
             max_retries: 0,
             ..StreamCheckConfig::default()
         };
@@ -410,10 +432,18 @@ mod tests {
 
         let ids: Vec<&str> = results.iter().map(|(id, _, _)| id.as_str()).collect();
         assert_eq!(ids, vec!["p0", "p1", "p2", "p3", "p4"]);
-        assert!(
-            elapsed < Duration::from_millis(650),
-            "5 x 150ms concurrent probes should finish well under 750ms sequential time, took {elapsed:?}"
+        assert_eq!(
+            barrier_reached.load(Ordering::SeqCst),
+            PROBE_COUNT,
+            "all {PROBE_COUNT} probes should meet concurrently at the barrier"
         );
-        eprintln!("[bench] check_providers_concurrently (5 x 150ms mock providers): {elapsed:?}");
+        assert_eq!(
+            max_in_flight.load(Ordering::SeqCst),
+            PROBE_COUNT,
+            "expected all {PROBE_COUNT} probes to be in flight concurrently"
+        );
+        eprintln!(
+            "[bench] check_providers_concurrently (5 concurrent mock providers): {elapsed:?}"
+        );
     }
 }
