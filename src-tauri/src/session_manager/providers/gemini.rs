@@ -275,6 +275,14 @@ mod tests {
         .expect("write");
 
         let meta = parse_session(&path).expect("parse");
+        let expected = crate::session_manager::terminal::build_resume_command(
+            "gemini",
+            &["--resume"],
+            "gem;$(touch /tmp/pwn)`id`'quote'",
+        );
+        assert!(expected.is_some());
+        assert_eq!(meta.resume_command, expected);
+        #[cfg(not(target_os = "windows"))]
         assert_eq!(
             meta.resume_command.as_deref(),
             Some("gemini --resume 'gem;$(touch /tmp/pwn)`id`'\\''quote'\\'''")

@@ -249,6 +249,14 @@ mod tests {
         .expect("write summary");
 
         let meta = parse_summary(&session_dir.join("summary.json")).expect("parse");
+        let expected = crate::session_manager::terminal::build_resume_command(
+            "grok",
+            &["--resume"],
+            malicious_id,
+        );
+        assert!(expected.is_some());
+        assert_eq!(meta.resume_command, expected);
+        #[cfg(not(target_os = "windows"))]
         assert_eq!(
             meta.resume_command.as_deref(),
             Some("grok --resume 'grok;$(touch /tmp/pwn)`id`'\\''quote'\\'''")

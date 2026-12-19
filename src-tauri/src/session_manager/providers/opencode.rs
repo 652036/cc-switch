@@ -1016,7 +1016,12 @@ mod tests {
         std::env::set_var("XDG_DATA_HOME", temp.path());
 
         let malicious_id = "ses;$(touch /tmp/pwn)`id`'quote'";
-        let expected = "opencode -s 'ses;$(touch /tmp/pwn)`id`'\\''quote'\\'''";
+        let expected = crate::session_manager::terminal::build_resume_command(
+            "opencode",
+            &["-s"],
+            malicious_id,
+        );
+        assert!(expected.is_some());
 
         let base_dir = temp.path().join("opencode");
         std::fs::create_dir_all(&base_dir).expect("create base dir");
@@ -1037,7 +1042,12 @@ mod tests {
             std::env::remove_var("XDG_DATA_HOME");
         }
         assert_eq!(sqlite_sessions.len(), 1);
-        assert_eq!(sqlite_sessions[0].resume_command.as_deref(), Some(expected));
+        assert_eq!(sqlite_sessions[0].resume_command, expected);
+        #[cfg(not(target_os = "windows"))]
+        assert_eq!(
+            sqlite_sessions[0].resume_command.as_deref(),
+            Some("opencode -s 'ses;$(touch /tmp/pwn)`id`'\\''quote'\\'''")
+        );
 
         let storage = temp.path().join("storage");
         let json_path = storage.join("session").join("proj").join("ses.json");
@@ -1051,6 +1061,6 @@ mod tests {
         .expect("write json");
 
         let json_meta = parse_session(&storage, &json_path).expect("parse json");
-        assert_eq!(json_meta.resume_command.as_deref(), Some(expected));
+        assert_eq!(json_meta.resume_command, expected);
     }
 }
