@@ -341,10 +341,14 @@ async fn send_http_request(
     let dns_resolver: Arc<dyn reqwest::dns::Resolve> = Arc::new(ValidatedDnsResolver {
         allow_local_network,
     });
+    // Always bypass global/system proxies for usage scripts so HTTP/SOCKS5h
+    // proxies cannot resolve DNS remotely and bypass `ValidatedDnsResolver`
+    // (cloud metadata endpoints must remain blocked even when
+    // `allow_local_network = true`).
     let client = crate::proxy::http_client::build_client_with_redirect_and_dns_resolver(
         redirect_policy,
         dns_resolver,
-        allow_local_network,
+        false,
     )
     .map_err(|e| {
         AppError::localized(
@@ -1548,5 +1552,95 @@ line2-{{baseUrl}}"#;
 
         origin_handle.abort();
         target_handle.abort();
+    }
+
+    #[tokio::test]
+    async fn allow_local_network_still_bypasses_global_proxy() {
+        use axum::{routing::get, Router};
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+
+        struct RestoreGlobalProxy(Option<String>);
+        impl Drop for RestoreGlobalProxy {
+            fn drop(&mut self) {
+                let _ = crate::proxy::http_client::apply_proxy(self.0.as_deref());
+            }
+        }
+
+        let proxy_hits = Arc::new(AtomicUsize::new(0));
+        let proxy_app = Router::new().fallback(get({
+            let proxy_hits = proxy_hits.clone();
+            move || {
+                let proxy_hits = proxy_hits.clone();
+                async move {
+                    proxy_hits.fetch_add(1, Ordering::SeqCst);
+                    r#"{"isValid":true}"#
+                }
+            }
+        }));
+        let proxy_listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("bind mock proxy");
+        let proxy_addr = proxy_listener.local_addr().expect("proxy addr");
+        let proxy_handle = tokio::spawn(async move {
+            let _ = axum::serve(proxy_listener, proxy_app).await;
+        });
+
+        let local_app = Router::new().route("/ok", get(|| async { r#"{"isValid":true}"# }));
+        let local_listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("bind local target");
+        let local_addr = local_listener.local_addr().expect("local addr");
+        let local_handle = tokio::spawn(async move {
+            let _ = axum::serve(local_listener, local_app).await;
+        });
+
+        let previous_proxy = crate::proxy::http_client::get_current_proxy_url();
+        let _restore = RestoreGlobalProxy(previous_proxy);
+        let proxy_url = format!("http://{proxy_addr}");
+        crate::proxy::http_client::apply_proxy(Some(&proxy_url)).expect("apply mock global proxy");
+
+        // Even with allow_local_network = true, a non-resolving hostname must NOT be
+        // delegated to the configured global proxy (which would bypass ValidatedDnsResolver
+        // and allow reaching cloud metadata endpoints).
+        let remote_req = RequestConfig {
+            url: "http://metadata-rebind.invalid/latest/meta-data/".to_string(),
+            method: "GET".to_string(),
+            headers: HashMap::new(),
+            body: None,
+        };
+        let remote_res = send_http_request(&remote_req, 5, "", true, true).await;
+        assert!(
+            remote_res.is_err(),
+            "request must fail local DNS resolution instead of being routed via global proxy"
+        );
+        assert_eq!(
+            proxy_hits.load(Ordering::SeqCst),
+            0,
+            "global proxy must never be contacted even when allow_local_network=true"
+        );
+
+        // Direct loopback access with allow_local_network = true still works without the proxy.
+        let local_base = format!("http://{local_addr}");
+        let local_req = RequestConfig {
+            url: format!("{local_base}/ok"),
+            method: "GET".to_string(),
+            headers: HashMap::new(),
+            body: None,
+        };
+        let local_body = send_http_request(&local_req, 5, &local_base, false, true)
+            .await
+            .expect("direct loopback request should succeed with allow_local_network=true");
+        assert!(local_body.contains("isValid"));
+        assert_eq!(
+            proxy_hits.load(Ordering::SeqCst),
+            0,
+            "loopback request must connect directly rather than via global proxy"
+        );
+
+        proxy_handle.abort();
+        local_handle.abort();
     }
 }

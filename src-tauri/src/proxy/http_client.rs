@@ -268,7 +268,7 @@ fn build_client_with_options(
         builder = builder.dns_resolver(std::sync::Arc::new(DynDnsResolver(resolver)));
     }
 
-    // 当调用方要求直连（如禁用本地网络访问的用量脚本）时，显式禁用全局与系统代理，
+    // 当调用方要求直连（如用量脚本）时，显式禁用全局与系统代理，
     // 确保自定义 DNS 解析器不会被代理端远程解析绕过。
     if !allow_proxy {
         builder = builder.no_proxy();
