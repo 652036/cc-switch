@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -48,8 +50,13 @@ import { WebdavSyncSection } from "@/components/settings/WebdavSyncSection";
 import { AboutSection } from "@/components/settings/AboutSection";
 import { ProxyTabContent } from "@/components/settings/ProxyTabContent";
 import { ConnectivityCheckConfigPanel } from "@/components/usage/ConnectivityCheckConfigPanel";
-import { UsageDashboard } from "@/components/usage/UsageDashboard";
 import { LogConfigPanel } from "@/components/settings/LogConfigPanel";
+
+const UsageDashboard = lazy(() =>
+  import("@/components/usage/UsageDashboard").then((m) => ({
+    default: m.UsageDashboard,
+  })),
+);
 import { AuthCenterPanel } from "@/components/settings/AuthCenterPanel";
 import { CodexAuthSettings } from "@/components/settings/CodexAuthSettings";
 import { useInstalledSkills } from "@/hooks/useSkills";
@@ -547,18 +554,28 @@ export function SettingsPage({
               </TabsContent>
 
               <TabsContent value="usage" className="mt-0">
-                <UsageDashboard
-                  refreshIntervalMs={settings?.usageDashboardRefreshIntervalMs}
-                  onRefreshIntervalChange={(usageDashboardRefreshIntervalMs) =>
-                    handleAutoSave({ usageDashboardRefreshIntervalMs })
+                <Suspense
+                  fallback={
+                    <div className="flex items-center justify-center py-12">
+                      <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                    </div>
                   }
-                  sessionAutoSyncEnabled={
-                    settings?.sessionAutoSyncEnabled ?? true
-                  }
-                  onSessionAutoSyncEnabledChange={(sessionAutoSyncEnabled) =>
-                    handleAutoSave({ sessionAutoSyncEnabled })
-                  }
-                />
+                >
+                  <UsageDashboard
+                    refreshIntervalMs={
+                      settings?.usageDashboardRefreshIntervalMs
+                    }
+                    onRefreshIntervalChange={(
+                      usageDashboardRefreshIntervalMs,
+                    ) => handleAutoSave({ usageDashboardRefreshIntervalMs })}
+                    sessionAutoSyncEnabled={
+                      settings?.sessionAutoSyncEnabled ?? true
+                    }
+                    onSessionAutoSyncEnabledChange={(sessionAutoSyncEnabled) =>
+                      handleAutoSave({ sessionAutoSyncEnabled })
+                    }
+                  />
+                </Suspense>
               </TabsContent>
             </div>
 

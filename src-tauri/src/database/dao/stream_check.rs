@@ -39,6 +39,52 @@ impl Database {
         Ok(conn.last_insert_rowid())
     }
 
+    /// 批量保存流式检查日志（单事务提交）
+    pub fn save_stream_check_logs(
+        &self,
+        entries: &[(&str, &str, &str, &StreamCheckResult)],
+    ) -> Result<(), AppError> {
+        if entries.is_empty() {
+            return Ok(());
+        }
+
+        let mut conn = lock_conn!(self.conn);
+        let tx = conn
+            .transaction()
+            .map_err(|e| AppError::Database(e.to_string()))?;
+
+        {
+            let mut stmt = tx
+                .prepare(
+                    "INSERT INTO stream_check_logs 
+                     (provider_id, provider_name, app_type, status, success, message, 
+                      response_time_ms, http_status, model_used, retry_count, tested_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                )
+                .map_err(|e| AppError::Database(e.to_string()))?;
+
+            for (provider_id, provider_name, app_type, result) in entries {
+                stmt.execute(rusqlite::params![
+                    provider_id,
+                    provider_name,
+                    app_type,
+                    format!("{:?}", result.status).to_lowercase(),
+                    result.success,
+                    result.message,
+                    result.response_time_ms.map(|t| t as i64),
+                    result.http_status.map(|s| s as i64),
+                    result.model_used,
+                    result.retry_count as i64,
+                    result.tested_at,
+                ])
+                .map_err(|e| AppError::Database(e.to_string()))?;
+            }
+        }
+
+        tx.commit().map_err(|e| AppError::Database(e.to_string()))?;
+        Ok(())
+    }
+
     /// 获取流式检查配置
     pub fn get_stream_check_config(&self) -> Result<StreamCheckConfig, AppError> {
         match self.get_setting("stream_check_config")? {
@@ -70,5 +116,50 @@ impl Database {
         let json = serde_json::to_string(config)
             .map_err(|e| AppError::Message(format!("序列化配置失败: {e}")))?;
         self.set_setting("stream_check_config", &json)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::stream_check::HealthStatus;
+
+    fn sample_result(ms: u64, tested_at: i64) -> StreamCheckResult {
+        StreamCheckResult {
+            status: HealthStatus::Operational,
+            success: true,
+            message: "ok".to_string(),
+            response_time_ms: Some(ms),
+            http_status: Some(200),
+            model_used: "test-model".to_string(),
+            tested_at,
+            retry_count: 0,
+            error_category: None,
+        }
+    }
+
+    #[test]
+    fn test_save_stream_check_logs_empty_and_batch() {
+        let db = Database::memory().expect("memory db");
+
+        // Empty slice is a no-op
+        db.save_stream_check_logs(&[]).expect("empty batch");
+
+        let r1 = sample_result(120, 1_700_000_001);
+        let r2 = sample_result(240, 1_700_000_002);
+        let entries = vec![
+            ("p1", "Provider 1", "claude", &r1),
+            ("p2", "Provider 2", "claude", &r2),
+        ];
+        db.save_stream_check_logs(&entries)
+            .expect("batch save stream check logs");
+
+        let conn = db.conn.lock().expect("lock conn");
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM stream_check_logs", [], |row| {
+                row.get(0)
+            })
+            .expect("count rows");
+        assert_eq!(count, 2);
     }
 }

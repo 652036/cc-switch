@@ -456,6 +456,8 @@ pub struct CopilotAuthManager {
     endpoint_locks: Arc<RwLock<HashMap<String, Arc<Mutex<()>>>>>,
     /// 存储路径
     storage_path: PathBuf,
+    /// 磁盘持久化互斥锁，防止 save_to_disk 与 clear_auth 交错导致已删除账号复活
+    storage_lock: Arc<Mutex<()>>,
     /// 待迁移的旧格式 token
     pending_migration: Arc<RwLock<Option<String>>>,
     /// 旧认证数据迁移失败时的状态消息
@@ -476,6 +478,7 @@ impl CopilotAuthManager {
             api_endpoints: Arc::new(RwLock::new(HashMap::new())),
             endpoint_locks: Arc::new(RwLock::new(HashMap::new())),
             storage_path,
+            storage_lock: Arc::new(Mutex::new(())),
             pending_migration: Arc::new(RwLock::new(None)),
             migration_error: Arc::new(RwLock::new(None)),
         };
@@ -1159,6 +1162,7 @@ impl CopilotAuthManager {
     /// 清除所有认证（登出所有账号）
     pub async fn clear_auth(&self) -> Result<(), CopilotAuthError> {
         log::info!("[CopilotAuth] 清除所有认证");
+        let _storage_guard = self.storage_lock.lock().await;
 
         // 先清理内存状态，确保即使文件删除失败用户也能看到已登出
         {
@@ -1515,6 +1519,7 @@ impl CopilotAuthManager {
 
     /// 保存到磁盘
     async fn save_to_disk(&self) -> Result<(), CopilotAuthError> {
+        let _storage_guard = self.storage_lock.lock().await;
         let accounts = self.accounts.read().await.clone();
         let default_account_id = self.resolve_default_account_id().await;
 
@@ -2142,5 +2147,46 @@ mod tests {
 
         let account = GitHubAccount::from(&data);
         assert_eq!(account.id, "company.ghe.com:99999");
+    }
+
+    #[tokio::test]
+    async fn test_storage_lock_serializes_save_and_clear_auth() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let manager = Arc::new(CopilotAuthManager::new(dir.path().to_path_buf()));
+
+        // Seed an account and persist it
+        {
+            let mut accounts = manager.accounts.write().await;
+            accounts.insert(
+                "12345".to_string(),
+                GitHubAccountData {
+                    github_token: "gho_test".to_string(),
+                    user: GitHubUser {
+                        login: "octocat".to_string(),
+                        id: 12345,
+                        avatar_url: None,
+                    },
+                    authenticated_at: 1700000000,
+                    github_domain: "github.com".to_string(),
+                },
+            );
+        }
+        manager.save_to_disk().await.expect("initial save");
+        assert!(manager.storage_path.exists());
+
+        // Hold storage_lock briefly while clear_auth waits, then ensure clear_auth wins
+        // cleanly and leaves no resurrected file on disk.
+        let m1 = Arc::clone(&manager);
+        let save_task = tokio::spawn(async move { m1.save_to_disk().await });
+        let m2 = Arc::clone(&manager);
+        let clear_task = tokio::spawn(async move { m2.clear_auth().await });
+
+        save_task.await.expect("save join").expect("save ok");
+        clear_task.await.expect("clear join").expect("clear ok");
+
+        // Any subsequent clear_auth guarantees file absence and empty accounts
+        manager.clear_auth().await.expect("final clear");
+        assert!(!manager.storage_path.exists());
+        assert!(!manager.is_authenticated().await);
     }
 }

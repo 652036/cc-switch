@@ -245,6 +245,44 @@ pub fn remove_server_from_hermes(id: &str) -> Result<(), AppError> {
     })
 }
 
+/// Batch project managed MCP servers to Hermes live config in a single locked read-modify-write
+pub fn project_servers_to_hermes(
+    servers: &indexmap::IndexMap<String, crate::app_config::McpServer>,
+) -> Result<(), AppError> {
+    if !should_sync_hermes_mcp() {
+        return Ok(());
+    }
+
+    let mut upserts: Vec<(String, Value)> = Vec::new();
+    let mut removes: Vec<String> = Vec::new();
+    for server in servers.values() {
+        if server.apps.hermes {
+            let hermes_spec = convert_to_hermes_format(&server.server)?;
+            upserts.push((server.id.clone(), hermes_spec));
+        } else {
+            removes.push(server.id.clone());
+        }
+    }
+
+    hermes_config::update_mcp_servers_yaml(|yaml_servers| {
+        for id in &removes {
+            yaml_servers.remove(serde_yaml::Value::String(id.clone()));
+        }
+        for (id, hermes_spec) in &upserts {
+            let id_yaml = serde_yaml::Value::String(id.clone());
+            let merged_json = if let Some(existing_yaml) = yaml_servers.get(&id_yaml) {
+                let existing_json = hermes_config::yaml_to_json(existing_yaml)?;
+                merge_hermes_spec(&existing_json, hermes_spec)
+            } else {
+                hermes_spec.clone()
+            };
+            let merged_yaml_value = hermes_config::json_to_yaml(&merged_json)?;
+            yaml_servers.insert(id_yaml, merged_yaml_value);
+        }
+        Ok(())
+    })
+}
+
 /// Import MCP servers from Hermes config to unified structure
 ///
 /// Existing servers will have Hermes app enabled without overwriting other fields.

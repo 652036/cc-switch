@@ -22,6 +22,7 @@ use crate::services::session_usage::{
 use crate::services::usage_stats::{find_model_pricing, should_skip_session_insert, DedupKey};
 use rust_decimal::Decimal;
 use std::fs;
+use std::path::Path;
 use std::time::SystemTime;
 
 /// 从 opencode message.data JSON 中提取的 token 和费用数据
@@ -42,9 +43,19 @@ struct OpenCodeMessageQueryResult {
 }
 
 /// 同步 OpenCode 使用数据
+#[allow(dead_code)]
 pub fn sync_opencode_usage(db: &Database) -> Result<SessionSyncResult, AppError> {
-    let db_path = get_opencode_db_path();
+    let cursors = crate::services::session_usage::load_sync_cursors(db)?;
+    sync_opencode_usage_with_cursors(db, &cursors)
+}
 
+const OPENCODE_INSERT_BATCH_SIZE: usize = 1000;
+
+pub(crate) fn sync_opencode_usage_with_cursors(
+    db: &Database,
+    cursors: &std::collections::HashMap<String, crate::services::session_usage::SyncCursor>,
+) -> Result<SessionSyncResult, AppError> {
+    let db_path = get_opencode_db_path();
     if !db_path.exists() {
         return Ok(SessionSyncResult {
             imported: 0,
@@ -56,13 +67,17 @@ pub fn sync_opencode_usage(db: &Database) -> Result<SessionSyncResult, AppError>
         });
     }
 
+    sync_opencode_usage_at_path_with_cursors(db, &db_path, cursors)
+}
+
+fn sync_opencode_usage_at_path_with_cursors(
+    db: &Database,
+    db_path: &Path,
+    cursors: &std::collections::HashMap<String, crate::services::session_usage::SyncCursor>,
+) -> Result<SessionSyncResult, AppError> {
     let db_path_str = db_path.to_string_lossy().to_string();
 
-    // 检查文件修改时间。
-    // opencode 的数据库运行在 WAL 模式：新提交先落在 -wal 文件里，
-    // 主库文件只有在 checkpoint 时才更新。因此必须同时考虑 -wal 的
-    // mtime，否则会在 checkpoint 之前漏掉刚写入的会话。
-    let metadata = fs::metadata(&db_path)
+    let metadata = fs::metadata(db_path)
         .map_err(|e| AppError::Config(format!("无法读取 opencode.db 元数据: {e}")))?;
     let mut file_modified = metadata_modified_nanos(&metadata);
 
@@ -71,7 +86,6 @@ pub fn sync_opencode_usage(db: &Database) -> Result<SessionSyncResult, AppError>
         file_modified = file_modified.max(metadata_modified_nanos(&wal_meta));
     }
 
-    let cursors = crate::services::session_usage::load_sync_cursors(db)?;
     let last_modified = cursors.get(&db_path_str).map_or(0, |c| c.last_modified);
 
     // 文件未变化则跳过
@@ -88,7 +102,7 @@ pub fn sync_opencode_usage(db: &Database) -> Result<SessionSyncResult, AppError>
 
     // 打开 opencode 的 SQLite 数据库（只读）
     let opencode_conn =
-        rusqlite::Connection::open_with_flags(&db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        rusqlite::Connection::open_with_flags(db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
             .map_err(|e| AppError::Database(format!("无法打开 opencode.db: {e}")))?;
 
     let mut result = SessionSyncResult {
@@ -100,6 +114,10 @@ pub fn sync_opencode_usage(db: &Database) -> Result<SessionSyncResult, AppError>
         errors: vec![],
     };
     let mut has_sync_errors = false;
+    let mut pricing_cache: std::collections::HashMap<
+        String,
+        Option<crate::proxy::usage::calculator::ModelPricing>,
+    > = std::collections::HashMap::new();
 
     // 查询所有会话
     let sessions = query_sessions(&opencode_conn)?;
@@ -113,50 +131,104 @@ pub fn sync_opencode_usage(db: &Database) -> Result<SessionSyncResult, AppError>
         }
 
         let mut session_had_error = false;
-
-        // 查询该会话的所有 assistant 消息
-        let mut session_has_incomplete_usage = false;
-        match query_assistant_messages(&opencode_conn, session_id) {
-            Ok(query_result) => {
-                session_has_incomplete_usage = query_result.has_incomplete_usage;
-                for (message_id, msg_data) in &query_result.messages {
-                    let request_id = format!("opencode_session:{session_id}:{message_id}");
-
-                    match insert_opencode_message(db, &request_id, msg_data, session_id) {
-                        Ok(true) => result.imported += 1,
-                        Ok(false) => result.skipped += 1,
-                        Err(e) => {
-                            let msg = format!("OpenCode 消息插入失败 {request_id}: {e}");
-                            log::warn!("[OPENCODE-SYNC] {msg}");
-                            result.errors.push(msg);
-                            result.skipped += 1;
-                            session_had_error = true;
-                        }
-                    }
-                }
-            }
+        let query_result = match query_assistant_messages(&opencode_conn, session_id) {
+            Ok(query_result) => query_result,
             Err(e) => {
                 let msg = format!("OpenCode 会话消息查询失败 {session_id}: {e}");
                 log::warn!("[OPENCODE-SYNC] {msg}");
                 result.errors.push(msg);
-                session_had_error = true;
+                has_sync_errors = true;
+                continue;
             }
+        };
+
+        let session_has_incomplete_usage = query_result.has_incomplete_usage;
+        if query_result.messages.is_empty() {
+            if !session_has_incomplete_usage {
+                if let Err(e) = update_sync_state(db, &sync_key, *time_updated, 0) {
+                    let msg = format!("OpenCode 会话同步状态更新失败 {session_id}: {e}");
+                    log::warn!("[OPENCODE-SYNC] {msg}");
+                    result.errors.push(msg);
+                    has_sync_errors = true;
+                }
+            }
+            continue;
+        }
+
+        let batch_count = query_result
+            .messages
+            .len()
+            .div_ceil(OPENCODE_INSERT_BATCH_SIZE);
+        for (batch_idx, batch) in query_result
+            .messages
+            .chunks(OPENCODE_INSERT_BATCH_SIZE)
+            .enumerate()
+        {
+            let is_last_batch = batch_idx + 1 == batch_count;
+            let conn = lock_conn!(db.conn);
+            let tx = match conn.unchecked_transaction() {
+                Ok(tx) => tx,
+                Err(e) => {
+                    let msg = format!("开启 OpenCode 会话写入事务失败 {session_id}: {e}");
+                    log::warn!("[OPENCODE-SYNC] {msg}");
+                    result.errors.push(msg);
+                    session_had_error = true;
+                    break;
+                }
+            };
+
+            let mut batch_imported = 0u32;
+            let mut batch_skipped = 0u32;
+            let mut batch_errors = Vec::new();
+            for (message_id, msg_data) in batch {
+                let request_id = format!("opencode_session:{session_id}:{message_id}");
+                match insert_opencode_message_on_conn(
+                    &tx,
+                    &request_id,
+                    msg_data,
+                    session_id,
+                    &mut pricing_cache,
+                ) {
+                    Ok(true) => batch_imported += 1,
+                    Ok(false) => batch_skipped += 1,
+                    Err(e) => {
+                        let msg = format!("OpenCode 消息插入失败 {request_id}: {e}");
+                        log::warn!("[OPENCODE-SYNC] {msg}");
+                        batch_errors.push(msg);
+                        batch_skipped += 1;
+                        session_had_error = true;
+                    }
+                }
+            }
+
+            if is_last_batch && !session_had_error && !session_has_incomplete_usage {
+                if let Err(e) = crate::services::session_usage::update_sync_state_on_conn(
+                    &tx,
+                    &sync_key,
+                    *time_updated,
+                    0,
+                ) {
+                    let msg = format!("OpenCode 会话同步状态更新失败 {session_id}: {e}");
+                    log::warn!("[OPENCODE-SYNC] {msg}");
+                    batch_errors.push(msg);
+                    session_had_error = true;
+                }
+            }
+
+            if let Err(e) = tx.commit() {
+                let msg = format!("提交 OpenCode 会话写入事务失败 {session_id}: {e}");
+                log::warn!("[OPENCODE-SYNC] {msg}");
+                result.errors.push(msg);
+                session_had_error = true;
+                break;
+            }
+
+            result.imported += batch_imported;
+            result.skipped += batch_skipped;
+            result.errors.extend(batch_errors);
         }
 
         if session_had_error {
-            has_sync_errors = true;
-            continue;
-        }
-
-        if session_has_incomplete_usage {
-            continue;
-        }
-
-        // 更新会话级同步状态。失败时不要推进文件级状态，确保下次可重试。
-        if let Err(e) = update_sync_state(db, &sync_key, *time_updated, 0) {
-            let msg = format!("OpenCode 会话同步状态更新失败 {session_id}: {e}");
-            log::warn!("[OPENCODE-SYNC] {msg}");
-            result.errors.push(msg);
             has_sync_errors = true;
         }
     }
@@ -315,15 +387,17 @@ fn parse_message_data(value: &serde_json::Value) -> Option<OpenCodeMessageData> 
     })
 }
 
-/// 插入单条 OpenCode 消息记录到 proxy_request_logs
-fn insert_opencode_message(
-    db: &Database,
+/// 在调用方持有的连接/事务上插入单条 OpenCode 消息记录到 proxy_request_logs
+fn insert_opencode_message_on_conn(
+    conn: &rusqlite::Connection,
     request_id: &str,
     msg: &OpenCodeMessageData,
     session_id: &str,
+    pricing_cache: &mut std::collections::HashMap<
+        String,
+        Option<crate::proxy::usage::calculator::ModelPricing>,
+    >,
 ) -> Result<bool, AppError> {
-    let conn = lock_conn!(db.conn);
-
     let created_at = if msg.timestamp_ms > 0 {
         msg.timestamp_ms / 1000
     } else {
@@ -346,7 +420,7 @@ fn insert_opencode_message(
         cache_creation_tokens: msg.cache_write_tokens,
         created_at,
     };
-    if should_skip_session_insert(&conn, request_id, &dedup_key)? {
+    if should_skip_session_insert(conn, request_id, &dedup_key)? {
         return Ok(false);
     }
 
@@ -373,7 +447,11 @@ fn insert_opencode_message(
                 message_id: None,
             };
 
-            match find_model_pricing(&conn, &msg.model_id) {
+            let pricing = pricing_cache
+                .entry(msg.model_id.clone())
+                .or_insert_with(|| find_model_pricing(conn, &msg.model_id))
+                .clone();
+            match pricing {
                 Some(pricing) => {
                     let cost = CostCalculator::calculate_for_app(
                         "opencode",
@@ -399,20 +477,24 @@ fn insert_opencode_message(
             }
         };
 
-    let inserted_rows = conn.execute(
-        "INSERT OR IGNORE INTO proxy_request_logs (
+    let mut stmt = conn
+        .prepare_cached(
+            "INSERT OR IGNORE INTO proxy_request_logs (
             request_id, provider_id, app_type, model, request_model,
             input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens,
             input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_creation_cost_usd, total_cost_usd,
             latency_ms, first_token_ms, status_code, error_message, session_id,
             provider_type, is_streaming, cost_multiplier, created_at, data_source
         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)",
-        rusqlite::params![
+        )
+        .map_err(|e| AppError::Database(format!("准备 OpenCode 会话日志语句失败: {e}")))?;
+    let inserted_rows = stmt
+        .execute(rusqlite::params![
             request_id,
-            "_opencode_session",   // provider_id
-            "opencode",            // app_type
+            "_opencode_session", // provider_id
+            "opencode",          // app_type
             msg.model_id,
-            msg.model_id,          // request_model = model
+            msg.model_id, // request_model = model
             msg.input_tokens,
             output_with_reasoning,
             msg.cache_read_tokens,
@@ -422,19 +504,18 @@ fn insert_opencode_message(
             cache_read_cost,
             cache_creation_cost,
             total_cost,
-            0i64,                  // latency_ms
-            Option::<i64>::None,   // first_token_ms
-            200i64,                // status_code
-            Option::<String>::None,// error_message
+            0i64,                   // latency_ms
+            Option::<i64>::None,    // first_token_ms
+            200i64,                 // status_code
+            Option::<String>::None, // error_message
             Some(session_id.to_string()),
             Some("opencode_session"), // provider_type
-            1i64,                  // is_streaming
-            "1.0",                 // cost_multiplier
+            1i64,                     // is_streaming
+            "1.0",                    // cost_multiplier
             created_at,
-            "opencode_session",    // data_source
-        ],
-    )
-    .map_err(|e| AppError::Database(format!("插入 OpenCode 会话日志失败: {e}")))?;
+            "opencode_session", // data_source
+        ])
+        .map_err(|e| AppError::Database(format!("插入 OpenCode 会话日志失败: {e}")))?;
 
     Ok(inserted_rows > 0)
 }

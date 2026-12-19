@@ -28,16 +28,18 @@ pub fn read_head_tail_lines(
         return Ok((head, tail));
     }
 
-    // Read head lines from the beginning
-    let reader = BufReader::new(file);
-    let head: Vec<String> = reader.lines().take(head_n).map_while(Result::ok).collect();
+    // Read head lines from the beginning using a single BufReader / File handle
+    let mut reader = BufReader::new(file);
+    let head: Vec<String> = (&mut reader)
+        .lines()
+        .take(head_n)
+        .map_while(Result::ok)
+        .collect();
 
-    // Seek to last ~16 KB for tail lines
+    // Seek the same handle to last ~16 KB for tail lines
     let seek_pos = file_len.saturating_sub(16_384);
-    let mut file2 = File::open(path)?;
-    file2.seek(SeekFrom::Start(seek_pos))?;
-    let tail_reader = BufReader::new(file2);
-    let all_tail: Vec<String> = tail_reader.lines().map_while(Result::ok).collect();
+    reader.seek(SeekFrom::Start(seek_pos))?;
+    let all_tail: Vec<String> = reader.lines().map_while(Result::ok).collect();
 
     // Skip first partial line if we seeked into the middle of a line
     let skip_first = if seek_pos > 0 { 1 } else { 0 };
@@ -181,5 +183,35 @@ mod tests {
             extract_text(&json!([{ "type": "toolCall", "name": "read" }])),
             "[Tool: read]"
         );
+    }
+
+    #[test]
+    fn read_head_tail_lines_single_handle_large_and_small_files() {
+        let dir = tempfile::tempdir().expect("tempdir");
+
+        // Small file (< 16 KB)
+        let small = dir.path().join("small.jsonl");
+        let small_lines: Vec<String> = (0..10).map(|i| format!("small-line-{i}")).collect();
+        std::fs::write(&small, small_lines.join("\n") + "\n").expect("write small");
+        let (head, tail) = read_head_tail_lines(&small, 3, 2).expect("read small");
+        assert_eq!(head, vec!["small-line-0", "small-line-1", "small-line-2"]);
+        assert_eq!(tail, vec!["small-line-8", "small-line-9"]);
+
+        // Large file (> 32 KB so seek_pos > 0 and single-handle seek is exercised)
+        let large = dir.path().join("large.jsonl");
+        let padding = "x".repeat(120);
+        let large_lines: Vec<String> = (0..400)
+            .map(|i| format!("large-line-{i:04}-{padding}"))
+            .collect();
+        std::fs::write(&large, large_lines.join("\n") + "\n").expect("write large");
+        assert!(std::fs::metadata(&large).unwrap().len() > 32_768);
+
+        let (head, tail) = read_head_tail_lines(&large, 4, 3).expect("read large");
+        assert_eq!(head.len(), 4);
+        assert!(head[0].starts_with("large-line-0000-"));
+        assert!(head[3].starts_with("large-line-0003-"));
+        assert_eq!(tail.len(), 3);
+        assert!(tail[0].starts_with("large-line-0397-"));
+        assert!(tail[2].starts_with("large-line-0399-"));
     }
 }

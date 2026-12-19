@@ -225,37 +225,54 @@ pub fn get_mcp_servers() -> Result<Map<String, Value>, AppError> {
         .unwrap_or_default())
 }
 
-pub fn set_mcp_server(id: &str, config: Value) -> Result<(), AppError> {
+pub fn patch_mcp_servers(upserts: &[(String, Value)], removes: &[&str]) -> Result<bool, AppError> {
     let _guard = opencode_config_lock().lock()?;
     let path = get_opencode_config_path();
-    let mut full_config = read_opencode_config_from_path(&path)?;
+    let file_existed = path.exists();
+    if !file_existed && upserts.is_empty() {
+        return Ok(false);
+    }
 
-    if !full_config.get("mcp").is_some_and(Value::is_object) {
+    let mut full_config = read_opencode_config_from_path(&path)?;
+    let mut changed = !file_existed;
+
+    if !upserts.is_empty() && !full_config.get("mcp").is_some_and(Value::is_object) {
         if full_config.get("mcp").is_some() {
             log::warn!("opencode.json 的 mcp 不是对象，已重置为空对象");
         }
         full_config["mcp"] = json!({});
+        changed = true;
     }
 
     if let Some(mcp) = full_config.get_mut("mcp").and_then(|v| v.as_object_mut()) {
-        mcp.insert(id.to_string(), config);
+        for id in removes {
+            if mcp.remove(*id).is_some() {
+                changed = true;
+            }
+        }
+        for (id, config) in upserts {
+            if mcp.get(id) != Some(config) {
+                mcp.insert(id.clone(), config.clone());
+                changed = true;
+            }
+        }
+    } else if !removes.is_empty() && full_config.get("mcp").is_some() {
+        log::warn!("opencode.json 的 mcp 不是对象，无法删除服务器");
     }
 
-    write_opencode_config_to_path_with_contents(&path, &full_config).map(|_| ())
+    if !changed {
+        return Ok(false);
+    }
+
+    write_opencode_config_to_path_with_contents(&path, &full_config).map(|_| true)
+}
+
+pub fn set_mcp_server(id: &str, config: Value) -> Result<(), AppError> {
+    patch_mcp_servers(&[(id.to_string(), config)], &[]).map(|_| ())
 }
 
 pub fn remove_mcp_server(id: &str) -> Result<(), AppError> {
-    let _guard = opencode_config_lock().lock()?;
-    let path = get_opencode_config_path();
-    let mut config = read_opencode_config_from_path(&path)?;
-
-    if let Some(mcp) = config.get_mut("mcp").and_then(|v| v.as_object_mut()) {
-        mcp.remove(id);
-    } else if config.get("mcp").is_some() {
-        log::warn!("opencode.json 的 mcp 不是对象，无法删除服务器 '{id}'");
-    }
-
-    write_opencode_config_to_path_with_contents(&path, &config).map(|_| ())
+    patch_mcp_servers(&[], &[id]).map(|_| ())
 }
 
 pub fn add_plugin(path: &Path, plugin_name: &str) -> Result<(), AppError> {

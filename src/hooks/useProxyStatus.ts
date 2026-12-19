@@ -13,6 +13,25 @@ import {
 } from "@/lib/query/proxy";
 import { extractErrorMessage } from "@/utils/errorUtils";
 import { getAppLabel } from "@/config/appConfig";
+import type { ProxyStatus } from "@/types/proxy";
+
+export type CoarseProxyStatus = Pick<
+  ProxyStatus,
+  "running" | "address" | "port" | "active_targets"
+>;
+
+export function selectCoarseProxyStatus(data: ProxyStatus): CoarseProxyStatus {
+  return {
+    running: data.running,
+    address: data.address,
+    port: data.port,
+    active_targets: data.active_targets
+      ? [...data.active_targets].sort((a, b) =>
+          a.app_type.localeCompare(b.app_type),
+        )
+      : undefined,
+  };
+}
 
 /**
  * 代理服务状态管理
@@ -21,9 +40,10 @@ export function useProxyStatus() {
   const queryClient = useQueryClient();
   const { t } = useTranslation();
 
-  // 查询状态（自动轮询）
-  const { data: status, isPending: isProxyStatusPending } =
-    useProxyStatusQuery();
+  // 查询状态（自动轮询，仅订阅粗粒度字段以避免 uptime_seconds 触发全应用重渲染）
+  const { data: status, isPending: isProxyStatusPending } = useProxyStatusQuery(
+    { select: selectCoarseProxyStatus },
+  );
 
   // 查询各应用接管状态
   const { data: takeoverStatus, isPending: isTakeoverStatusPending } =

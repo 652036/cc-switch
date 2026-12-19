@@ -114,6 +114,81 @@ impl Database {
         .map_err(|e| AppError::Database(e.to_string()))
     }
 
+    /// Atomically update one application's flag for multiple server IDs in a single
+    /// SQLite transaction and return the updated authoritative rows.
+    ///
+    /// Duplicate IDs are deduplicated while preserving first-seen order.
+    /// Unsupported app types (`ClaudeDesktop`, `OpenClaw`, `Pi`) return an empty
+    /// list without modifying the database.
+    pub fn update_mcp_servers_app_enabled_batch(
+        &self,
+        ids: &[String],
+        app: &AppType,
+        enabled: bool,
+    ) -> Result<Vec<McpServer>, AppError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let Some(column) = (match app {
+            AppType::Claude => Some("enabled_claude"),
+            AppType::Codex => Some("enabled_codex"),
+            AppType::Gemini => Some("enabled_gemini"),
+            AppType::GrokBuild => Some("enabled_grokbuild"),
+            AppType::OpenCode => Some("enabled_opencode"),
+            AppType::Hermes => Some("enabled_hermes"),
+            AppType::ClaudeDesktop | AppType::OpenClaw | AppType::Pi => None,
+        }) else {
+            return Ok(Vec::new());
+        };
+
+        let mut seen = std::collections::HashSet::with_capacity(ids.len());
+        let unique_ids: Vec<&str> = ids
+            .iter()
+            .map(String::as_str)
+            .filter(|id| seen.insert(*id))
+            .collect();
+
+        let conn = lock_conn!(self.conn);
+        let tx = conn
+            .unchecked_transaction()
+            .map_err(|e| AppError::Database(e.to_string()))?;
+
+        let mut updated = Vec::with_capacity(unique_ids.len());
+        {
+            // `column` comes exclusively from the fixed allow-list above.
+            let mut update_stmt = tx
+                .prepare(&format!(
+                    "UPDATE mcp_servers SET {column} = ?1 WHERE id = ?2"
+                ))
+                .map_err(|e| AppError::Database(e.to_string()))?;
+            let mut select_stmt = tx
+                .prepare(&format!("{MCP_SERVER_SELECT} WHERE id = ?1"))
+                .map_err(|e| AppError::Database(e.to_string()))?;
+
+            for id in unique_ids {
+                let affected = update_stmt
+                    .execute(params![enabled, id])
+                    .map_err(|e| AppError::Database(e.to_string()))?;
+                if affected == 0 {
+                    continue;
+                }
+                if let Some(server) = select_stmt
+                    .query_row(params![id], |row| {
+                        row_to_mcp_server(row).map(|(_, server)| server)
+                    })
+                    .optional()
+                    .map_err(|e| AppError::Database(e.to_string()))?
+                {
+                    updated.push(server);
+                }
+            }
+        }
+
+        tx.commit().map_err(|e| AppError::Database(e.to_string()))?;
+        Ok(updated)
+    }
+
     /// 保存 MCP 服务器
     pub fn save_mcp_server(&self, server: &McpServer) -> Result<(), AppError> {
         let conn = lock_conn!(self.conn);
@@ -264,5 +339,55 @@ mod tests {
                 .expect("server exists");
             assert_eq!(returned.apps, original.apps);
         }
+    }
+
+    #[test]
+    fn batch_app_flag_update_deduplicates_ids_and_skips_missing() {
+        let db = Database::memory().expect("create memory db");
+        let mut second = test_server();
+        second.id = "second-server".to_string();
+        second.name = "Second Server".to_string();
+        db.save_mcp_server(&test_server()).expect("seed first");
+        db.save_mcp_server(&second).expect("seed second");
+
+        let ids = vec![
+            "shared-server".to_string(),
+            "missing".to_string(),
+            "shared-server".to_string(),
+            "second-server".to_string(),
+            "second-server".to_string(),
+        ];
+
+        let updated = db
+            .update_mcp_servers_app_enabled_batch(&ids, &AppType::Claude, true)
+            .expect("batch update");
+        let returned_ids: Vec<&str> = updated.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(returned_ids, vec!["shared-server", "second-server"]);
+        assert!(updated.iter().all(|s| s.apps.claude && s.apps.gemini));
+    }
+
+    #[test]
+    fn batch_app_flag_update_returns_empty_for_unsupported_apps() {
+        let db = Database::memory().expect("create memory db");
+        let original = test_server();
+        db.save_mcp_server(&original).expect("seed server");
+
+        let ids = vec!["shared-server".to_string()];
+        for app in [AppType::ClaudeDesktop, AppType::OpenClaw, AppType::Pi] {
+            let updated = db
+                .update_mcp_servers_app_enabled_batch(&ids, &app, true)
+                .expect("batch toggle unsupported app");
+            assert!(
+                updated.is_empty(),
+                "expected empty result for unsupported app {app:?}"
+            );
+        }
+
+        let stored = db
+            .get_all_mcp_servers()
+            .expect("read servers")
+            .shift_remove("shared-server")
+            .expect("stored server");
+        assert_eq!(stored.apps, original.apps);
     }
 }

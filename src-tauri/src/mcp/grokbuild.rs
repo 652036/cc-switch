@@ -129,10 +129,9 @@ pub fn import_from_grokbuild(config: &mut MultiAppConfig) -> Result<usize, AppEr
     Ok(changed)
 }
 
-pub fn sync_single_server_to_grokbuild(
-    _config: &MultiAppConfig,
-    id: &str,
-    server_spec: &Value,
+fn patch_grokbuild_mcp_servers(
+    upserts: &[(&str, &Value)],
+    removes: &[&str],
 ) -> Result<(), AppError> {
     if !should_sync_grokbuild_mcp() {
         return Ok(());
@@ -140,74 +139,107 @@ pub fn sync_single_server_to_grokbuild(
     use toml_edit::Item;
 
     let path = crate::grok_config::get_grok_config_path();
-    let text = read_config_text()?;
-    let mut doc = if text.trim().is_empty() {
+    let file_existed = path.exists();
+    if !file_existed && upserts.is_empty() {
+        return Ok(());
+    }
+
+    let original_text = read_config_text()?;
+    let mut doc = if original_text.trim().is_empty() {
         toml_edit::DocumentMut::new()
     } else {
-        text.parse::<toml_edit::DocumentMut>().map_err(|e| {
-            AppError::McpValidation(format!("解析 Grok Build config.toml 失败: {e}"))
-        })?
-    };
-    // 若 mcp_servers 缺失或存在但不是 table（如 `mcp_servers = "x"` / `[]`），
-    // 用空 table 归一化，避免后续 `doc["mcp_servers"][id] = …` 对非 table 索引
-    // 触发 toml_edit 的 IndexMut panic。用户手写的 config.toml 不可信。
-    // 判定走不可变的 `as_table_like`：借可变引用只为判空，会逼着下面再 get_mut 一次。
-    if doc
-        .get("mcp_servers")
-        .is_none_or(|item| item.as_table_like().is_none())
-    {
-        // 归一化会丢掉用户手写的那个非表值，必须留痕。
-        if doc.get("mcp_servers").is_some_and(|item| !item.is_none()) {
-            log::warn!("Grok Build config.toml 的 mcp_servers 不是表，已重置为空表");
+        match original_text.parse::<toml_edit::DocumentMut>() {
+            Ok(doc) => doc,
+            Err(error) => {
+                if upserts.is_empty() {
+                    log::warn!("解析 Grok Build config.toml 失败: {error}，跳过删除操作");
+                    return Ok(());
+                }
+                return Err(AppError::McpValidation(format!(
+                    "解析 Grok Build config.toml 失败: {error}"
+                )));
+            }
         }
-        doc["mcp_servers"] = toml_edit::table();
+    };
+
+    if !removes.is_empty() {
+        if let Some(item) = doc.get_mut("mcp_servers") {
+            let user_authored = !item.is_none();
+            match item.as_table_like_mut() {
+                Some(servers) => {
+                    for id in removes {
+                        servers.remove(id);
+                    }
+                }
+                None if user_authored => {
+                    log::warn!("Grok Build config.toml 的 mcp_servers 不是表，无法删除服务器");
+                }
+                None => {}
+            }
+        }
     }
-    let servers = doc
-        .get_mut("mcp_servers")
-        .and_then(toml_edit::Item::as_table_like_mut)
-        .ok_or_else(|| {
-            AppError::McpValidation("Grok Build config.toml 的 mcp_servers 不是表".to_string())
-        })?;
-    servers.insert(
-        id,
-        Item::Table(json_server_to_grokbuild_toml_table(server_spec)?),
-    );
-    crate::config::write_text_file(&path, &doc.to_string())
+
+    if !upserts.is_empty() {
+        if doc
+            .get("mcp_servers")
+            .is_none_or(|item| item.as_table_like().is_none())
+        {
+            if doc.get("mcp_servers").is_some_and(|item| !item.is_none()) {
+                log::warn!("Grok Build config.toml 的 mcp_servers 不是表，已重置为空表");
+            }
+            doc["mcp_servers"] = toml_edit::table();
+        }
+        let servers = doc
+            .get_mut("mcp_servers")
+            .and_then(toml_edit::Item::as_table_like_mut)
+            .ok_or_else(|| {
+                AppError::McpValidation("Grok Build config.toml 的 mcp_servers 不是表".to_string())
+            })?;
+        for (id, server_spec) in upserts {
+            servers.insert(
+                id,
+                Item::Table(json_server_to_grokbuild_toml_table(server_spec)?),
+            );
+        }
+    }
+
+    let new_text = doc.to_string();
+    if file_existed && new_text == original_text {
+        return Ok(());
+    }
+
+    crate::config::write_text_file(&path, &new_text)
+}
+
+pub fn sync_single_server_to_grokbuild(
+    _config: &MultiAppConfig,
+    id: &str,
+    server_spec: &Value,
+) -> Result<(), AppError> {
+    patch_grokbuild_mcp_servers(&[(id, server_spec)], &[])
 }
 
 pub fn remove_server_from_grokbuild(id: &str) -> Result<(), AppError> {
+    patch_grokbuild_mcp_servers(&[], &[id])
+}
+
+/// 批量将受管 MCP 服务器投影到 Grok Build live 配置（单次读、单次写，无变更跳过写盘）
+pub fn project_servers_to_grokbuild(
+    servers: &indexmap::IndexMap<String, crate::app_config::McpServer>,
+) -> Result<(), AppError> {
     if !should_sync_grokbuild_mcp() {
         return Ok(());
     }
-    let path = crate::grok_config::get_grok_config_path();
-    if !path.exists() {
-        return Ok(());
-    }
-    let text = read_config_text()?;
-    let mut doc = match text.parse::<toml_edit::DocumentMut>() {
-        Ok(doc) => doc,
-        Err(error) => {
-            log::warn!("解析 Grok Build config.toml 失败: {error}，跳过删除操作");
-            return Ok(());
-        }
-    };
-    // 与写入侧对称使用 as_table_like_mut：inline table 形态下 as_table_mut 返回
-    // None，删除会静默失效——界面显示已移除，Grok Build 下次启动仍会加载它。
-    if let Some(item) = doc.get_mut("mcp_servers") {
-        // `Item::None` 是 toml_edit 的占位形态，不是用户写下的值——对它告警是噪音。
-        // 必须在取可变借用之前算出来。
-        let user_authored = !item.is_none();
-        match item.as_table_like_mut() {
-            Some(servers) => {
-                servers.remove(id);
-            }
-            None if user_authored => {
-                log::warn!("Grok Build config.toml 的 mcp_servers 不是表，无法删除服务器 '{id}'");
-            }
-            None => {}
+    let mut upserts: Vec<(&str, &Value)> = Vec::new();
+    let mut removes: Vec<&str> = Vec::new();
+    for server in servers.values() {
+        if server.apps.grokbuild {
+            upserts.push((server.id.as_str(), &server.server));
+        } else {
+            removes.push(server.id.as_str());
         }
     }
-    crate::config::write_text_file(&path, &doc.to_string())
+    patch_grokbuild_mcp_servers(&upserts, &removes)
 }
 
 #[cfg(test)]

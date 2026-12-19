@@ -122,15 +122,7 @@ pub fn sync_single_server_to_claude(
     if !should_sync_claude_mcp() {
         return Ok(());
     }
-    // 读取现有的 MCP 配置
-    let current = crate::claude_mcp::read_mcp_servers_map()?;
-
-    // 创建新的 HashMap，包含现有的所有服务器 + 当前要同步的服务器
-    let mut updated = current;
-    updated.insert(id.to_string(), server_spec.clone());
-
-    // 写回
-    crate::claude_mcp::set_mcp_servers_map(&updated)
+    crate::claude_mcp::patch_mcp_servers_map(&[(id, server_spec)], &[]).map(|_| ())
 }
 
 /// 从 Claude live 配置中移除单个 MCP 服务器
@@ -138,12 +130,24 @@ pub fn remove_server_from_claude(id: &str) -> Result<(), AppError> {
     if !should_sync_claude_mcp() {
         return Ok(());
     }
-    // 读取现有的 MCP 配置
-    let mut current = crate::claude_mcp::read_mcp_servers_map()?;
+    crate::claude_mcp::patch_mcp_servers_map(&[], &[id]).map(|_| ())
+}
 
-    // 移除指定服务器
-    current.remove(id);
-
-    // 写回
-    crate::claude_mcp::set_mcp_servers_map(&current)
+/// 批量将受管 MCP 服务器投影到 Claude live 配置（单次读、单次原子写，无变更跳过写盘）
+pub fn project_servers_to_claude(
+    servers: &indexmap::IndexMap<String, crate::app_config::McpServer>,
+) -> Result<(), AppError> {
+    if !should_sync_claude_mcp() {
+        return Ok(());
+    }
+    let mut upserts: Vec<(&str, &Value)> = Vec::new();
+    let mut removes: Vec<&str> = Vec::new();
+    for server in servers.values() {
+        if server.apps.claude {
+            upserts.push((server.id.as_str(), &server.server));
+        } else {
+            removes.push(server.id.as_str());
+        }
+    }
+    crate::claude_mcp::patch_mcp_servers_map(&upserts, &removes).map(|_| ())
 }

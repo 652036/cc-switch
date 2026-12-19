@@ -59,6 +59,13 @@ impl Database {
         )
         .map_err(|e| AppError::Database(e.to_string()))?;
 
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_provider_endpoints_app_provider
+             ON provider_endpoints(app_type, provider_id, added_at, url)",
+            [],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+
         // 3. MCP Servers 表
         conn.execute(
             "CREATE TABLE IF NOT EXISTS mcp_servers (
@@ -579,6 +586,17 @@ impl Database {
                             )?;
                         }
                         Self::set_user_version(conn, 20)?;
+                    }
+                    20 => {
+                        if Self::table_exists(conn, "provider_endpoints")? {
+                            conn.execute(
+                                "CREATE INDEX IF NOT EXISTS idx_provider_endpoints_app_provider
+                                 ON provider_endpoints(app_type, provider_id, added_at, url)",
+                                [],
+                            )
+                            .map_err(|e| AppError::Database(e.to_string()))?;
+                        }
+                        Self::set_user_version(conn, 21)?;
                     }
                     _ => {
                         return Err(AppError::Database(format!(
