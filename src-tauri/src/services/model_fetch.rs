@@ -86,7 +86,15 @@ pub async fn fetch_models(
         let response = match request.send().await {
             Ok(r) => r,
             Err(e) => {
-                return Err(format!("Request failed: {e}"));
+                if e.is_redirect() {
+                    use std::error::Error as _;
+                    let detail = e
+                        .source()
+                        .map(|source| source.to_string())
+                        .unwrap_or_else(|| e.without_url().to_string());
+                    return Err(format!("Redirect blocked: {detail}"));
+                }
+                return Err(format!("Request failed: {}", e.without_url()));
             }
         };
 

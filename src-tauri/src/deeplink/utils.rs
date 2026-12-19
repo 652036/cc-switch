@@ -8,6 +8,12 @@ use url::Url;
 
 /// Validate that a string is a valid HTTP(S) URL
 pub fn validate_url(url_str: &str, field_name: &str) -> Result<(), AppError> {
+    if url_str.contains(['\r', '\n', '\0']) {
+        return Err(AppError::InvalidInput(format!(
+            "Invalid URL for '{field_name}': control characters (CR, LF, NUL) are not allowed"
+        )));
+    }
+
     let url = Url::parse(url_str)
         .map_err(|e| AppError::InvalidInput(format!("Invalid URL for '{field_name}': {e}")))?;
 
@@ -19,6 +25,27 @@ pub fn validate_url(url_str: &str, field_name: &str) -> Result<(), AppError> {
     }
 
     Ok(())
+}
+
+/// Split a comma-separated provider endpoint string, trim each non-empty entry,
+/// and validate every entry with `validate_url`.
+pub fn validate_endpoint_urls(endpoint_str: &str) -> Result<Vec<String>, AppError> {
+    if endpoint_str.contains(['\r', '\n', '\0']) {
+        return Err(AppError::InvalidInput(
+            "Invalid URL for 'endpoint': control characters (CR, LF, NUL) are not allowed"
+                .to_string(),
+        ));
+    }
+
+    let mut validated = Vec::new();
+    for (i, raw_url) in endpoint_str.split(',').enumerate() {
+        let trimmed = raw_url.trim();
+        if !trimmed.is_empty() {
+            validate_url(trimmed, &format!("endpoint[{i}]"))?;
+            validated.push(trimmed.to_string());
+        }
+    }
+    Ok(validated)
 }
 
 /// Decode a Base64 parameter from deep link URL

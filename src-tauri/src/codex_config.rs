@@ -963,7 +963,7 @@ pub fn sync_codex_managed_oauth_live_auth_after_refresh(
     let was_recorded_managed = marker_path.exists()
         && codex_auth_matches_recorded_managed_oauth(&current_auth, account_id)?;
 
-    write_json_file(&auth_path, refreshed_auth)?;
+    crate::config::write_json_file_private(&auth_path, refreshed_auth)?;
     if was_recorded_managed {
         record_codex_managed_oauth_live_auth(refreshed_auth, account_id)?;
     }
@@ -1042,14 +1042,14 @@ pub fn write_codex_live_atomic(
         toml::from_str::<toml::Table>(&cfg_text).map_err(|e| AppError::toml(&config_path, e))?;
     }
 
-    // 第一步：写 auth.json
-    write_json_file(&auth_path, auth)?;
+    // 第一步：写 auth.json（凭据文件，Unix 上使用 0600 权限）
+    crate::config::write_json_file_private(&auth_path, auth)?;
 
     // 第二步：写 config.toml（失败则回滚 auth.json）
     if let Err(e) = write_text_file(&config_path, &cfg_text) {
         // 回滚 auth.json
         if let Some(bytes) = old_auth {
-            let _ = atomic_write(&auth_path, &bytes);
+            let _ = crate::config::atomic_write_private(&auth_path, &bytes);
         } else {
             let _ = delete_file(&auth_path);
         }
@@ -7893,6 +7893,52 @@ model_catalog_json = "cc-switch-model-catalog.json"
         assert!(
             result.is_err(),
             "file larger than MAX_CODEX_CATALOG_BYTES must be rejected"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_codex_live_atomic_enforces_0600_on_auth_json() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::sync::{Mutex, OnceLock};
+
+        static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+        let _guard = LOCK
+            .get_or_init(|| Mutex::new(()))
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let temp = tempfile::tempdir().expect("tempdir");
+        let original_home = std::env::var_os("HOME");
+        let original_test_home = std::env::var_os("CC_SWITCH_TEST_HOME");
+        #[allow(deprecated)]
+        {
+            std::env::set_var("HOME", temp.path());
+            std::env::set_var("CC_SWITCH_TEST_HOME", temp.path());
+        }
+
+        let auth = serde_json::json!({ "OPENAI_API_KEY": "sk-codex-secret" });
+        let result = write_codex_live_atomic(&auth, Some("model = \"gpt-5.4\"\n"));
+        let auth_path = get_codex_auth_path();
+
+        #[allow(deprecated)]
+        {
+            if let Some(v) = original_home {
+                std::env::set_var("HOME", v);
+            } else {
+                std::env::remove_var("HOME");
+            }
+            if let Some(v) = original_test_home {
+                std::env::set_var("CC_SWITCH_TEST_HOME", v);
+            } else {
+                std::env::remove_var("CC_SWITCH_TEST_HOME");
+            }
+        }
+
+        result.expect("write_codex_live_atomic should succeed");
+        assert_eq!(
+            fs::metadata(&auth_path).unwrap().permissions().mode() & 0o777,
+            0o600,
+            "Codex auth.json must have mode 0o600"
         );
     }
 }

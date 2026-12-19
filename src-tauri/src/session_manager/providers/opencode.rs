@@ -229,6 +229,15 @@ pub fn load_messages(path: &Path) -> Result<Vec<SessionMessage>, String> {
 pub fn load_messages_sqlite(source: &str) -> Result<Vec<SessionMessage>, String> {
     let (db_path, session_id) = parse_sqlite_source(source)
         .ok_or_else(|| format!("Invalid SQLite source reference: {source}"))?;
+    let db_path = db_path
+        .canonicalize()
+        .map_err(|e| format!("Failed to canonicalize SQLite database path: {e}"))?;
+    let expected_db_path = get_opencode_db_path()
+        .canonicalize()
+        .map_err(|e| format!("Failed to canonicalize expected OpenCode database path: {e}"))?;
+    if db_path != expected_db_path {
+        return Err("SQLite path does not match expected OpenCode database".to_string());
+    }
 
     let conn = Connection::open_with_flags(
         &db_path,
@@ -833,8 +842,15 @@ mod tests {
 
     #[test]
     fn load_messages_sqlite_reads_messages_and_parts() {
+        let _guard = opencode_env_lock().lock().expect("lock");
         let temp = tempdir().expect("tempdir");
-        let db_path = temp.path().join("opencode.db");
+        let original_xdg = std::env::var_os("XDG_DATA_HOME");
+        #[allow(deprecated)]
+        std::env::set_var("XDG_DATA_HOME", temp.path());
+
+        let base_dir = temp.path().join("opencode");
+        std::fs::create_dir_all(&base_dir).expect("create base dir");
+        let db_path = base_dir.join("opencode.db");
         let conn = Connection::open(&db_path).expect("open sqlite db");
         create_sqlite_schema(&conn);
 
@@ -884,6 +900,13 @@ mod tests {
 
         let source = format!("sqlite:{}:ses_1", db_path.display());
         let messages = load_messages_sqlite(&source).expect("load sqlite messages");
+
+        #[allow(deprecated)]
+        if let Some(value) = original_xdg {
+            std::env::set_var("XDG_DATA_HOME", value);
+        } else {
+            std::env::remove_var("XDG_DATA_HOME");
+        }
 
         assert_eq!(messages.len(), 2);
         assert_eq!(messages[0].role, "user");
@@ -989,6 +1012,58 @@ mod tests {
 
         let source = format!("sqlite:{}:ses_1", db_path.display());
         let err = delete_session_sqlite("ses_1", &source).expect_err("should reject foreign db");
+        assert!(err.contains("expected OpenCode database"));
+
+        #[allow(deprecated)]
+        if let Some(value) = original_xdg {
+            std::env::set_var("XDG_DATA_HOME", value);
+        } else {
+            std::env::remove_var("XDG_DATA_HOME");
+        }
+    }
+
+    #[test]
+    fn load_messages_sqlite_rejects_foreign_db_and_loads_expected_db() {
+        let _guard = opencode_env_lock().lock().expect("lock");
+        let temp = tempdir().expect("tempdir");
+        let original_xdg = std::env::var_os("XDG_DATA_HOME");
+        #[allow(deprecated)]
+        std::env::set_var("XDG_DATA_HOME", temp.path());
+
+        let expected_base_dir = temp.path().join("opencode");
+        std::fs::create_dir_all(&expected_base_dir).expect("create expected base dir");
+        let expected_db_path = expected_base_dir.join("opencode.db");
+        let conn = Connection::open(&expected_db_path).expect("create expected sqlite db");
+        create_sqlite_schema(&conn);
+        conn.execute(
+            "INSERT INTO session (id, title, directory, time_created, time_updated) VALUES (?1, ?2, ?3, ?4, ?5)",
+            ("ses_1", "Session", "/tmp/project", 1000_i64, 3000_i64),
+        )
+        .expect("insert session");
+        conn.execute(
+            "INSERT INTO message (id, session_id, time_created, data) VALUES (?1, ?2, ?3, ?4)",
+            ("msg_1", "ses_1", 1500_i64, r#"{"role":"user"}"#),
+        )
+        .expect("insert message");
+        conn.execute(
+            "INSERT INTO part (id, message_id, session_id, time_created, data) VALUES (?1, ?2, ?3, ?4, ?5)",
+            ("part_1", "msg_1", "ses_1", 1500_i64, r#"{"type":"text","text":"hello opencode"}"#),
+        )
+        .expect("insert part");
+        drop(conn);
+
+        let foreign_db_path = temp.path().join("foreign.db");
+        let conn = Connection::open(&foreign_db_path).expect("open foreign db");
+        create_sqlite_schema(&conn);
+        drop(conn);
+
+        let valid_source = format!("sqlite:{}:ses_1", expected_db_path.display());
+        let msgs = load_messages_sqlite(&valid_source).expect("expected db should load");
+        assert_eq!(msgs.len(), 1);
+        assert_eq!(msgs[0].content, "hello opencode");
+
+        let foreign_source = format!("sqlite:{}:ses_1", foreign_db_path.display());
+        let err = load_messages_sqlite(&foreign_source).expect_err("foreign db must be rejected");
         assert!(err.contains("expected OpenCode database"));
 
         #[allow(deprecated)]

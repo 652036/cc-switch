@@ -2,7 +2,9 @@
 //!
 //! Handles importing provider configurations via ccswitch:// URLs.
 
-use super::utils::{decode_base64_param, infer_homepage_from_endpoint};
+use super::utils::{
+    decode_base64_param, infer_homepage_from_endpoint, validate_endpoint_urls, validate_url,
+};
 use super::DeepLinkImportRequest;
 use crate::error::AppError;
 use crate::provider::{ClaudeDesktopMode, Provider, ProviderMeta, UsageScript};
@@ -67,12 +69,9 @@ pub fn import_provider_from_deeplink_with_activation(
         AppError::InvalidInput("Endpoint is required (either in URL or config file)".to_string())
     })?;
 
-    // Parse endpoints: split by comma, first is primary
-    let all_endpoints: Vec<String> = endpoint_str
-        .split(',')
-        .map(|e| e.trim().to_string())
-        .filter(|e| !e.is_empty())
-        .collect();
+    // Parse and validate every endpoint before inferring homepage so invalid
+    // endpoints are never masked by a fallback homepage.
+    let all_endpoints = validate_endpoint_urls(endpoint_str)?;
 
     let primary_endpoint = all_endpoints
         .first()
@@ -82,7 +81,7 @@ pub fn import_provider_from_deeplink_with_activation(
     if merged_request
         .homepage
         .as_ref()
-        .is_none_or(|s| s.is_empty())
+        .is_none_or(|s| s.trim().is_empty())
     {
         merged_request.homepage = infer_homepage_from_endpoint(primary_endpoint);
     }
@@ -91,11 +90,12 @@ pub fn import_provider_from_deeplink_with_activation(
         AppError::InvalidInput("Homepage is required (either in URL or config file)".to_string())
     })?;
 
-    if homepage.is_empty() {
+    if homepage.trim().is_empty() {
         return Err(AppError::InvalidInput(
             "Homepage cannot be empty".to_string(),
         ));
     }
+    validate_url(homepage.trim(), "homepage")?;
 
     let name = merged_request
         .name
@@ -674,6 +674,22 @@ pub fn parse_and_merge_config(
                 "Invalid app type: {:?}",
                 request.app
             )))
+        }
+    }
+
+    // Validate merged endpoint(s) and homepage URLs using the same HTTP(S) rules as query params.
+    if let Some(ref ep) = merged.endpoint {
+        let validated_endpoints = validate_endpoint_urls(ep)?;
+        if validated_endpoints.is_empty() {
+            return Err(AppError::InvalidInput(
+                "Endpoint cannot be empty".to_string(),
+            ));
+        }
+    }
+    if let Some(ref hp) = merged.homepage {
+        let trimmed = hp.trim();
+        if !trimmed.is_empty() {
+            validate_url(trimmed, "homepage")?;
         }
     }
 

@@ -3492,6 +3492,13 @@ fn should_force_identity_encoding(
 fn map_reqwest_send_error(error: reqwest::Error) -> ProxyError {
     if error.is_timeout() {
         ProxyError::Timeout(format!("上游请求超时: {}", error.without_url()))
+    } else if error.is_redirect() {
+        use std::error::Error as _;
+        let detail = error
+            .source()
+            .map(|source| source.to_string())
+            .unwrap_or_else(|| error.without_url().to_string());
+        ProxyError::ForwardFailed(format!("上游重定向被阻止: {detail}"))
     } else if error.is_connect() {
         ProxyError::ForwardFailed(format!("上游连接失败: {}", error.without_url()))
     } else {
