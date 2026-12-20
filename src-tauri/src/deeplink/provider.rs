@@ -2,7 +2,9 @@
 //!
 //! Handles importing provider configurations via ccswitch:// URLs.
 
-use super::utils::{decode_base64_param, infer_homepage_from_endpoint};
+use super::utils::{
+    decode_base64_param, infer_homepage_from_endpoint, validate_no_control_chars, validate_url,
+};
 use super::DeepLinkImportRequest;
 use crate::error::AppError;
 use crate::provider::{ClaudeDesktopMode, Provider, ProviderMeta, UsageScript};
@@ -61,11 +63,13 @@ pub fn import_provider_from_deeplink_with_activation(
             "API key cannot be empty".to_string(),
         ));
     }
+    validate_no_control_chars(api_key, "apiKey")?;
 
     // Get endpoint: supports comma-separated multiple URLs (first is primary)
     let endpoint_str = merged_request.endpoint.as_ref().ok_or_else(|| {
         AppError::InvalidInput("Endpoint is required (either in URL or config file)".to_string())
     })?;
+    validate_no_control_chars(endpoint_str, "endpoint")?;
 
     // Parse endpoints: split by comma, first is primary
     let all_endpoints: Vec<String> = endpoint_str
@@ -73,6 +77,10 @@ pub fn import_provider_from_deeplink_with_activation(
         .map(|e| e.trim().to_string())
         .filter(|e| !e.is_empty())
         .collect();
+
+    for (i, ep) in all_endpoints.iter().enumerate() {
+        validate_url(ep, &format!("endpoint[{i}]"))?;
+    }
 
     let primary_endpoint = all_endpoints
         .first()
@@ -96,11 +104,24 @@ pub fn import_provider_from_deeplink_with_activation(
             "Homepage cannot be empty".to_string(),
         ));
     }
+    validate_url(homepage, "homepage")?;
 
     let name = merged_request
         .name
         .clone()
         .ok_or_else(|| AppError::InvalidInput("Missing 'name' field for provider".to_string()))?;
+    validate_no_control_chars(&name, "name")?;
+
+    for (field, value) in [
+        ("model", merged_request.model.as_deref()),
+        ("haikuModel", merged_request.haiku_model.as_deref()),
+        ("sonnetModel", merged_request.sonnet_model.as_deref()),
+        ("opusModel", merged_request.opus_model.as_deref()),
+    ] {
+        if let Some(v) = value {
+            validate_no_control_chars(v, field)?;
+        }
+    }
 
     // Parse app type
     let app_type = AppType::from_str(&app_str)
@@ -108,6 +129,10 @@ pub fn import_provider_from_deeplink_with_activation(
 
     // Build provider configuration based on app type
     let mut provider = build_provider_from_request(&app_type, &merged_request)?;
+
+    if matches!(app_type, AppType::Gemini) {
+        crate::gemini_config::validate_gemini_settings(&provider.settings_config)?;
+    }
 
     // Generate a unique ID for the provider using timestamp + sanitized name
     let timestamp = chrono::Utc::now().timestamp_millis();
@@ -299,6 +324,7 @@ fn build_provider_meta(request: &DeepLinkImportRequest) -> Result<Option<Provide
         secret_access_key: None,
         team_organization_id: None,
         team_project_id: None,
+        allow_local_network: false,
     };
 
     Ok(Some(ProviderMeta {

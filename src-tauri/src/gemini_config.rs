@@ -122,6 +122,52 @@ pub fn parse_env_file_strict(content: &str) -> Result<HashMap<String, String>, A
     Ok(map)
 }
 
+/// Validate a single Gemini `.env` key/value pair.
+///
+/// Keys must match ASCII `[A-Za-z_][A-Za-z0-9_]*`, and neither keys nor values
+/// may contain CR (`\r`), LF (`\n`), or NUL (`\0`) bytes to prevent `.env`
+/// line injection.
+pub fn validate_gemini_env_entry(key: &str, value: &str) -> Result<(), AppError> {
+    let mut chars = key.chars();
+    let valid_key = match chars.next() {
+        Some(first) if first.is_ascii_alphabetic() || first == '_' => {
+            chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+        }
+        _ => false,
+    };
+    if !valid_key {
+        return Err(AppError::localized(
+            "gemini.validation.invalid_env_key",
+            format!("Gemini 环境变量名不合法: '{key}'（仅允许 ASCII 字母、数字和下划线，且不能以数字开头）"),
+            format!("Invalid Gemini env key '{key}': must match [A-Za-z_][A-Za-z0-9_]*"),
+        ));
+    }
+
+    if value.contains(['\r', '\n', '\0']) {
+        return Err(AppError::localized(
+            "gemini.validation.invalid_env_value",
+            format!("Gemini 环境变量 '{key}' 的值不能包含换行符或空字符"),
+            format!("Invalid Gemini env value for '{key}': cannot contain CR, LF, or NUL"),
+        ));
+    }
+
+    Ok(())
+}
+
+/// Validate every entry in a Gemini `.env` map.
+pub fn validate_gemini_env_map(map: &HashMap<String, String>) -> Result<(), AppError> {
+    for (key, value) in map {
+        validate_gemini_env_entry(key, value)?;
+    }
+    Ok(())
+}
+
+/// 将键值对序列化为 .env 格式（校验键名与值，防止换行/控制字符注入）
+pub fn try_serialize_env_file(map: &HashMap<String, String>) -> Result<String, AppError> {
+    validate_gemini_env_map(map)?;
+    Ok(serialize_env_file(map))
+}
+
 /// 将键值对序列化为 .env 格式
 pub fn serialize_env_file(map: &HashMap<String, String>) -> String {
     let mut lines = Vec::new();
@@ -209,7 +255,8 @@ pub fn remove_gemini_env_entries(doomed: &HashMap<String, String>) -> Result<boo
 
 /// 写入 Gemini .env 文件（原子操作）
 pub fn write_gemini_env_atomic(map: &HashMap<String, String>) -> Result<(), AppError> {
-    write_gemini_env_text_atomic(&serialize_env_file(map))
+    let content = try_serialize_env_file(map)?;
+    write_gemini_env_text_atomic(&content)
 }
 
 /// 写入 Gemini .env 文件（原子操作，内容逐字落盘）
@@ -269,6 +316,7 @@ pub fn json_to_env(settings: &Value) -> Result<HashMap<String, String>, AppError
     if let Some(env_obj) = settings.get("env").and_then(|v| v.as_object()) {
         for (key, value) in env_obj {
             if let Some(val_str) = value.as_str() {
+                validate_gemini_env_entry(key, val_str)?;
                 env_map.insert(key.clone(), val_str.to_string());
             }
         }
@@ -285,14 +333,21 @@ pub fn json_to_env(settings: &Value) -> Result<HashMap<String, String>, AppError
 /// API Key 的验证会在切换供应商时进行（通过 `validate_gemini_settings_strict`）。
 pub fn validate_gemini_settings(settings: &Value) -> Result<(), AppError> {
     // 只验证基本结构，不强制要求 GEMINI_API_KEY
-    // 如果有 env 字段，验证它是一个对象
+    // 如果有 env 字段，验证它是一个对象并校验每个键值对
     if let Some(env) = settings.get("env") {
-        if !env.is_object() {
+        let Some(env_obj) = env.as_object() else {
             return Err(AppError::localized(
                 "gemini.validation.invalid_env",
                 "Gemini 配置格式错误: env 必须是对象",
                 "Gemini config invalid: env must be an object",
             ));
+        };
+        for (key, value) in env_obj {
+            if let Some(val_str) = value.as_str() {
+                validate_gemini_env_entry(key, val_str)?;
+            } else {
+                validate_gemini_env_entry(key, "")?;
+            }
         }
     }
 
@@ -709,5 +764,55 @@ KEY_WITH-DASH=value";
         });
 
         assert!(validate_gemini_settings(&settings).is_err());
+    }
+
+    #[test]
+    fn test_reject_newline_cr_nul_and_invalid_keys_in_gemini_env() {
+        let injected_values = [
+            "sk-test\nCANARY_ENV_VAR=injected_marker",
+            "sk-test\rCANARY_ENV_VAR=injected_marker",
+            "sk-test\r\nCANARY_ENV_VAR=injected_marker",
+            "sk-test\0CANARY_ENV_VAR=injected_marker",
+        ];
+
+        for bad_val in injected_values {
+            let settings = serde_json::json!({
+                "env": {
+                    "GEMINI_API_KEY": bad_val
+                }
+            });
+            assert!(validate_gemini_settings(&settings).is_err());
+            assert!(validate_gemini_settings_strict(&settings).is_err());
+            assert!(json_to_env(&settings).is_err());
+
+            let mut map = HashMap::new();
+            map.insert("GEMINI_API_KEY".to_string(), bad_val.to_string());
+            assert!(try_serialize_env_file(&map).is_err());
+            assert!(write_gemini_env_atomic(&map).is_err());
+        }
+
+        for bad_key in ["", "1BAD_KEY", "BAD-KEY", "BAD KEY", "BAD\nKEY", "BAD=KEY"] {
+            let settings = serde_json::json!({
+                "env": {
+                    bad_key: "valid-value"
+                }
+            });
+            assert!(validate_gemini_settings(&settings).is_err());
+            assert!(json_to_env(&settings).is_err());
+
+            let mut map = HashMap::new();
+            map.insert(bad_key.to_string(), "valid-value".to_string());
+            assert!(try_serialize_env_file(&map).is_err());
+            assert!(write_gemini_env_atomic(&map).is_err());
+        }
+
+        let mut valid_map = HashMap::new();
+        valid_map.insert("GEMINI_API_KEY".to_string(), "sk-valid-123".to_string());
+        valid_map.insert(
+            "GOOGLE_GEMINI_BASE_URL".to_string(),
+            "https://api.example.com".to_string(),
+        );
+        let serialized = try_serialize_env_file(&valid_map).expect("valid env should serialize");
+        assert!(serialized.contains("GEMINI_API_KEY=sk-valid-123"));
     }
 }
