@@ -69,6 +69,7 @@ export interface UsageScript {
   codingPlanProvider?: string; // Coding Plan 供应商标识（如 "kimi", "zhipu", "minimax"）
   autoQueryInterval?: number; // 自动查询间隔（单位：分钟，0 表示禁用）
   autoIntervalMinutes?: number; // 自动查询间隔（分钟）- 别名字段
+  allowLocalNetwork?: boolean; // 是否允许访问 HTTP / 本机 / 局域网地址（默认关闭）
   request?: {
     // 请求配置
     url?: string; // 请求 URL
@@ -84,6 +85,7 @@ const DEFAULT_USAGE_SCRIPT: UsageScript = {
   code: "",
   timeout: 10,
   autoQueryInterval: 5,
+  allowLocalNetwork: false,
 };
 
 export function createUsageScript(

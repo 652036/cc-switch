@@ -181,7 +181,7 @@ describe("ProviderCard Codex Official account identity", () => {
     });
 
     expect(
-      screen.getByRole("heading", { level: 3, name: "Work account" }),
+      screen.getByRole("heading", { level: 2, name: "Work account" }),
     ).toBeInTheDocument();
     expect(screen.getByTitle(login)).toHaveClass("truncate");
     expect(screen.getByTitle(login)).toHaveTextContent(login);

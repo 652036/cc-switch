@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { useDarkMode } from "@/hooks/useDarkMode";
 import { useTranslation } from "react-i18next";
 import { Eye, EyeOff, RefreshCw } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -433,19 +433,23 @@ requires_openai_auth = true`;
                 placeholder="sk-..."
                 className="pr-10"
               />
-              <Button
-                type="button"
+              <IconButton
                 variant="ghost"
-                size="icon"
                 className="absolute right-0 top-0 h-full px-3"
                 onClick={() => setShowApiKey(!showApiKey)}
+                label={
+                  showApiKey
+                    ? t("apiKeyInput.hide", { defaultValue: "Hide API key" })
+                    : t("apiKeyInput.show", { defaultValue: "Show API key" })
+                }
+                aria-pressed={showApiKey}
               >
                 {showApiKey ? (
                   <EyeOff className="h-4 w-4" />
                 ) : (
                   <Eye className="h-4 w-4" />
                 )}
-              </Button>
+              </IconButton>
             </div>
           </div>
 
@@ -532,10 +536,11 @@ requires_openai_auth = true`;
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
-                  <Label className="text-xs">
+                  <Label htmlFor="universal-claude-model" className="text-xs">
                     {t("universalProvider.model", { defaultValue: "主模型" })}
                   </Label>
                   <Input
+                    id="universal-claude-model"
                     value={models.claude?.model || ""}
                     onChange={(e) =>
                       updateModel("claude", "model", e.target.value)
@@ -544,8 +549,11 @@ requires_openai_auth = true`;
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-xs">Haiku</Label>
+                  <Label htmlFor="universal-claude-haiku" className="text-xs">
+                    Haiku
+                  </Label>
                   <Input
+                    id="universal-claude-haiku"
                     value={models.claude?.haikuModel || ""}
                     onChange={(e) =>
                       updateModel("claude", "haikuModel", e.target.value)
@@ -554,8 +562,11 @@ requires_openai_auth = true`;
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-xs">Sonnet</Label>
+                  <Label htmlFor="universal-claude-sonnet" className="text-xs">
+                    Sonnet
+                  </Label>
                   <Input
+                    id="universal-claude-sonnet"
                     value={models.claude?.sonnetModel || ""}
                     onChange={(e) =>
                       updateModel("claude", "sonnetModel", e.target.value)
@@ -564,8 +575,11 @@ requires_openai_auth = true`;
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-xs">Opus</Label>
+                  <Label htmlFor="universal-claude-opus" className="text-xs">
+                    Opus
+                  </Label>
                   <Input
+                    id="universal-claude-opus"
                     value={models.claude?.opusModel || ""}
                     onChange={(e) =>
                       updateModel("claude", "opusModel", e.target.value)
@@ -586,10 +600,11 @@ requires_openai_auth = true`;
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
-                  <Label className="text-xs">
+                  <Label htmlFor="universal-codex-model" className="text-xs">
                     {t("universalProvider.model", { defaultValue: "模型" })}
                   </Label>
                   <Input
+                    id="universal-codex-model"
                     value={models.codex?.model || ""}
                     onChange={(e) =>
                       updateModel("codex", "model", e.target.value)
@@ -598,8 +613,14 @@ requires_openai_auth = true`;
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-xs">Reasoning Effort</Label>
+                  <Label
+                    htmlFor="universal-codex-reasoning-effort"
+                    className="text-xs"
+                  >
+                    Reasoning Effort
+                  </Label>
                   <Input
+                    id="universal-codex-reasoning-effort"
                     value={models.codex?.reasoningEffort || ""}
                     onChange={(e) =>
                       updateModel("codex", "reasoningEffort", e.target.value)
@@ -619,10 +640,11 @@ requires_openai_auth = true`;
                 Gemini
               </div>
               <div className="space-y-1">
-                <Label className="text-xs">
+                <Label htmlFor="universal-gemini-model" className="text-xs">
                   {t("universalProvider.model", { defaultValue: "模型" })}
                 </Label>
                 <Input
+                  id="universal-gemini-model"
                   value={models.gemini?.model || ""}
                   onChange={(e) =>
                     updateModel("gemini", "model", e.target.value)
@@ -657,6 +679,7 @@ requires_openai_auth = true`;
                   Claude
                 </div>
                 <JsonEditor
+                  ariaLabel={`Claude ${t("provider.configJson")}`}
                   value={JSON.stringify(claudeConfigJson, null, 2)}
                   onChange={() => {}}
                   height={180}
@@ -673,6 +696,7 @@ requires_openai_auth = true`;
                   Codex
                 </div>
                 <JsonEditor
+                  ariaLabel={`Codex ${t("provider.configJson")}`}
                   value={JSON.stringify(codexConfigJson, null, 2)}
                   onChange={() => {}}
                   height={280}
@@ -689,6 +713,7 @@ requires_openai_auth = true`;
                   Gemini
                 </div>
                 <JsonEditor
+                  ariaLabel={`Gemini ${t("provider.configJson")}`}
                   value={JSON.stringify(geminiConfigJson, null, 2)}
                   onChange={() => {}}
                   height={140}

@@ -8,6 +8,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { StatusRegion } from "@/components/ui/status-region";
 import {
   Select,
   SelectContent,
@@ -411,6 +412,7 @@ export const SkillsPage = forwardRef<SkillsPageHandle, SkillsPageProps>(
                     <Input
                       type="text"
                       placeholder={t("skills.searchPlaceholder")}
+                      aria-label={t("skills.searchPlaceholder")}
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       className="pl-9 pr-3"
@@ -505,6 +507,7 @@ export const SkillsPage = forwardRef<SkillsPageHandle, SkillsPageProps>(
                     <Input
                       type="text"
                       placeholder={t("skills.skillssh.searchPlaceholder")}
+                      aria-label={t("skills.skillssh.searchPlaceholder")}
                       value={skillsShInput}
                       onChange={(e) => setSkillsShInput(e.target.value)}
                       onKeyDown={(e) => {
@@ -536,9 +539,13 @@ export const SkillsPage = forwardRef<SkillsPageHandle, SkillsPageProps>(
             {effectiveSource === "repos" ? (
               /* ===== 仓库模式 ===== */
               loading ? (
-                <div className="flex items-center justify-center h-64">
-                  <RefreshCw className="h-8 w-8 animate-spin text-muted-foreground" />
-                </div>
+                <StatusRegion className="flex items-center justify-center h-64">
+                  <RefreshCw
+                    aria-hidden="true"
+                    className="h-8 w-8 animate-spin text-muted-foreground"
+                  />
+                  <span className="sr-only">{t("skills.loading")}</span>
+                </StatusRegion>
               ) : skills.length === 0 ? (
                 <div className="flex flex-col items-center justify-center h-64 text-center">
                   <p className="text-lg font-medium text-foreground">
@@ -556,14 +563,14 @@ export const SkillsPage = forwardRef<SkillsPageHandle, SkillsPageProps>(
                   </Button>
                 </div>
               ) : filteredSkills.length === 0 ? (
-                <div className="flex flex-col items-center justify-center h-48 text-center">
+                <StatusRegion className="flex flex-col items-center justify-center h-48 text-center">
                   <p className="text-lg font-medium text-foreground">
                     {t("skills.noResults")}
                   </p>
                   <p className="mt-2 text-sm text-muted-foreground">
                     {t("skills.emptyDescription")}
                   </p>
-                </div>
+                </StatusRegion>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                   {filteredSkills.map((skill) => (
@@ -580,12 +587,15 @@ export const SkillsPage = forwardRef<SkillsPageHandle, SkillsPageProps>(
               /* ===== skills.sh 模式 ===== */
               <>
                 {searchingSkillsSh ? (
-                  <div className="flex items-center justify-center h-64">
-                    <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+                  <StatusRegion className="flex items-center justify-center h-64">
+                    <Loader2
+                      aria-hidden="true"
+                      className="h-8 w-8 animate-spin text-muted-foreground"
+                    />
                     <span className="ml-3 text-sm text-muted-foreground">
                       {t("skills.skillssh.loading")}
                     </span>
-                  </div>
+                  </StatusRegion>
                 ) : skillsShQuery.length < 2 ? (
                   <div className="flex flex-col items-center justify-center h-64 text-center">
                     <Search className="h-12 w-12 text-muted-foreground/30 mb-4" />
@@ -594,13 +604,13 @@ export const SkillsPage = forwardRef<SkillsPageHandle, SkillsPageProps>(
                     </p>
                   </div>
                 ) : accumulatedResults.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center h-48 text-center">
+                  <StatusRegion className="flex flex-col items-center justify-center h-48 text-center">
                     <p className="text-lg font-medium text-foreground">
                       {t("skills.skillssh.noResults", {
                         query: skillsShQuery,
                       })}
                     </p>
-                  </div>
+                  </StatusRegion>
                 ) : (
                   <>
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

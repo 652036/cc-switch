@@ -11,7 +11,7 @@ export function AgentsPanel({}: AgentsPanelProps) {
         <div className="w-20 h-20 rounded-full bg-white/5 flex items-center justify-center mb-4 animate-pulse-slow">
           <Bot className="w-10 h-10 text-muted-foreground" />
         </div>
-        <h3 className="text-xl font-semibold">Coming Soon</h3>
+        <h2 className="text-xl font-semibold">Coming Soon</h2>
         <p className="text-muted-foreground max-w-md">
           The Agents management feature is currently under development. Stay
           tuned for powerful autonomous capabilities.

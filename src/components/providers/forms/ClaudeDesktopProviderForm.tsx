@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Download, Loader2, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Form,
@@ -1162,6 +1162,7 @@ export function ClaudeDesktopProviderForm({
                               })
                             }
                             placeholder={labelPlaceholder}
+                            aria-label={`${roleLabel} ${t("claudeDesktop.displayName", { defaultValue: "Display Name" })}`}
                           />
                           <div className="flex gap-1">
                             <Input
@@ -1172,6 +1173,7 @@ export function ClaudeDesktopProviderForm({
                                 })
                               }
                               placeholder={modelPlaceholder}
+                              aria-label={`${roleLabel} ${t("claudeDesktop.targetModel", { defaultValue: "Model" })}`}
                               className="flex-1"
                             />
                             {fetchedModels.length > 0 && (
@@ -1254,6 +1256,12 @@ export function ClaudeDesktopProviderForm({
                                 })
                               }
                               placeholder="claude-sonnet-4-6"
+                              aria-label={t(
+                                "claudeDesktop.directModelListTitle",
+                                {
+                                  defaultValue: "模型列表",
+                                },
+                              )}
                               className="flex-1"
                             />
                             {fetchedModels.length > 0 && (
@@ -1278,10 +1286,9 @@ export function ClaudeDesktopProviderForm({
                               defaultValue: "1M",
                             })}
                           </label>
-                          <Button
-                            type="button"
+                          <IconButton
                             variant="ghost"
-                            size="icon"
+                            label={t("common.delete")}
                             onClick={() =>
                               setRoutes((current) =>
                                 current.filter((_, i) => i !== index),
@@ -1289,7 +1296,7 @@ export function ClaudeDesktopProviderForm({
                             }
                           >
                             <Trash2 className="h-4 w-4" />
-                          </Button>
+                          </IconButton>
                         </div>
                       ))}
                     </div>

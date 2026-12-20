@@ -3,7 +3,8 @@
 //! Handles importing provider configurations via ccswitch:// URLs.
 
 use super::utils::{
-    decode_base64_param, infer_homepage_from_endpoint, validate_endpoint_urls, validate_url,
+    decode_base64_param, infer_homepage_from_endpoint, validate_endpoint_urls,
+    validate_no_control_chars, validate_url,
 };
 use super::DeepLinkImportRequest;
 use crate::error::AppError;
@@ -63,6 +64,7 @@ pub fn import_provider_from_deeplink_with_activation(
             "API key cannot be empty".to_string(),
         ));
     }
+    validate_no_control_chars(api_key, "apiKey")?;
 
     // Get endpoint: supports comma-separated multiple URLs (first is primary)
     let endpoint_str = merged_request.endpoint.as_ref().ok_or_else(|| {
@@ -95,12 +97,25 @@ pub fn import_provider_from_deeplink_with_activation(
             "Homepage cannot be empty".to_string(),
         ));
     }
+    validate_no_control_chars(homepage, "homepage")?;
     validate_url(homepage.trim(), "homepage")?;
 
     let name = merged_request
         .name
         .clone()
         .ok_or_else(|| AppError::InvalidInput("Missing 'name' field for provider".to_string()))?;
+    validate_no_control_chars(&name, "name")?;
+
+    for (field, value) in [
+        ("model", merged_request.model.as_deref()),
+        ("haikuModel", merged_request.haiku_model.as_deref()),
+        ("sonnetModel", merged_request.sonnet_model.as_deref()),
+        ("opusModel", merged_request.opus_model.as_deref()),
+    ] {
+        if let Some(v) = value {
+            validate_no_control_chars(v, field)?;
+        }
+    }
 
     // Parse app type
     let app_type = AppType::from_str(&app_str)
@@ -108,6 +123,10 @@ pub fn import_provider_from_deeplink_with_activation(
 
     // Build provider configuration based on app type
     let mut provider = build_provider_from_request(&app_type, &merged_request)?;
+
+    if matches!(app_type, AppType::Gemini) {
+        crate::gemini_config::validate_gemini_settings(&provider.settings_config)?;
+    }
 
     // Generate a unique ID for the provider using timestamp + sanitized name
     let timestamp = chrono::Utc::now().timestamp_millis();
@@ -299,6 +318,7 @@ fn build_provider_meta(request: &DeepLinkImportRequest) -> Result<Option<Provide
         secret_access_key: None,
         team_organization_id: None,
         team_project_id: None,
+        allow_local_network: false,
     };
 
     Ok(Some(ProviderMeta {
@@ -687,6 +707,7 @@ pub fn parse_and_merge_config(
         }
     }
     if let Some(ref hp) = merged.homepage {
+        validate_no_control_chars(hp, "homepage")?;
         let trimmed = hp.trim();
         if !trimmed.is_empty() {
             validate_url(trimmed, "homepage")?;

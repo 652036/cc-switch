@@ -1,3 +1,4 @@
+import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { ProviderHealthStatus } from "@/types/proxy";
 import { useTranslation } from "react-i18next";
@@ -26,28 +27,24 @@ export function ProviderHealthBadge({
         labelKey: "health.operational",
         labelFallback: "正常",
         status: ProviderHealthStatus.Healthy,
-        color: "bg-green-500",
-        // 使用更深/柔和的背景色，去除可能的白色内容感
-        bgColor: "bg-green-500/10",
-        textColor: "text-green-600 dark:text-green-400",
+        variant: "success" as const,
+        dotColor: "bg-status-success",
       };
     } else if (isHealthy !== false) {
       return {
         labelKey: "health.degraded",
         labelFallback: "降级",
         status: ProviderHealthStatus.Degraded,
-        color: "bg-yellow-500",
-        bgColor: "bg-yellow-500/10",
-        textColor: "text-yellow-600 dark:text-yellow-400",
+        variant: "warning" as const,
+        dotColor: "bg-status-warning",
       };
     } else {
       return {
         labelKey: "health.circuitOpen",
         labelFallback: "熔断",
         status: ProviderHealthStatus.Failed,
-        color: "bg-red-500",
-        bgColor: "bg-red-500/10",
-        textColor: "text-red-600 dark:text-red-400",
+        variant: "danger" as const,
+        dotColor: "bg-status-danger",
       };
     }
   };
@@ -58,20 +55,19 @@ export function ProviderHealthBadge({
   });
 
   return (
-    <div
-      className={cn(
-        "inline-flex items-center gap-1.5 px-2 py-1 rounded-full text-xs font-medium",
-        statusConfig.bgColor,
-        statusConfig.textColor,
-        className,
-      )}
+    <Badge
+      variant={statusConfig.variant}
+      className={cn("gap-1.5 px-2 py-1 font-medium", className)}
       title={t("health.consecutiveFailures", {
         count: consecutiveFailures,
         defaultValue: `连续失败 ${consecutiveFailures} 次`,
       })}
     >
-      <div className={cn("w-2 h-2 rounded-full", statusConfig.color)} />
+      <div
+        aria-hidden="true"
+        className={cn("w-2 h-2 rounded-full", statusConfig.dotColor)}
+      />
       <span>{label}</span>
-    </div>
+    </Badge>
   );
 }

@@ -10,7 +10,8 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Plus, Trash2, Loader2, Info, AlertTriangle } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { IconButton } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
@@ -133,9 +134,9 @@ export function FailoverQueueManager({
               })}
             </span>
             {isFailoverEnabled && (
-              <span className="px-2 py-0.5 text-xs rounded-full bg-emerald-500/20 text-emerald-600 dark:text-emerald-400">
+              <Badge variant="success" className="px-2 py-0.5 font-normal">
                 {t("common.enabled", { defaultValue: "已开启" })}
-              </span>
+              </Badge>
             )}
           </div>
           <p className="text-xs text-muted-foreground">
@@ -205,18 +206,20 @@ export function FailoverQueueManager({
             )}
           </SelectContent>
         </Select>
-        <Button
+        <IconButton
           onClick={handleAddProvider}
           disabled={disabled || !selectedProviderId || addToQueue.isPending}
-          size="icon"
           variant="outline"
+          label={t("proxy.failoverQueue.addProvider", {
+            defaultValue: "Add provider to failover queue",
+          })}
         >
           {addToQueue.isPending ? (
             <Loader2 className="h-4 w-4 animate-spin" />
           ) : (
             <Plus className="h-4 w-4" />
           )}
-        </Button>
+        </IconButton>
       </div>
 
       {/* 队列列表 */}
@@ -298,20 +301,19 @@ function QueueItem({
       </div>
 
       {/* 删除按钮 */}
-      <Button
+      <IconButton
         variant="ghost"
-        size="icon"
         className="h-8 w-8 text-muted-foreground hover:text-destructive"
         onClick={() => onRemove(item.providerId)}
         disabled={disabled || isRemoving}
-        aria-label={t("common.delete", "删除")}
+        label={t("common.delete", "删除")}
       >
         {isRemoving ? (
           <Loader2 className="h-4 w-4 animate-spin" />
         ) : (
           <Trash2 className="h-4 w-4" />
         )}
-      </Button>
+      </IconButton>
     </div>
   );
 }

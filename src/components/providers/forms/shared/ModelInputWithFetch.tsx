@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Download, Loader2 } from "lucide-react";
 import type { FetchedModel } from "@/lib/api/model-fetch";
@@ -10,6 +10,7 @@ interface ModelInputWithFetchProps {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
+  ariaLabel?: string;
   fetchedModels: FetchedModel[];
   isLoading: boolean;
   /** 传入时显示获取按钮；不传时只在有数据后显示下拉 */
@@ -21,6 +22,7 @@ export function ModelInputWithFetch({
   value,
   onChange,
   placeholder,
+  ariaLabel,
   fetchedModels,
   isLoading,
   onFetch,
@@ -37,6 +39,7 @@ export function ModelInputWithFetch({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
+          aria-label={ariaLabel}
           autoComplete="off"
           className="flex-1"
         />
@@ -55,12 +58,18 @@ export function ModelInputWithFetch({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
+          aria-label={ariaLabel}
           autoComplete="off"
           className="flex-1"
         />
-        <Button variant="outline" size="icon" className="shrink-0" disabled>
+        <IconButton
+          variant="outline"
+          className="shrink-0"
+          label={t("common.loading")}
+          disabled
+        >
           <Loader2 className="h-4 w-4 animate-spin" />
-        </Button>
+        </IconButton>
       </div>
     );
   }
@@ -75,19 +84,19 @@ export function ModelInputWithFetch({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
+          aria-label={ariaLabel}
           autoComplete="off"
           className="flex-1"
         />
-        <Button
+        <IconButton
           variant="outline"
-          size="icon"
           className="shrink-0"
-          type="button"
           onClick={onFetch}
+          label={t("providerForm.fetchModels")}
           title={t("providerForm.fetchModels")}
         >
           <Download className="h-4 w-4" />
-        </Button>
+        </IconButton>
       </div>
     );
   }
@@ -100,6 +109,7 @@ export function ModelInputWithFetch({
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
+      aria-label={ariaLabel}
       autoComplete="off"
     />
   );

@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { useOpenClawEnv, useSaveOpenClawEnv } from "@/hooks/useOpenClaw";
 import { extractErrorMessage } from "@/utils/errorUtils";
 import { Button } from "@/components/ui/button";
+import { StatusRegion } from "@/components/ui/status-region";
 import JsonEditor from "@/components/JsonEditor";
 import { parseOpenClawEnvEditorValue } from "./utils";
 
@@ -69,9 +70,9 @@ const EnvPanel: React.FC = () => {
   if (isLoading) {
     return (
       <div className="px-6 pt-4 pb-8 flex items-center justify-center min-h-[200px]">
-        <div className="text-sm text-muted-foreground">
+        <StatusRegion className="text-sm text-muted-foreground">
           {t("common.loading")}
-        </div>
+        </StatusRegion>
       </div>
     );
   }
@@ -89,6 +90,7 @@ const EnvPanel: React.FC = () => {
       </p>
 
       <JsonEditor
+        ariaLabel={t("openclaw.env.title")}
         value={editorValue}
         onChange={setEditorValue}
         darkMode={isDarkMode}

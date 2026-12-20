@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { Switch } from "@/components/ui/switch";
-import { Label } from "@/components/ui/label";
+import { LabeledSwitchRow } from "@/components/ui/accessible-field";
 import {
   settingsApi,
   type RectifierConfig,
@@ -65,83 +64,66 @@ export function RectifierConfigPanel() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div className="space-y-0.5">
-          <Label>{t("settings.advanced.rectifier.enabled")}</Label>
-          <p className="text-xs text-muted-foreground">
-            {t("settings.advanced.rectifier.enabledDescription")}
-          </p>
-        </div>
-        <Switch
-          checked={config.enabled}
-          onCheckedChange={(checked) => handleChange({ enabled: checked })}
-        />
-      </div>
+      <LabeledSwitchRow
+        label={t("settings.advanced.rectifier.enabled")}
+        description={t("settings.advanced.rectifier.enabledDescription")}
+        checked={config.enabled}
+        onCheckedChange={(checked) => handleChange({ enabled: checked })}
+        className="border-0 p-0 rounded-none"
+      />
 
       <div className="space-y-4">
         <h4 className="text-sm font-medium text-muted-foreground">
           {t("settings.advanced.rectifier.requestGroup")}
         </h4>
-        <div className="flex items-center justify-between pl-4">
-          <div className="space-y-0.5">
-            <Label>{t("settings.advanced.rectifier.thinkingSignature")}</Label>
-            <p className="text-xs text-muted-foreground">
-              {t("settings.advanced.rectifier.thinkingSignatureDescription")}
-            </p>
-          </div>
-          <Switch
-            checked={config.requestThinkingSignature}
-            disabled={!config.enabled}
-            onCheckedChange={(checked) =>
-              handleChange({ requestThinkingSignature: checked })
-            }
-          />
-        </div>
-        <div className="flex items-center justify-between pl-4">
-          <div className="space-y-0.5">
-            <Label>{t("settings.advanced.rectifier.thinkingBudget")}</Label>
-            <p className="text-xs text-muted-foreground">
-              {t("settings.advanced.rectifier.thinkingBudgetDescription")}
-            </p>
-          </div>
-          <Switch
-            checked={config.requestThinkingBudget}
-            disabled={!config.enabled}
-            onCheckedChange={(checked) =>
-              handleChange({ requestThinkingBudget: checked })
-            }
-          />
-        </div>
-        <div className="flex items-center justify-between pl-4">
-          <div className="space-y-0.5">
-            <Label>{t("settings.advanced.rectifier.mediaFallback")}</Label>
-            <p className="text-xs text-muted-foreground">
-              {t("settings.advanced.rectifier.mediaFallbackDescription")}
-            </p>
-          </div>
-          <Switch
-            checked={config.requestMediaFallback}
-            disabled={!config.enabled}
-            onCheckedChange={(checked) =>
-              handleChange({ requestMediaFallback: checked })
-            }
-          />
-        </div>
-        <div className="flex items-center justify-between pl-8">
-          <div className="space-y-0.5">
-            <Label>{t("settings.advanced.rectifier.mediaHeuristic")}</Label>
-            <p className="text-xs text-muted-foreground">
-              {t("settings.advanced.rectifier.mediaHeuristicDescription")}
-            </p>
-          </div>
-          <Switch
-            checked={config.requestMediaHeuristic}
-            disabled={!config.enabled || !config.requestMediaFallback}
-            onCheckedChange={(checked) =>
-              handleChange({ requestMediaHeuristic: checked })
-            }
-          />
-        </div>
+        <LabeledSwitchRow
+          label={t("settings.advanced.rectifier.thinkingSignature")}
+          description={t(
+            "settings.advanced.rectifier.thinkingSignatureDescription",
+          )}
+          checked={config.requestThinkingSignature}
+          disabled={!config.enabled}
+          onCheckedChange={(checked) =>
+            handleChange({ requestThinkingSignature: checked })
+          }
+          className="border-0 p-0 rounded-none pl-4"
+        />
+        <LabeledSwitchRow
+          label={t("settings.advanced.rectifier.thinkingBudget")}
+          description={t(
+            "settings.advanced.rectifier.thinkingBudgetDescription",
+          )}
+          checked={config.requestThinkingBudget}
+          disabled={!config.enabled}
+          onCheckedChange={(checked) =>
+            handleChange({ requestThinkingBudget: checked })
+          }
+          className="border-0 p-0 rounded-none pl-4"
+        />
+        <LabeledSwitchRow
+          label={t("settings.advanced.rectifier.mediaFallback")}
+          description={t(
+            "settings.advanced.rectifier.mediaFallbackDescription",
+          )}
+          checked={config.requestMediaFallback}
+          disabled={!config.enabled}
+          onCheckedChange={(checked) =>
+            handleChange({ requestMediaFallback: checked })
+          }
+          className="border-0 p-0 rounded-none pl-4"
+        />
+        <LabeledSwitchRow
+          label={t("settings.advanced.rectifier.mediaHeuristic")}
+          description={t(
+            "settings.advanced.rectifier.mediaHeuristicDescription",
+          )}
+          checked={config.requestMediaHeuristic}
+          disabled={!config.enabled || !config.requestMediaFallback}
+          onCheckedChange={(checked) =>
+            handleChange({ requestMediaHeuristic: checked })
+          }
+          className="border-0 p-0 rounded-none pl-8"
+        />
       </div>
 
       <div className="border-t pt-6 mt-6">
@@ -155,54 +137,41 @@ export function RectifierConfigPanel() {
         </div>
 
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="space-y-0.5">
-              <Label>{t("settings.advanced.optimizer.enabled")}</Label>
-            </div>
-            <Switch
-              checked={optimizerConfig.enabled}
-              onCheckedChange={(checked) =>
-                handleOptimizerChange({ enabled: checked })
-              }
-            />
-          </div>
+          <LabeledSwitchRow
+            label={t("settings.advanced.optimizer.enabled")}
+            checked={optimizerConfig.enabled}
+            onCheckedChange={(checked) =>
+              handleOptimizerChange({ enabled: checked })
+            }
+            className="border-0 p-0 rounded-none"
+          />
 
           <div className="space-y-4 pl-4">
-            <div className="flex items-center justify-between">
-              <div className="space-y-0.5">
-                <Label>
-                  {t("settings.advanced.optimizer.thinkingOptimizer")}
-                </Label>
-                <p className="text-xs text-muted-foreground">
-                  {t(
-                    "settings.advanced.optimizer.thinkingOptimizerDescription",
-                  )}
-                </p>
-              </div>
-              <Switch
-                checked={optimizerConfig.thinkingOptimizer}
-                disabled={!optimizerConfig.enabled}
-                onCheckedChange={(checked) =>
-                  handleOptimizerChange({ thinkingOptimizer: checked })
-                }
-              />
-            </div>
+            <LabeledSwitchRow
+              label={t("settings.advanced.optimizer.thinkingOptimizer")}
+              description={t(
+                "settings.advanced.optimizer.thinkingOptimizerDescription",
+              )}
+              checked={optimizerConfig.thinkingOptimizer}
+              disabled={!optimizerConfig.enabled}
+              onCheckedChange={(checked) =>
+                handleOptimizerChange({ thinkingOptimizer: checked })
+              }
+              className="border-0 p-0 rounded-none"
+            />
 
-            <div className="flex items-center justify-between">
-              <div className="space-y-0.5">
-                <Label>{t("settings.advanced.optimizer.cacheInjection")}</Label>
-                <p className="text-xs text-muted-foreground">
-                  {t("settings.advanced.optimizer.cacheInjectionDescription")}
-                </p>
-              </div>
-              <Switch
-                checked={optimizerConfig.cacheInjection}
-                disabled={!optimizerConfig.enabled}
-                onCheckedChange={(checked) =>
-                  handleOptimizerChange({ cacheInjection: checked })
-                }
-              />
-            </div>
+            <LabeledSwitchRow
+              label={t("settings.advanced.optimizer.cacheInjection")}
+              description={t(
+                "settings.advanced.optimizer.cacheInjectionDescription",
+              )}
+              checked={optimizerConfig.cacheInjection}
+              disabled={!optimizerConfig.enabled}
+              onCheckedChange={(checked) =>
+                handleOptimizerChange({ cacheInjection: checked })
+              }
+              className="border-0 p-0 rounded-none"
+            />
           </div>
         </div>
       </div>

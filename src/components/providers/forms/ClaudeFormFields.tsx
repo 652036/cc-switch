@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import {
   Collapsible,
   CollapsibleContent,
@@ -465,6 +465,7 @@ export function ClaudeFormFields({
     field: ClaudeModelEnvField,
     placeholder?: string,
     onValueChange?: (value: string) => void,
+    ariaLabel?: string,
   ) => {
     const updateValue =
       onValueChange ?? ((next: string) => onModelChange(field, next));
@@ -476,6 +477,7 @@ export function ClaudeFormFields({
           value={value}
           onChange={updateValue}
           placeholder={placeholder}
+          ariaLabel={ariaLabel}
           fetchedModels={codexOauthModels}
           isLoading={codexOauthModelsLoading}
         />
@@ -489,6 +491,7 @@ export function ClaudeFormFields({
           value={value}
           onChange={updateValue}
           placeholder={placeholder}
+          ariaLabel={ariaLabel}
           fetchedModels={xaiOauthModels}
           isLoading={xaiOauthModelsLoading}
         />
@@ -510,6 +513,7 @@ export function ClaudeFormFields({
             value={value}
             onChange={(e) => updateValue(e.target.value)}
             placeholder={placeholder}
+            aria-label={ariaLabel}
             autoComplete="off"
             className="flex-1"
           />
@@ -527,12 +531,18 @@ export function ClaudeFormFields({
             value={value}
             onChange={(e) => updateValue(e.target.value)}
             placeholder={placeholder}
+            aria-label={ariaLabel}
             autoComplete="off"
             className="flex-1"
           />
-          <Button variant="outline" size="icon" className="shrink-0" disabled>
+          <IconButton
+            variant="outline"
+            className="shrink-0"
+            label={t("common.loading")}
+            disabled
+          >
             <Loader2 className="h-4 w-4 animate-spin" />
-          </Button>
+          </IconButton>
         </div>
       );
     }
@@ -545,6 +555,7 @@ export function ClaudeFormFields({
           value={value}
           onChange={(e) => updateValue(e.target.value)}
           placeholder={placeholder}
+          aria-label={ariaLabel}
           autoComplete="off"
         />
       );
@@ -557,6 +568,7 @@ export function ClaudeFormFields({
         value={value}
         onChange={updateValue}
         placeholder={placeholder}
+        ariaLabel={ariaLabel}
         fetchedModels={fetchedModels}
         isLoading={isFetchingModels}
       />
@@ -1021,6 +1033,7 @@ export function ClaudeFormFields({
                             defaultValue: "例如 DeepSeek V4 Pro",
                           })
                         }
+                        aria-label={`${row.label} ${t("providerForm.modelDisplayNameLabel", { defaultValue: "Display Name" })}`}
                         autoComplete="off"
                       />
                     ) : (
@@ -1042,6 +1055,7 @@ export function ClaudeFormFields({
                             ? setClaudeOneMMarker(value, usesOneM)
                             : stripClaudeOneMMarker(value),
                         ),
+                      `${row.label} ${t("providerForm.requestModelLabel", { defaultValue: "Request Model" })}`,
                     )}
                     {row.supportsOneM && (
                       <label className="flex h-9 items-center gap-2 text-sm text-muted-foreground">

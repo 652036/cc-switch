@@ -15,7 +15,7 @@ import type { OpenClawProviderConfig, Provider } from "@/types";
 import type { AppId } from "@/lib/api";
 import { authApi } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { IconButton } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { ProviderActions } from "@/components/providers/ProviderActions";
 import { ProviderIcon } from "@/components/ProviderIcon";
 import UsageFooter from "@/components/UsageFooter";
@@ -433,7 +433,7 @@ export function ProviderCard({
 
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex flex-wrap items-center gap-2 min-h-7">
-              <h3
+              <h2
                 className={cn(
                   "text-base font-semibold leading-none",
                   codexOfficialIdentity && "min-w-0 flex-1 truncate",
@@ -441,7 +441,7 @@ export function ProviderCard({
                 title={codexOfficialIdentity ? provider.name : undefined}
               >
                 {provider.name}
-              </h3>
+              </h2>
 
               {isOmo && (
                 <span className="inline-flex items-center rounded-md bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:bg-violet-900/40 dark:text-violet-300">
@@ -589,20 +589,22 @@ export function ProviderCard({
                 )}
               </div>
             ) : displayUrl ? (
-              <button
+              <Button
                 type="button"
+                variant={isClickableUrl ? "link" : "ghost"}
+                size="xs"
                 onClick={handleOpenWebsite}
                 className={cn(
-                  "inline-flex max-w-full items-center overflow-hidden text-left text-sm",
+                  "inline-flex max-w-full items-center overflow-hidden text-left text-sm h-auto justify-start px-0 py-0.5 font-normal",
                   isClickableUrl
-                    ? "text-blue-500 transition-colors hover:underline dark:text-blue-400 cursor-pointer"
-                    : "text-muted-foreground cursor-default",
+                    ? "cursor-pointer"
+                    : "text-muted-foreground cursor-default disabled:opacity-100 hover:bg-transparent hover:text-muted-foreground",
                 )}
                 title={displayUrl}
                 disabled={!isClickableUrl}
               >
                 <span className="min-w-0 truncate">{displayUrl}</span>
-              </button>
+              </Button>
             ) : null}
           </div>
         </div>
@@ -669,6 +671,7 @@ export function ProviderCard({
               {hasMultiplePlans && (
                 <IconButton
                   variant="ghost"
+                  size="icon-xs"
                   onClick={(e) => {
                     e.stopPropagation();
                     setIsExpanded(!isExpanded);
@@ -684,7 +687,7 @@ export function ProviderCard({
                       ? t("usage.collapse", { defaultValue: "收起" })
                       : t("usage.expand", { defaultValue: "展开" })
                   }
-                  className="h-auto w-auto p-1 rounded hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors text-gray-500 dark:text-gray-400 flex-shrink-0"
+                  className="rounded hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors text-gray-500 dark:text-gray-400 flex-shrink-0"
                 >
                   {isExpanded ? (
                     <ChevronUp size={14} />

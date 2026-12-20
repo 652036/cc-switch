@@ -1,6 +1,6 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
@@ -283,6 +283,10 @@ export const CopilotAuthSection: React.FC<CopilotAuthSectionProps> = ({
                 "copilot.enterpriseDomainPlaceholder",
                 "例如：company.ghe.com",
               )}
+              aria-label={t(
+                "copilot.enterpriseDomainPlaceholder",
+                "例如：company.ghe.com",
+              )}
               value={enterpriseDomain}
               onChange={(e) => setEnterpriseDomain(e.target.value)}
             />
@@ -364,17 +368,16 @@ export const CopilotAuthSection: React.FC<CopilotAuthSectionProps> = ({
                       {t("copilot.setAsDefault", "设为默认")}
                     </Button>
                   )}
-                  <Button
-                    type="button"
+                  <IconButton
                     variant="ghost"
-                    size="icon"
                     className="h-7 w-7 text-muted-foreground hover:text-red-500"
                     onClick={(e) => handleRemoveAccount(account.id, e)}
                     disabled={isRemovingAccount}
+                    label={t("copilot.removeAccount", "移除账号")}
                     title={t("copilot.removeAccount", "移除账号")}
                   >
                     <X className="h-4 w-4" />
-                  </Button>
+                  </IconButton>
                 </div>
               </div>
             ))}
@@ -438,11 +441,10 @@ export const CopilotAuthSection: React.FC<CopilotAuthSectionProps> = ({
               <code className="text-2xl font-mono font-bold tracking-wider bg-background px-4 py-2 rounded border">
                 {deviceCode.user_code}
               </code>
-              <Button
-                type="button"
-                size="icon"
+              <IconButton
                 variant="ghost"
                 onClick={copyUserCode}
+                label={t("copilot.copyCode", "复制代码")}
                 title={t("copilot.copyCode", "复制代码")}
               >
                 {copied ? (
@@ -450,7 +452,7 @@ export const CopilotAuthSection: React.FC<CopilotAuthSectionProps> = ({
                 ) : (
                   <Copy className="h-4 w-4" />
                 )}
-              </Button>
+              </IconButton>
             </div>
           </div>
 

@@ -78,6 +78,8 @@ export const CodexAuthSection: React.FC<CodexAuthSectionProps> = ({
       </label>
 
       <JsonEditor
+        id={htmlFor}
+        ariaLabel={label ?? t("codexConfig.authJson")}
         value={value}
         onChange={handleChange}
         placeholder={placeholder ?? t("codexConfig.authJsonPlaceholder")}
@@ -335,6 +337,7 @@ export const CodexConfigSection: React.FC<CodexConfigSectionProps> = ({
       </div>
 
       <JsonEditor
+        ariaLabel={t("codexConfig.configToml")}
         height="clamp(180px, 45vh, 480px)"
         value={localValue}
         onChange={handleLocalChange}

@@ -9,7 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import {
@@ -105,6 +105,7 @@ export function ProfileManageDialog({
                     <Input
                       value={editingName}
                       onChange={(e) => setEditingName(e.target.value)}
+                      aria-label={t("profiles.namePlaceholder")}
                       className="h-7 flex-1"
                       autoFocus
                       onKeyDown={(e) => {
@@ -112,44 +113,44 @@ export function ProfileManageDialog({
                         if (e.key === "Escape") cancelRename();
                       }}
                     />
-                    <Button
+                    <IconButton
                       variant="ghost"
-                      size="icon"
                       className="h-7 w-7"
+                      label={t("common.confirm")}
                       title={t("common.confirm")}
                       onClick={saveRename}
                       disabled={!editingName.trim() || updateMutation.isPending}
                     >
                       <Check className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button
+                    </IconButton>
+                    <IconButton
                       variant="ghost"
-                      size="icon"
                       className="h-7 w-7"
+                      label={t("common.cancel")}
                       title={t("common.cancel")}
                       onClick={cancelRename}
                     >
                       <X className="h-3.5 w-3.5" />
-                    </Button>
+                    </IconButton>
                   </>
                 ) : (
                   <>
                     <span className="flex-1 truncate text-sm">
                       {profile.name}
                     </span>
-                    <Button
+                    <IconButton
                       variant="ghost"
-                      size="icon"
                       className="h-7 w-7"
+                      label={t("profiles.rename")}
                       title={t("profiles.rename")}
                       onClick={() => startRename(profile.id, profile.name)}
                     >
                       <Pencil className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button
+                    </IconButton>
+                    <IconButton
                       variant="ghost"
-                      size="icon"
                       className="h-7 w-7"
+                      label={t("profiles.delete")}
                       title={t("profiles.delete")}
                       onClick={() =>
                         setConfirm({
@@ -159,7 +160,7 @@ export function ProfileManageDialog({
                       }
                     >
                       <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                    </Button>
+                    </IconButton>
                   </>
                 )}
               </div>

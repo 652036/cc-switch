@@ -43,7 +43,8 @@
     "auto": "自動",
     "enabled": "已啟用",
     "notSet": "未設定",
-    "skipToMainContent": "跳至主要內容"
+    "skipToMainContent": "跳至主要內容",
+    "viewNavigation": "檢視導覽"
   },
   "firstRunNotice": {
     "title": "歡迎使用 CC Switch",
@@ -196,7 +197,16 @@
     "duplicateLiveIdsLoadFailed": "讀取設定中的供應商識別碼失敗，請先修復設定後再試",
     "pageHeading": "{{app}} 供應商",
     "moveUp": "上移",
-    "moveDown": "下移"
+    "moveDown": "下移",
+    "dnd": {
+      "instructions": "按空白鍵或 Enter 鍵拾取可拖曳的供應商卡片，使用方向鍵移動，再次按空白鍵或 Enter 鍵放置，或按 Escape 鍵取消。",
+      "pickedUp": "已拾取供應商 {{name}}。",
+      "movedOver": "供應商 {{name}} 已移動到 {{target}} 上方。",
+      "movedOut": "供應商 {{name}} 已移出可放置區域。",
+      "droppedOver": "供應商 {{name}} 已放置到 {{target}} 位置。",
+      "dropped": "供應商 {{name}} 已放置。",
+      "cancelled": "已取消拖曳。供應商 {{name}} 已恢復原位。"
+    }
   },
   "claudeCode": {
     "needsRouting": "需要路由",
@@ -259,7 +269,9 @@
         "inactive": "開啟 Claude Desktop 本地路由，用於需要模型對應或格式轉換的供應商。目前設定位址：{{address}}:{{port}}"
       },
       "stopBlockedByTakeover": "其他應用正在使用代理接管。請先在設定中關閉對應應用接管，再停止本機路由。"
-    }
+    },
+    "displayName": "顯示名稱",
+    "targetModel": "目標模型"
   },
   "notifications": {
     "providerAdded": "供應商已新增",
@@ -479,6 +491,7 @@
     "import": "匯入",
     "importing": "匯入中...",
     "importSuccess": "匯入成功！",
+    "importQuarantineNotice": "匯入的供應商、MCP、提示詞、技能與用量腳本已隔離，請檢查後手動啟用。",
     "importFailed": "匯入失敗",
     "syncLiveFailed": "已匯入，但同步至目前供應商失敗，請手動重新選擇一次供應商。",
     "importPartialSuccess": "設定已匯入，但同步至目前供應商失敗。",
@@ -918,7 +931,10 @@
       "pricingSaveFailed": "儲存計費設定失敗：{{error}}",
       "pricingLoadFailed": "載入計費設定失敗：{{error}}",
       "defaultCostMultiplierRequired": "預設倍率不能為空",
-      "defaultCostMultiplierInvalid": "預設倍率格式不正確"
+      "defaultCostMultiplierInvalid": "預設倍率格式不正確",
+      "showPassword": "顯示密碼",
+      "hidePassword": "隱藏密碼",
+      "urlLabel": "代理網址"
     },
     "saveFailedGeneric": "儲存失敗，請重試"
   },
@@ -1480,7 +1496,8 @@
     "enterCode": "若瀏覽器未自動填入，請輸入：",
     "retry": "重試",
     "logoutAll": "移除所有 xAI 帳號",
-    "loginRequired": "請先登入 xAI 帳號"
+    "loginRequired": "請先登入 xAI 帳號",
+    "copyCode": "複製代碼"
   },
   "managedAuth": {
     "accountRemoved": "帳號已移除",
@@ -1511,7 +1528,8 @@
     "testUnavailable": "測速功能不可用",
     "noResult": "未回傳結果",
     "testFailed": "測速失敗：{{error}}",
-    "empty": "暫無端點"
+    "empty": "暫無端點",
+    "addEndpoint": "新增端點"
   },
   "providerAdvanced": {
     "pricingConfig": "計費設定",
@@ -1676,7 +1694,9 @@
     "modelExtraFieldKeyPlaceholder": "variants",
     "sdkOptions": "SDK 選項",
     "modelOptionKeyPlaceholder": "provider",
-    "modelOptionValuePlaceholder": "{\"order\": [\"baseten\"]}"
+    "modelOptionValuePlaceholder": "{\"order\": [\"baseten\"]}",
+    "addModelExtraField": "新增額外欄位",
+    "addModelOption": "新增選項"
   },
   "providerPreset": {
     "label": "預設供應商",
@@ -1916,7 +1936,13 @@
     "showChart": "檢視圖表",
     "trendTableCaption": "使用趨勢資料（{{range}}）",
     "dateColumn": "時間",
-    "noTrendData": "目前時間範圍內尚無使用資料。"
+    "noTrendData": "目前時間範圍內尚無使用資料。",
+    "previousMonth": "上個月",
+    "nextMonth": "下個月",
+    "dateInput": "日期",
+    "nextPage": "下一頁",
+    "previousPage": "上一頁",
+    "timeInput": "時間"
   },
   "usageScript": {
     "title": "設定用量查詢",
@@ -1968,6 +1994,8 @@
     "timeoutMustBeInteger": "逾時時間必須為整數，小數部分已忽略",
     "timeoutCannotBeNegative": "逾時時間不能為負數",
     "autoIntervalMinutes": "自動查詢間隔（分鐘，0 表示不自動查詢）",
+    "allowLocalNetwork": "允許存取本機網路 / HTTP",
+    "allowLocalNetworkHint": "允許此腳本存取 HTTP 及本機/區域網路位址（雲端中繼資料端點仍會被阻擋）。",
     "autoQueryInterval": "自動查詢間隔（分鐘）",
     "autoQueryIntervalHint": "0 表示不自動查詢，建議 5-60 分鐘",
     "intervalMustBeInteger": "自動查詢間隔必須為整數，小數部分已忽略",
@@ -2412,7 +2440,8 @@
       "legacyTimeoutDescription": "目前設定仍在使用 agents.defaults.timeout。儲存本頁面時會遷移為 timeoutSeconds。",
       "saveSuccess": "Agents 設定已儲存",
       "saveFailed": "儲存 Agents 設定失敗",
-      "loadFailed": "讀取 Agents 設定失敗"
+      "loadFailed": "讀取 Agents 設定失敗",
+      "removeFallback": "移除備援模型"
     },
     "health": {
       "title": "檢測到 OpenClaw 設定警告",
@@ -2690,7 +2719,8 @@
       "successSingle": "技能 {{name}} 已安裝",
       "successMultiple": "成功安裝 {{count}} 個技能",
       "noSkillsFound": "ZIP 檔案中未找到技能（需包含 SKILL.md 檔案）"
-    }
+    },
+    "viewDocs": "檢視文件"
   },
   "deeplink": {
     "confirmImport": "確認匯入供應商設定",
@@ -2726,6 +2756,7 @@
     "activateProvider": "匯入後啟用此供應商",
     "activateProviderDescription": "將其寫入應用程式的即時設定，或設為目前供應商。未勾選時僅儲存至 CC Switch。",
     "warning": "請確認以上資訊準確無誤後再匯入。匯入後可在供應商清單中編輯或刪除。",
+    "controlCharBlocked": "偵測到非法換行或控制字元（{{fields}}），已阻止匯入。",
     "parseError": "深層連結解析失敗",
     "importSuccess": "匯入成功",
     "importSuccessDescription": "供應商 \"{{name}}\" 已成功匯入",
@@ -2964,7 +2995,8 @@
       "removeFailed": "移除失敗",
       "reorderSuccess": "佇列順序已更新",
       "reorderFailed": "更新順序失敗",
-      "toggleFailed": "狀態更新失敗"
+      "toggleFailed": "狀態更新失敗",
+      "addProvider": "新增供應商至故障轉移佇列"
     },
     "autoFailover": {
       "info": "當故障轉移佇列中設定了多個供應商時，系統會在請求失敗時按優先順序依次嘗試。當某個供應商連續失敗達到閾值時，斷路器會打開並在一段時間內跳過該供應商。",
@@ -3253,7 +3285,8 @@
       "designer": "現代響應式設計、CSS / Tailwind 精通",
       "fixer": "程式碼實作、重構、測試、驗證",
       "council": "多模型共識代理，並行執行多個唯讀 councillor，再由 master 彙整最終答案。"
-    }
+    },
+    "advancedJsonLabel": "進階 JSON 設定"
   },
   "openclawConfig": {
     "defaultModel": {

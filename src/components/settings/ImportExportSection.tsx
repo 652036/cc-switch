@@ -8,6 +8,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { StatusRegion } from "@/components/ui/status-region";
 import { useTranslation } from "react-i18next";
 import type { ImportStatus } from "@/hooks/useImportExport";
 
@@ -145,26 +146,34 @@ function ImportStatusMessage({
 
   if (status === "importing") {
     return (
-      <div
+      <StatusRegion
+        politeness="polite"
         className={`${baseClass} border-blue-500/30 bg-blue-500/10 text-blue-600 dark:text-blue-400`}
       >
-        <Loader2 className="mt-0.5 h-5 w-5 flex-shrink-0 animate-spin" />
+        <Loader2
+          aria-hidden="true"
+          className="mt-0.5 h-5 w-5 flex-shrink-0 animate-spin"
+        />
         <div>
           <p className="font-semibold">{t("settings.importing")}</p>
           <p className="text-blue-600/80 dark:text-blue-400/80">
             {t("common.loading")}
           </p>
         </div>
-      </div>
+      </StatusRegion>
     );
   }
 
   if (status === "success") {
     return (
-      <div
+      <StatusRegion
+        politeness="polite"
         className={`${baseClass} border-green-500/30 bg-green-500/10 text-green-700 dark:text-green-400`}
       >
-        <CheckCircle2 className="mt-0.5 h-5 w-5 flex-shrink-0" />
+        <CheckCircle2
+          aria-hidden="true"
+          className="mt-0.5 h-5 w-5 flex-shrink-0"
+        />
         <div className="space-y-1.5">
           <p className="font-semibold">{t("settings.importSuccess")}</p>
           {backupId ? (
@@ -176,37 +185,45 @@ function ImportStatusMessage({
             {t("settings.autoReload")}
           </p>
         </div>
-      </div>
+      </StatusRegion>
     );
   }
 
   if (status === "partial-success") {
     return (
-      <div
+      <StatusRegion
+        politeness="polite"
         className={`${baseClass} border-yellow-500/30 bg-yellow-500/10 text-yellow-700 dark:text-yellow-400`}
       >
-        <AlertCircle className="mt-0.5 h-5 w-5 flex-shrink-0" />
+        <AlertCircle
+          aria-hidden="true"
+          className="mt-0.5 h-5 w-5 flex-shrink-0"
+        />
         <div className="space-y-1.5">
           <p className="font-semibold">{t("settings.importPartialSuccess")}</p>
           <p className="text-yellow-600/80 dark:text-yellow-400/80">
             {t("settings.importPartialHint")}
           </p>
         </div>
-      </div>
+      </StatusRegion>
     );
   }
 
   const message = errorMessage || t("settings.importFailed");
 
   return (
-    <div
+    <StatusRegion
+      politeness="assertive"
       className={`${baseClass} border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400`}
     >
-      <AlertCircle className="mt-0.5 h-5 w-5 flex-shrink-0" />
+      <AlertCircle
+        aria-hidden="true"
+        className="mt-0.5 h-5 w-5 flex-shrink-0"
+      />
       <div className="space-y-1.5">
         <p className="font-semibold">{t("settings.importFailed")}</p>
         <p className="text-red-600/80 dark:text-red-400/80">{message}</p>
       </div>
-    </div>
+    </StatusRegion>
   );
 }

@@ -192,7 +192,7 @@ fn test_validate_url_and_endpoints_reject_control_chars() {
     ] {
         let err = validate_url(bad, "endpoint").expect_err("control chars must be rejected");
         assert!(
-            err.to_string().contains("control characters"),
+            err.to_string().contains("control character"),
             "unexpected error for {bad:?}: {err}"
         );
         assert!(

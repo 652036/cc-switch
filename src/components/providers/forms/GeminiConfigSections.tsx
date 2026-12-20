@@ -95,6 +95,10 @@ export const GeminiEnvSection: React.FC<GeminiEnvSectionProps> = ({
       <JsonEditor
         value={value}
         onChange={handleChange}
+        ariaLabel={t("geminiConfig.envFile", {
+          defaultValue: "Gemini 环境变量 (.env)",
+        })}
+        ariaInvalid={Boolean(error)}
         placeholder={`GOOGLE_GEMINI_BASE_URL=https://your-api-endpoint.com/
 GEMINI_API_KEY=sk-your-api-key-here
 GEMINI_MODEL=gemini-3.6-flash`}
@@ -163,6 +167,10 @@ export const GeminiConfigSection: React.FC<GeminiConfigSectionProps> = ({
       </label>
 
       <JsonEditor
+        id="geminiConfig"
+        ariaLabel={t("geminiConfig.configJson", {
+          defaultValue: "配置文件 (config.json)",
+        })}
         value={value}
         onChange={onChange}
         placeholder={`{

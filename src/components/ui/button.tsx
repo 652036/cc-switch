@@ -16,7 +16,7 @@ const buttonVariants = cva(
           "bg-red-500 text-white hover:bg-red-600 dark:bg-red-600 dark:hover:bg-red-700",
         // 轮廓按钮
         outline:
-          "border border-border-default bg-background text-muted-foreground hover:bg-gray-100 hover:text-gray-900 hover:border-border-hover dark:hover:bg-gray-800 dark:hover:text-gray-100",
+          "border border-input bg-background text-muted-foreground hover:bg-gray-100 hover:text-gray-900 hover:border-border-hover dark:hover:bg-gray-800 dark:hover:text-gray-100",
         // 次按钮：灰色（对应旧版 secondary）
         secondary:
           "text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200",
@@ -24,15 +24,17 @@ const buttonVariants = cva(
         ghost:
           "text-gray-500 hover:text-gray-900 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-gray-100 dark:hover:bg-gray-800",
         // MCP 专属按钮：祖母绿
-        mcp: "bg-emerald-500 text-white hover:bg-emerald-600 dark:bg-emerald-600 dark:hover:bg-emerald-700",
+        mcp: "bg-emerald-700 text-white hover:bg-emerald-800 dark:bg-emerald-500 dark:text-gray-950 dark:hover:bg-emerald-400",
         // 链接按钮
         link: "text-blue-500 underline-offset-4 hover:underline dark:text-blue-400",
       },
       size: {
         default: "h-9 px-4 py-2",
         sm: "h-8 rounded-md px-3 text-xs",
+        xs: "min-h-6 min-w-6 rounded-md px-1.5 py-0.5 text-xs",
         lg: "h-10 rounded-md px-8",
         icon: "h-9 w-9 p-1.5",
+        "icon-xs": "h-6 w-6 min-h-6 min-w-6 p-0",
       },
     },
     defaultVariants: {
@@ -42,9 +44,14 @@ const buttonVariants = cva(
   },
 );
 
+type ButtonVariantProps = VariantProps<typeof buttonVariants>;
+type IconButtonSize = NonNullable<ButtonVariantProps["size"]>;
+type StandardButtonSize = Exclude<IconButtonSize, "icon" | "icon-xs">;
+
 export interface ButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement>,
-    VariantProps<typeof buttonVariants> {
+    Omit<ButtonVariantProps, "size"> {
+  size?: StandardButtonSize | null;
   asChild?: boolean;
 }
 
@@ -62,26 +69,50 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
 );
 Button.displayName = "Button";
 
-export interface IconButtonProps extends Omit<ButtonProps, "aria-label"> {
+export interface IconButtonProps
+  extends Omit<ButtonProps, "aria-label" | "size"> {
   label: string;
+  size?: IconButtonSize | null;
 }
 
 const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
-  ({ label, size = "icon", type = "button", children, ...props }, ref) => {
-    const decorativeChildren = React.Children.map(children, (child) => {
-      if (React.isValidElement(child) && child.type !== React.Fragment) {
-        return React.cloneElement(
-          child as React.ReactElement<Record<string, unknown>>,
-          { "aria-hidden": true },
-        );
-      }
-      return child;
-    });
+  (
+    {
+      label,
+      className,
+      variant,
+      size = "icon",
+      asChild = false,
+      type = "button",
+      children,
+      ...props
+    },
+    ref,
+  ) => {
+    const Comp = asChild ? Slot : "button";
+    // In slot mode, the child is the interactive control, not its icon.
+    const content = asChild
+      ? children
+      : React.Children.map(children, (child) => {
+          if (React.isValidElement(child) && child.type !== React.Fragment) {
+            return React.cloneElement(
+              child as React.ReactElement<Record<string, unknown>>,
+              { "aria-hidden": true },
+            );
+          }
+          return child;
+        });
 
     return (
-      <Button ref={ref} type={type} size={size} aria-label={label} {...props}>
-        {decorativeChildren}
-      </Button>
+      <Comp
+        ref={ref}
+        type={asChild ? undefined : type}
+        aria-label={label}
+        className={cn(buttonVariants({ variant, size, className }))}
+        {...props}
+      >
+        {content}
+      </Comp>
     );
   },
 );
