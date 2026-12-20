@@ -113,7 +113,7 @@ export function EnvWarningBanner({
     <>
       <div
         role="alert"
-        className="fixed top-0 left-0 right-0 z-[100] bg-yellow-50 dark:bg-yellow-950 border-b border-yellow-200 dark:border-yellow-900 shadow-lg animate-slide-down"
+        className="relative z-40 w-full shrink-0 bg-yellow-50 dark:bg-yellow-950 border-b border-yellow-200 dark:border-yellow-900 shadow-lg animate-slide-down"
       >
         <div className="container mx-auto px-4 py-3">
           <div className="flex items-start gap-3">
@@ -125,9 +125,9 @@ export function EnvWarningBanner({
             <div className="flex-1 min-w-0">
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-sm font-semibold text-yellow-900 dark:text-yellow-100">
+                  <p className="text-sm font-semibold text-yellow-900 dark:text-yellow-100">
                     {t("env.warning.title")}
-                  </h3>
+                  </p>
                   <p className="text-sm text-yellow-800 dark:text-yellow-200 mt-0.5">
                     {t("env.warning.description", { count: conflicts.length })}
                   </p>
@@ -188,7 +188,7 @@ export function EnvWarningBanner({
                     </label>
                   </div>
 
-                  <div className="max-h-96 overflow-y-auto space-y-2">
+                  <div className="max-h-[35vh] overflow-y-auto space-y-2">
                     {conflicts.map((conflict) => {
                       const key = `${conflict.varName}:${conflict.sourcePath}`;
                       return (

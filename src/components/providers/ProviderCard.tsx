@@ -15,7 +15,7 @@ import type { OpenClawProviderConfig, Provider } from "@/types";
 import type { AppId } from "@/lib/api";
 import { authApi } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { IconButton } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { ProviderActions } from "@/components/providers/ProviderActions";
 import { ProviderIcon } from "@/components/ProviderIcon";
 import UsageFooter from "@/components/UsageFooter";
@@ -595,20 +595,22 @@ export function ProviderCard({
                 )}
               </div>
             ) : displayUrl ? (
-              <button
+              <Button
                 type="button"
+                variant={isClickableUrl ? "link" : "ghost"}
+                size="xs"
                 onClick={handleOpenWebsite}
                 className={cn(
-                  "inline-flex max-w-full items-center overflow-hidden text-left text-sm",
+                  "inline-flex max-w-full items-center overflow-hidden text-left text-sm h-auto justify-start px-0 py-0.5 font-normal",
                   isClickableUrl
-                    ? "text-blue-500 transition-colors hover:underline dark:text-blue-400 cursor-pointer"
-                    : "text-muted-foreground cursor-default",
+                    ? "cursor-pointer"
+                    : "text-muted-foreground cursor-default disabled:opacity-100 hover:bg-transparent hover:text-muted-foreground",
                 )}
                 title={displayUrl}
                 disabled={!isClickableUrl}
               >
                 <span className="min-w-0 truncate">{displayUrl}</span>
-              </button>
+              </Button>
             ) : null}
           </div>
         </div>

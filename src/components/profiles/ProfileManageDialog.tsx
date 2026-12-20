@@ -105,6 +105,7 @@ export function ProfileManageDialog({
                     <Input
                       value={editingName}
                       onChange={(e) => setEditingName(e.target.value)}
+                      aria-label={t("profiles.namePlaceholder")}
                       className="h-7 flex-1"
                       autoFocus
                       onKeyDown={(e) => {

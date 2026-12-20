@@ -40,6 +40,50 @@ pub(crate) fn run_post_import_sync(app_state: &AppState) -> Result<(), AppError>
     }
 }
 
+/// Post-import sync for external SQL imports (local `.sql` file import, WebDAV
+/// download, and S3 download).
+///
+/// Clears device-local `current_provider_*` pointers in `settings` before
+/// syncing so an imported provider sharing an existing ID cannot silently
+/// overwrite live CLI configuration files until the user explicitly activates
+/// a provider. Fails closed if any pointer cannot be cleared so live CLI
+/// configurations are never overwritten with quarantined imported data.
+pub(crate) fn run_post_import_sync_for_sql_import(app_state: &AppState) -> Result<(), AppError> {
+    run_post_import_sync_for_sql_import_with(
+        |app_type| settings::set_current_provider(app_type, None),
+        || run_post_import_sync(app_state),
+    )
+}
+
+fn run_post_import_sync_for_sql_import_with<FClear, FSync>(
+    mut clear_current_provider: FClear,
+    run_sync: FSync,
+) -> Result<(), AppError>
+where
+    FClear: FnMut(&crate::app_config::AppType) -> Result<(), AppError>,
+    FSync: FnOnce() -> Result<(), AppError>,
+{
+    let mut clear_failures = Vec::new();
+    for app_type in crate::app_config::AppType::all() {
+        if let Err(error) = clear_current_provider(&app_type) {
+            log::error!(
+                "Failed to clear local current provider for {} after SQL import: {error}",
+                app_type.as_str()
+            );
+            clear_failures.push(format!("{}: {error}", app_type.as_str()));
+        }
+    }
+
+    if !clear_failures.is_empty() {
+        return Err(AppError::Message(format!(
+            "Failed to clear local current provider pointers before post-import sync (aborted to keep live configs untouched): {}",
+            clear_failures.join("; ")
+        )));
+    }
+
+    run_sync()
+}
+
 fn post_sync_warning<E: std::fmt::Display>(err: E) -> String {
     AppError::localized(
         "sync.post_operation_sync_failed",
@@ -118,6 +162,37 @@ mod tests {
         assert_eq!(
             updated.get("warning").and_then(|v| v.as_str()),
             Some("post sync warning")
+        );
+    }
+
+    #[test]
+    fn post_import_sync_for_sql_import_fails_closed_when_clearing_current_provider_fails() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let sync_called = AtomicBool::new(false);
+        let result = super::run_post_import_sync_for_sql_import_with(
+            |app_type| {
+                if app_type.as_str() == "claude" {
+                    Err(crate::error::AppError::Config(
+                        "settings.json read-only".to_string(),
+                    ))
+                } else {
+                    Ok(())
+                }
+            },
+            || {
+                sync_called.store(true, Ordering::SeqCst);
+                Ok(())
+            },
+        );
+
+        assert!(
+            result.is_err(),
+            "post-import sync must fail closed when clearing current provider fails"
+        );
+        assert!(
+            !sync_called.load(Ordering::SeqCst),
+            "live sync must not run when clearing current provider pointers failed"
         );
     }
 }
