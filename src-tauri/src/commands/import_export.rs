@@ -6,7 +6,8 @@ use tauri::State;
 use tauri_plugin_dialog::DialogExt;
 
 use crate::commands::sync_support::{
-    post_sync_warning_from_result, run_post_import_sync, success_payload_with_warning,
+    post_sync_warning_from_result, run_post_import_sync, run_post_import_sync_for_sql_import,
+    success_payload_with_warning,
 };
 use crate::database::backup::BackupEntry;
 use crate::database::Database;
@@ -65,8 +66,9 @@ pub async fn import_config_from_file(
                 let _skill_state_guard = skill_state_write_guard();
                 db.import_sql(&path_buf)?
             };
-            let warning =
-                post_sync_warning_from_result(Ok(run_post_import_sync(&app_state_for_sync)));
+            let warning = post_sync_warning_from_result(Ok(run_post_import_sync_for_sql_import(
+                &app_state_for_sync,
+            )));
             if let Some(msg) = warning.as_ref() {
                 log::warn!("[Import] post-import sync warning: {msg}");
             }

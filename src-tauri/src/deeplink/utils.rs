@@ -6,8 +6,20 @@ use crate::error::AppError;
 use base64::prelude::*;
 use url::Url;
 
+/// Reject CR (`\r`), LF (`\n`), and NUL (`\0`) control characters in single-line deep-link fields.
+pub fn validate_no_control_chars(value: &str, field_name: &str) -> Result<(), AppError> {
+    if value.contains(['\r', '\n', '\0']) {
+        return Err(AppError::InvalidInput(format!(
+            "Invalid control character in '{field_name}': CR, LF, and NUL are not allowed"
+        )));
+    }
+    Ok(())
+}
+
 /// Validate that a string is a valid HTTP(S) URL
 pub fn validate_url(url_str: &str, field_name: &str) -> Result<(), AppError> {
+    validate_no_control_chars(url_str, field_name)?;
+
     let url = Url::parse(url_str)
         .map_err(|e| AppError::InvalidInput(format!("Invalid URL for '{field_name}': {e}")))?;
 

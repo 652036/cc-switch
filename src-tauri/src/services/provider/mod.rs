@@ -281,6 +281,7 @@ mod tests {
             secret_access_key: Some("sk-test".to_string()),
             team_organization_id: None,
             team_project_id: None,
+            allow_local_network: false,
         }
     }
 
@@ -6373,6 +6374,7 @@ impl ProviderService {
         access_token: Option<&str>,
         user_id: Option<&str>,
         template_type: Option<&str>,
+        allow_local_network: Option<bool>,
     ) -> Result<UsageResult, AppError> {
         usage::test_usage_script(
             state,
@@ -6385,6 +6387,7 @@ impl ProviderService {
             access_token,
             user_id,
             template_type,
+            allow_local_network,
         )
         .await
     }

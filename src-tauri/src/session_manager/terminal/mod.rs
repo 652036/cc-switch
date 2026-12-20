@@ -564,6 +564,98 @@ pub(crate) fn shell_escape(value: &str) -> String {
     format!("'{}'", value.replace('\'', r"'\''"))
 }
 
+/// Target shell syntax for formatting a session resume command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ResumeShell {
+    #[cfg_attr(target_os = "windows", allow(dead_code))]
+    Posix,
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    WindowsCmd,
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    PowerShell,
+}
+
+fn current_resume_shell() -> ResumeShell {
+    #[cfg(target_os = "windows")]
+    {
+        match crate::settings::get_preferred_terminal().as_deref() {
+            Some("powershell") => ResumeShell::PowerShell,
+            _ => ResumeShell::WindowsCmd,
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        ResumeShell::Posix
+    }
+}
+
+/// Strict allowlist for arguments that are safe to emit unquoted across POSIX
+/// `sh`, Windows `cmd.exe`, and PowerShell (`^[A-Za-z0-9._-]+$`).
+fn is_safe_unquoted_resume_arg(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+fn quote_resume_arg_for_shell(value: &str, shell: ResumeShell) -> Option<String> {
+    if value.is_empty() || value.chars().any(|c| c.is_control()) {
+        return None;
+    }
+
+    if is_safe_unquoted_resume_arg(value) {
+        return Some(value.to_string());
+    }
+
+    match shell {
+        ResumeShell::Posix => Some(shell_escape(value)),
+        ResumeShell::PowerShell => Some(format!("'{}'", value.replace('\'', "''"))),
+        ResumeShell::WindowsCmd => {
+            // In interactive `cmd.exe`, `"` breaks out of double-quoted strings,
+            // `%VAR%` expands even inside quotes (and `%%` does not escape `%`
+            // interactively), and `!VAR!` expands under delayed expansion.
+            // Refuse to emit an unsafe command if any of those appear.
+            if value.contains(['"', '%', '!']) {
+                return None;
+            }
+            Some(format!("\"{value}\""))
+        }
+    }
+}
+
+/// Build a shell-safe resume command for a session manager provider using the
+/// current platform/preferred shell quoting rules.
+///
+/// Safe IDs matching `^[A-Za-z0-9._-]+$` are emitted unquoted so they work
+/// identically in POSIX `sh`, `cmd.exe`, and PowerShell. Other arguments (such
+/// as file paths in `pi --session` or unusual session IDs) are quoted using
+/// shell-appropriate syntax, and control characters (or unquotable `cmd.exe`
+/// metacharacters) are rejected with `None`.
+pub(crate) fn build_resume_command(
+    program: &str,
+    args: &[&str],
+    untrusted_arg: &str,
+) -> Option<String> {
+    build_resume_command_for_shell(program, args, untrusted_arg, current_resume_shell())
+}
+
+pub(crate) fn build_resume_command_for_shell(
+    program: &str,
+    args: &[&str],
+    untrusted_arg: &str,
+    shell: ResumeShell,
+) -> Option<String> {
+    let quoted_arg = quote_resume_arg_for_shell(untrusted_arg, shell)?;
+
+    let mut parts = Vec::with_capacity(args.len() + 2);
+    parts.push(program.to_string());
+    for arg in args {
+        parts.push((*arg).to_string());
+    }
+    parts.push(quoted_arg);
+    Some(parts.join(" "))
+}
+
 #[cfg(test)]
 fn escape_osascript(value: &str) -> String {
     value.replace('\\', "\\\\").replace('"', "\\\"")
@@ -763,5 +855,104 @@ mod tests {
         assert!(build_custom_command_args("claude", None, r#"my-term --cwd "{cwd}"#).is_err());
         assert!(build_custom_command_args("claude", None, "{command} --arg").is_err());
         assert!(build_custom_command_args("claude", None, "{cwd}/bin").is_err());
+    }
+
+    #[test]
+    fn build_resume_command_escapes_metacharacters_and_rejects_control_chars() {
+        // Safe allowlist IDs (`^[A-Za-z0-9._-]+$`) are emitted unquoted across all shells.
+        for shell in [
+            ResumeShell::Posix,
+            ResumeShell::WindowsCmd,
+            ResumeShell::PowerShell,
+        ] {
+            assert_eq!(
+                build_resume_command_for_shell("claude", &["--resume"], "abc-123_v1.0", shell),
+                Some("claude --resume abc-123_v1.0".to_string())
+            );
+        }
+
+        // POSIX shell quoting for non-allowlist IDs and paths.
+        assert_eq!(
+            build_resume_command_for_shell(
+                "codex",
+                &["resume"],
+                "id;$(touch /tmp/pwn)`id`'x'",
+                ResumeShell::Posix,
+            ),
+            Some("codex resume 'id;$(touch /tmp/pwn)`id`'\\''x'\\'''".to_string())
+        );
+
+        // PowerShell single-quote escaping doubles embedded single quotes (not `'\''`).
+        assert_eq!(
+            build_resume_command_for_shell(
+                "pi",
+                &["--session"],
+                r"C:\Users\O'Brien\sessions\my session.jsonl",
+                ResumeShell::PowerShell,
+            ),
+            Some(r"pi --session 'C:\Users\O''Brien\sessions\my session.jsonl'".to_string())
+        );
+        assert_eq!(
+            build_resume_command_for_shell(
+                "claude",
+                &["--resume"],
+                "id;$(calc)`id`'x'",
+                ResumeShell::PowerShell,
+            ),
+            Some("claude --resume 'id;$(calc)`id`''x'''".to_string())
+        );
+
+        // Windows cmd.exe uses double quotes for paths with spaces / `&`, and rejects `"`, `%`, `!`.
+        assert_eq!(
+            build_resume_command_for_shell(
+                "pi",
+                &["--session"],
+                r"C:\Users\Alice & Bob\sessions\s.jsonl",
+                ResumeShell::WindowsCmd,
+            ),
+            Some(r#"pi --session "C:\Users\Alice & Bob\sessions\s.jsonl""#.to_string())
+        );
+        assert_eq!(
+            build_resume_command_for_shell(
+                "claude",
+                &["--resume"],
+                r#"abc" & calc.exe"#,
+                ResumeShell::WindowsCmd,
+            ),
+            None
+        );
+        assert_eq!(
+            build_resume_command_for_shell(
+                "claude",
+                &["--resume"],
+                "%COMSPEC%",
+                ResumeShell::WindowsCmd,
+            ),
+            None
+        );
+        assert_eq!(
+            build_resume_command_for_shell(
+                "claude",
+                &["--resume"],
+                "!PATH!",
+                ResumeShell::WindowsCmd,
+            ),
+            None
+        );
+
+        // Empty and control characters are rejected on all shells.
+        assert_eq!(build_resume_command("claude", &["--resume"], ""), None);
+        assert_eq!(
+            build_resume_command("claude", &["--resume"], "abc\nid"),
+            None
+        );
+        assert_eq!(
+            build_resume_command("claude", &["--resume"], "abc\rid"),
+            None
+        );
+        assert_eq!(
+            build_resume_command("claude", &["--resume"], "abc\0id"),
+            None
+        );
     }
 }

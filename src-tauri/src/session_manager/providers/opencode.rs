@@ -149,7 +149,11 @@ fn scan_sessions_sqlite() -> Vec<SessionMeta> {
             created_at: Some(created),
             last_active_at: Some(updated),
             source_path: Some(format!("sqlite:{db_display}:{session_id}")),
-            resume_command: Some(format!("opencode -s {session_id}")),
+            resume_command: crate::session_manager::terminal::build_resume_command(
+                "opencode",
+                &["-s"],
+                &session_id,
+            ),
         });
     }
     sessions
@@ -473,7 +477,11 @@ fn parse_session(storage: &Path, path: &Path) -> Option<SessionMeta> {
         created_at,
         last_active_at: updated_at.or(created_at),
         source_path: Some(source_path),
-        resume_command: Some(format!("opencode -s {session_id}")),
+        resume_command: crate::session_manager::terminal::build_resume_command(
+            "opencode",
+            &["-s"],
+            &session_id,
+        ),
     })
 }
 
@@ -997,5 +1005,62 @@ mod tests {
         } else {
             std::env::remove_var("XDG_DATA_HOME");
         }
+    }
+
+    #[test]
+    #[allow(deprecated)] // set_var/remove_var deprecated since Rust 1.81; safe here under mutex
+    fn opencode_escapes_shell_metacharacters_in_sqlite_and_json_resume_commands() {
+        let _guard = opencode_env_lock().lock().expect("lock");
+        let temp = tempdir().expect("tempdir");
+        let original_xdg = std::env::var_os("XDG_DATA_HOME");
+        std::env::set_var("XDG_DATA_HOME", temp.path());
+
+        let malicious_id = "ses;$(touch /tmp/pwn)`id`'quote'";
+        let expected = crate::session_manager::terminal::build_resume_command(
+            "opencode",
+            &["-s"],
+            malicious_id,
+        );
+        assert!(expected.is_some());
+
+        let base_dir = temp.path().join("opencode");
+        std::fs::create_dir_all(&base_dir).expect("create base dir");
+        let db_path = base_dir.join("opencode.db");
+        let conn = Connection::open(&db_path).expect("open sqlite db");
+        create_sqlite_schema(&conn);
+        conn.execute(
+            "INSERT INTO session (id, title, directory, time_created, time_updated) VALUES (?1, ?2, ?3, ?4, ?5)",
+            (malicious_id, "Injected", "/tmp/project", 1000_i64, 2000_i64),
+        )
+        .expect("insert session");
+        drop(conn);
+
+        let sqlite_sessions = scan_sessions_sqlite();
+        if let Some(value) = original_xdg {
+            std::env::set_var("XDG_DATA_HOME", value);
+        } else {
+            std::env::remove_var("XDG_DATA_HOME");
+        }
+        assert_eq!(sqlite_sessions.len(), 1);
+        assert_eq!(sqlite_sessions[0].resume_command, expected);
+        #[cfg(not(target_os = "windows"))]
+        assert_eq!(
+            sqlite_sessions[0].resume_command.as_deref(),
+            Some("opencode -s 'ses;$(touch /tmp/pwn)`id`'\\''quote'\\'''")
+        );
+
+        let storage = temp.path().join("storage");
+        let json_path = storage.join("session").join("proj").join("ses.json");
+        std::fs::create_dir_all(json_path.parent().unwrap()).expect("mkdir");
+        std::fs::write(
+            &json_path,
+            format!(
+                r#"{{"id":"{malicious_id}","title":"Injected","directory":"/tmp/project","time":{{"created":1000,"updated":2000}}}}"#
+            ),
+        )
+        .expect("write json");
+
+        let json_meta = parse_session(&storage, &json_path).expect("parse json");
+        assert_eq!(json_meta.resume_command, expected);
     }
 }
