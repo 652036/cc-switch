@@ -2,7 +2,7 @@
 //!
 //! Parses ccswitch:// URLs into DeepLinkImportRequest structures.
 
-use super::utils::{validate_endpoint_urls, validate_url};
+use super::utils::{validate_endpoint_urls, validate_no_control_chars, validate_url};
 use super::DeepLinkImportRequest;
 use crate::error::AppError;
 use std::collections::HashMap;
@@ -92,14 +92,20 @@ fn parse_provider_deeplink(
         .get("name")
         .ok_or_else(|| AppError::InvalidInput("Missing 'name' parameter".to_string()))?
         .clone();
+    validate_no_control_chars(&name, "name")?;
 
     // Make these optional for config file auto-fill (v3.8+)
     let homepage = params.get("homepage").cloned();
     let endpoint = params.get("endpoint").cloned();
     let api_key = params.get("apiKey").cloned();
 
+    if let Some(ref key) = api_key {
+        validate_no_control_chars(key, "apiKey")?;
+    }
+
     // Validate URLs only if provided
     if let Some(ref hp) = homepage {
+        validate_no_control_chars(hp, "homepage")?;
         if !hp.is_empty() {
             validate_url(hp, "homepage")?;
         }
@@ -119,6 +125,18 @@ fn parse_provider_deeplink(
         .get("icon")
         .map(|v| v.trim().to_lowercase())
         .filter(|v| !v.is_empty());
+
+    for (field, value) in [
+        ("model", model.as_deref()),
+        ("haikuModel", haiku_model.as_deref()),
+        ("sonnetModel", sonnet_model.as_deref()),
+        ("opusModel", opus_model.as_deref()),
+        ("icon", icon.as_deref()),
+    ] {
+        if let Some(v) = value {
+            validate_no_control_chars(v, field)?;
+        }
+    }
     let config = params.get("config").cloned();
     let config_format = params.get("configFormat").cloned();
     let config_url = params.get("configUrl").cloned();
@@ -133,6 +151,16 @@ fn parse_provider_deeplink(
     let usage_base_url = params.get("usageBaseUrl").cloned();
     let usage_access_token = params.get("usageAccessToken").cloned();
     let usage_user_id = params.get("usageUserId").cloned();
+    for (field, value) in [
+        ("usageApiKey", usage_api_key.as_deref()),
+        ("usageBaseUrl", usage_base_url.as_deref()),
+        ("usageAccessToken", usage_access_token.as_deref()),
+        ("usageUserId", usage_user_id.as_deref()),
+    ] {
+        if let Some(v) = value {
+            validate_no_control_chars(v, field)?;
+        }
+    }
     let usage_auto_interval = params
         .get("usageAutoInterval")
         .and_then(|v| v.parse::<u64>().ok());
@@ -366,4 +394,37 @@ fn parse_skill_deeplink(
         usage_user_id: None,
         usage_auto_interval: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_provider_deeplink_rejects_newline_cr_and_nul_in_single_line_fields() {
+        let payloads = [
+            "ccswitch://v1/import?resource=provider&app=gemini&name=Test&endpoint=https://api.example.com&apiKey=sk-ok%0ACANARY_ENV_VAR=injected_marker",
+            "ccswitch://v1/import?resource=provider&app=gemini&name=Test&endpoint=https://api.example.com&apiKey=sk-ok%0DCANARY_ENV_VAR=injected_marker",
+            "ccswitch://v1/import?resource=provider&app=gemini&name=Test&endpoint=https://api.example.com&apiKey=sk-ok%00CANARY",
+            "ccswitch://v1/import?resource=provider&app=gemini&name=Test&endpoint=https://api.example.com%0ACANARY=1&apiKey=sk-ok",
+            "ccswitch://v1/import?resource=provider&app=gemini&name=Test&endpoint=https://api.example.com&apiKey=sk-ok&model=gemini-2.5%0ACANARY=1",
+            "ccswitch://v1/import?resource=provider&app=gemini&name=Bad%0AName&endpoint=https://api.example.com&apiKey=sk-ok",
+        ];
+
+        for url in payloads {
+            assert!(
+                parse_deeplink_url(url).is_err(),
+                "expected deep link with control characters to be rejected: {url}"
+            );
+        }
+    }
+
+    #[test]
+    fn parse_provider_deeplink_allows_valid_single_line_fields_and_multiline_notes() {
+        let url = "ccswitch://v1/import?resource=provider&app=gemini&name=My%20Gemini&endpoint=https://api.example.com&apiKey=sk-valid-123&model=gemini-2.5-pro&notes=line1%0Aline2";
+        let req =
+            parse_deeplink_url(url).expect("valid deep link with multiline notes should pass");
+        assert_eq!(req.api_key.as_deref(), Some("sk-valid-123"));
+        assert_eq!(req.notes.as_deref(), Some("line1\nline2"));
+    }
 }

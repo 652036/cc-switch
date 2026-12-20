@@ -858,7 +858,7 @@ export function AboutSection({ isPortable }: AboutSectionProps) {
       className="space-y-6"
     >
       <header className="space-y-1">
-        <h3 className="text-sm font-medium">{t("common.about")}</h3>
+        <h2 className="text-sm font-medium">{t("common.about")}</h2>
         <p className="text-xs text-muted-foreground">
           {t("settings.aboutHint")}
         </p>
@@ -875,9 +875,9 @@ export function AboutSection({ isPortable }: AboutSectionProps) {
             <div className="flex flex-col items-center gap-2">
               <div className="flex items-center gap-2">
                 <img src={appIcon} alt="CC Switch" className="h-5 w-5" />
-                <h4 className="text-lg font-semibold text-foreground">
+                <h3 className="text-lg font-semibold text-foreground">
                   CC Switch
-                </h4>
+                </h3>
               </div>
               <div className="flex items-center gap-2">
                 <Badge variant="outline" className="gap-1.5 bg-background/80">
@@ -993,7 +993,7 @@ export function AboutSection({ isPortable }: AboutSectionProps) {
 
       <div className="space-y-3">
         <div className="flex flex-col gap-2 px-1 sm:flex-row sm:items-center sm:justify-between">
-          <h3 className="text-sm font-medium">{t("settings.localEnvCheck")}</h3>
+          <h2 className="text-sm font-medium">{t("settings.localEnvCheck")}</h2>
           <div className="flex flex-wrap items-center gap-2">
             <Button
               size="sm"
@@ -1113,9 +1113,12 @@ export function AboutSection({ isPortable }: AboutSectionProps) {
                     <Loader2 className="mt-1 h-4 w-4 animate-spin text-muted-foreground" />
                   ) : tool?.version ? (
                     isOutdated ? (
-                      <span className="mt-1 shrink-0 rounded-full border border-yellow-500/20 bg-yellow-500/10 px-1.5 py-0.5 text-[10px] text-yellow-600 dark:text-yellow-400">
+                      <Badge
+                        variant="warning"
+                        className="mt-1 shrink-0 px-1.5 py-0.5 text-[10px] font-normal"
+                      >
                         {t("settings.updateAvailableShort")}
-                      </span>
+                      </Badge>
                     ) : (
                       <CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-green-500" />
                     )

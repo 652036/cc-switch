@@ -15,6 +15,13 @@ const badgeVariants = cva(
         destructive:
           "border-transparent bg-destructive text-destructive-foreground hover:bg-destructive/80",
         outline: "bg-background text-foreground",
+        success:
+          "border-status-success/20 bg-status-success-surface text-status-success forced-colors:border-[CanvasText]",
+        warning:
+          "border-status-warning/20 bg-status-warning-surface text-status-warning forced-colors:border-[CanvasText]",
+        danger:
+          "border-status-danger/20 bg-status-danger-surface text-status-danger forced-colors:border-[CanvasText]",
+        info: "border-status-info/20 bg-status-info-surface text-status-info forced-colors:border-[CanvasText]",
       },
     },
     defaultVariants: {

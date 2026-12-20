@@ -636,7 +636,9 @@ export function WebdavSyncSection({
     setActionState("downloading");
     try {
       await settingsApi.webdavSyncDownload();
-      toast.success(t("settings.webdavSync.downloadSuccess"));
+      toast.success(t("settings.webdavSync.downloadSuccess"), {
+        description: t("settings.importQuarantineNotice"),
+      });
       await queryClient.invalidateQueries();
     } catch (error) {
       toast.error(
@@ -847,7 +849,9 @@ export function WebdavSyncSection({
     setS3ActionState("downloading");
     try {
       await settingsApi.s3SyncDownload();
-      toast.success(t("settings.s3Sync.downloadSuccess"));
+      toast.success(t("settings.s3Sync.downloadSuccess"), {
+        description: t("settings.importQuarantineNotice"),
+      });
       await queryClient.invalidateQueries();
     } catch (error) {
       toast.error(
@@ -961,6 +965,30 @@ export function WebdavSyncSection({
   const syncTypeLabelId = useId();
   const webdavPresetLabelId = useId();
   const s3PresetLabelId = useId();
+  const fieldIdPrefix = useId();
+  const webdavBaseUrlId = `${fieldIdPrefix}-webdav-base-url`;
+  const webdavUsernameId = `${fieldIdPrefix}-webdav-username`;
+  const webdavPasswordId = `${fieldIdPrefix}-webdav-password`;
+  const webdavRemoteRootId = `${fieldIdPrefix}-webdav-remote-root`;
+  const webdavRemoteRootHintId = `${fieldIdPrefix}-webdav-remote-root-hint`;
+  const webdavProfileId = `${fieldIdPrefix}-webdav-profile`;
+  const webdavProfileHintId = `${fieldIdPrefix}-webdav-profile-hint`;
+  const webdavAutoSyncId = `${fieldIdPrefix}-webdav-auto-sync`;
+  const webdavAutoSyncHintId = `${fieldIdPrefix}-webdav-auto-sync-hint`;
+  const s3RegionId = `${fieldIdPrefix}-s3-region`;
+  const s3BucketId = `${fieldIdPrefix}-s3-bucket`;
+  const s3AccessKeyIdInputId = `${fieldIdPrefix}-s3-access-key-id`;
+  const s3SecretAccessKeyId = `${fieldIdPrefix}-s3-secret-access-key`;
+  const s3EndpointId = `${fieldIdPrefix}-s3-endpoint`;
+  const s3EndpointHintId = `${fieldIdPrefix}-s3-endpoint-hint`;
+  const s3RemoteRootId = `${fieldIdPrefix}-s3-remote-root`;
+  const s3RemoteRootHintId = `${fieldIdPrefix}-s3-remote-root-hint`;
+  const s3ProfileId = `${fieldIdPrefix}-s3-profile`;
+  const s3ProfileHintId = `${fieldIdPrefix}-s3-profile-hint`;
+  const s3AutoSyncId = `${fieldIdPrefix}-s3-auto-sync`;
+  const s3AutoSyncHintId = `${fieldIdPrefix}-s3-auto-sync-hint`;
+  const s3EnabledId = `${fieldIdPrefix}-s3-enabled`;
+  const s3EnabledHintId = `${fieldIdPrefix}-s3-enabled-hint`;
 
   return (
     <section className="space-y-4">
@@ -1037,10 +1065,14 @@ export function WebdavSyncSection({
 
             {/* Server URL */}
             <div className="flex items-center gap-4">
-              <label className="w-40 text-xs font-medium text-foreground shrink-0">
+              <label
+                htmlFor={webdavBaseUrlId}
+                className="w-40 text-xs font-medium text-foreground shrink-0"
+              >
                 {t("settings.webdavSync.baseUrl")}
               </label>
               <Input
+                id={webdavBaseUrlId}
                 value={form.baseUrl}
                 onChange={(e) => updateField("baseUrl", e.target.value)}
                 onBlur={handleBaseUrlBlur}
@@ -1052,10 +1084,14 @@ export function WebdavSyncSection({
 
             {/* Username */}
             <div className="flex items-center gap-4">
-              <label className="w-40 text-xs font-medium text-foreground shrink-0">
+              <label
+                htmlFor={webdavUsernameId}
+                className="w-40 text-xs font-medium text-foreground shrink-0"
+              >
                 {t("settings.webdavSync.username")}
               </label>
               <Input
+                id={webdavUsernameId}
                 value={form.username}
                 onChange={(e) => updateField("username", e.target.value)}
                 placeholder={t("settings.webdavSync.usernamePlaceholder")}
@@ -1066,10 +1102,14 @@ export function WebdavSyncSection({
 
             {/* Password */}
             <div className="flex items-center gap-4">
-              <label className="w-40 text-xs font-medium text-foreground shrink-0">
+              <label
+                htmlFor={webdavPasswordId}
+                className="w-40 text-xs font-medium text-foreground shrink-0"
+              >
                 {t("settings.webdavSync.password")}
               </label>
               <Input
+                id={webdavPasswordId}
                 type="password"
                 value={form.password}
                 onChange={(e) => updateField("password", e.target.value)}
@@ -1090,13 +1130,23 @@ export function WebdavSyncSection({
 
             {/* Remote Root */}
             <div className="flex items-center gap-4">
-              <label className="w-40 text-xs font-medium text-foreground shrink-0">
-                {t("settings.webdavSync.remoteRoot")}
-                <span className="block text-[10px] font-normal text-muted-foreground">
+              <div className="w-40 shrink-0">
+                <label
+                  htmlFor={webdavRemoteRootId}
+                  className="block text-xs font-medium text-foreground"
+                >
+                  {t("settings.webdavSync.remoteRoot")}
+                </label>
+                <span
+                  id={webdavRemoteRootHintId}
+                  className="block text-[10px] font-normal text-muted-foreground"
+                >
                   {t("settings.webdavSync.remoteRootDefault")}
                 </span>
-              </label>
+              </div>
               <Input
+                id={webdavRemoteRootId}
+                aria-describedby={webdavRemoteRootHintId}
                 value={form.remoteRoot}
                 onChange={(e) => updateField("remoteRoot", e.target.value)}
                 placeholder="cc-switch-sync"
@@ -1107,13 +1157,23 @@ export function WebdavSyncSection({
 
             {/* Profile */}
             <div className="flex items-center gap-4">
-              <label className="w-40 text-xs font-medium text-foreground shrink-0">
-                {t("settings.webdavSync.profile")}
-                <span className="block text-[10px] font-normal text-muted-foreground">
+              <div className="w-40 shrink-0">
+                <label
+                  htmlFor={webdavProfileId}
+                  className="block text-xs font-medium text-foreground"
+                >
+                  {t("settings.webdavSync.profile")}
+                </label>
+                <span
+                  id={webdavProfileHintId}
+                  className="block text-[10px] font-normal text-muted-foreground"
+                >
                   {t("settings.webdavSync.profileDefault")}
                 </span>
-              </label>
+              </div>
               <Input
+                id={webdavProfileId}
+                aria-describedby={webdavProfileHintId}
                 value={form.profile}
                 onChange={(e) => updateField("profile", e.target.value)}
                 placeholder="default"
@@ -1123,17 +1183,27 @@ export function WebdavSyncSection({
             </div>
 
             <div className="flex items-start gap-4">
-              <label className="w-40 text-xs font-medium text-foreground shrink-0">
-                {t("settings.webdavSync.autoSync")}
-                <span className="block text-[10px] font-normal text-muted-foreground">
+              <div className="w-40 shrink-0">
+                <label
+                  htmlFor={webdavAutoSyncId}
+                  className="block text-xs font-medium text-foreground cursor-pointer"
+                >
+                  {t("settings.webdavSync.autoSync")}
+                </label>
+                <span
+                  id={webdavAutoSyncHintId}
+                  className="block text-[10px] font-normal text-muted-foreground"
+                >
                   {t("settings.webdavSync.autoSyncHint")}
                 </span>
-              </label>
+              </div>
               <div className="pt-1">
                 <Switch
+                  id={webdavAutoSyncId}
                   checked={form.autoSync}
                   onCheckedChange={handleAutoSyncChange}
                   aria-label={t("settings.webdavSync.autoSync")}
+                  aria-describedby={webdavAutoSyncHintId}
                   disabled={isLoading}
                 />
               </div>
@@ -1285,10 +1355,14 @@ export function WebdavSyncSection({
 
             {/* Region */}
             <div className="flex items-center gap-4">
-              <label className="w-40 text-xs font-medium text-foreground shrink-0">
+              <label
+                htmlFor={s3RegionId}
+                className="w-40 text-xs font-medium text-foreground shrink-0"
+              >
                 {t("settings.s3Sync.region")}
               </label>
               <Input
+                id={s3RegionId}
                 value={s3Region}
                 onChange={(e) => {
                   setS3Region(e.target.value);
@@ -1302,10 +1376,14 @@ export function WebdavSyncSection({
 
             {/* Bucket */}
             <div className="flex items-center gap-4">
-              <label className="w-40 text-xs font-medium text-foreground shrink-0">
+              <label
+                htmlFor={s3BucketId}
+                className="w-40 text-xs font-medium text-foreground shrink-0"
+              >
                 {t("settings.s3Sync.bucket")}
               </label>
               <Input
+                id={s3BucketId}
                 value={s3Bucket}
                 onChange={(e) => {
                   setS3Bucket(e.target.value);
@@ -1319,10 +1397,14 @@ export function WebdavSyncSection({
 
             {/* Access Key ID */}
             <div className="flex items-center gap-4">
-              <label className="w-40 text-xs font-medium text-foreground shrink-0">
+              <label
+                htmlFor={s3AccessKeyIdInputId}
+                className="w-40 text-xs font-medium text-foreground shrink-0"
+              >
                 {t("settings.s3Sync.accessKeyId")}
               </label>
               <Input
+                id={s3AccessKeyIdInputId}
                 value={s3AccessKeyId}
                 onChange={(e) => {
                   setS3AccessKeyId(e.target.value);
@@ -1336,10 +1418,14 @@ export function WebdavSyncSection({
 
             {/* Secret Access Key */}
             <div className="flex items-center gap-4">
-              <label className="w-40 text-xs font-medium text-foreground shrink-0">
+              <label
+                htmlFor={s3SecretAccessKeyId}
+                className="w-40 text-xs font-medium text-foreground shrink-0"
+              >
                 {t("settings.s3Sync.secretAccessKey")}
               </label>
               <Input
+                id={s3SecretAccessKeyId}
                 type="password"
                 value={s3SecretAccessKey}
                 onChange={(e) => {
@@ -1356,13 +1442,23 @@ export function WebdavSyncSection({
 
             {/* Endpoint (optional) */}
             <div className="flex items-center gap-4">
-              <label className="w-40 text-xs font-medium text-foreground shrink-0">
-                {t("settings.s3Sync.endpoint")}
-                <span className="block text-[10px] font-normal text-muted-foreground">
+              <div className="w-40 shrink-0">
+                <label
+                  htmlFor={s3EndpointId}
+                  className="block text-xs font-medium text-foreground"
+                >
+                  {t("settings.s3Sync.endpoint")}
+                </label>
+                <span
+                  id={s3EndpointHintId}
+                  className="block text-[10px] font-normal text-muted-foreground"
+                >
                   {t("settings.s3Sync.endpointHint")}
                 </span>
-              </label>
+              </div>
               <Input
+                id={s3EndpointId}
+                aria-describedby={s3EndpointHintId}
                 value={s3Endpoint}
                 onChange={(e) => {
                   setS3Endpoint(e.target.value);
@@ -1376,13 +1472,23 @@ export function WebdavSyncSection({
 
             {/* Remote Root */}
             <div className="flex items-center gap-4">
-              <label className="w-40 text-xs font-medium text-foreground shrink-0">
-                {t("settings.s3Sync.remoteRoot")}
-                <span className="block text-[10px] font-normal text-muted-foreground">
+              <div className="w-40 shrink-0">
+                <label
+                  htmlFor={s3RemoteRootId}
+                  className="block text-xs font-medium text-foreground"
+                >
+                  {t("settings.s3Sync.remoteRoot")}
+                </label>
+                <span
+                  id={s3RemoteRootHintId}
+                  className="block text-[10px] font-normal text-muted-foreground"
+                >
                   {t("settings.s3Sync.remoteRootDefault")}
                 </span>
-              </label>
+              </div>
               <Input
+                id={s3RemoteRootId}
+                aria-describedby={s3RemoteRootHintId}
                 value={s3RemoteRoot}
                 onChange={(e) => {
                   setS3RemoteRoot(e.target.value);
@@ -1396,13 +1502,23 @@ export function WebdavSyncSection({
 
             {/* Profile */}
             <div className="flex items-center gap-4">
-              <label className="w-40 text-xs font-medium text-foreground shrink-0">
-                {t("settings.s3Sync.profile")}
-                <span className="block text-[10px] font-normal text-muted-foreground">
+              <div className="w-40 shrink-0">
+                <label
+                  htmlFor={s3ProfileId}
+                  className="block text-xs font-medium text-foreground"
+                >
+                  {t("settings.s3Sync.profile")}
+                </label>
+                <span
+                  id={s3ProfileHintId}
+                  className="block text-[10px] font-normal text-muted-foreground"
+                >
                   {t("settings.s3Sync.profileDefault")}
                 </span>
-              </label>
+              </div>
               <Input
+                id={s3ProfileId}
+                aria-describedby={s3ProfileHintId}
                 value={s3Profile}
                 onChange={(e) => {
                   setS3Profile(e.target.value);
@@ -1416,20 +1532,30 @@ export function WebdavSyncSection({
 
             {/* Auto Sync toggle */}
             <div className="flex items-start gap-4">
-              <label className="w-40 text-xs font-medium text-foreground shrink-0">
-                {t("settings.s3Sync.autoSync")}
-                <span className="block text-[10px] font-normal text-muted-foreground">
+              <div className="w-40 shrink-0">
+                <label
+                  htmlFor={s3AutoSyncId}
+                  className="block text-xs font-medium text-foreground cursor-pointer"
+                >
+                  {t("settings.s3Sync.autoSync")}
+                </label>
+                <span
+                  id={s3AutoSyncHintId}
+                  className="block text-[10px] font-normal text-muted-foreground"
+                >
                   {t("settings.s3Sync.autoSyncHint")}
                 </span>
-              </label>
+              </div>
               <div className="pt-1">
                 <Switch
+                  id={s3AutoSyncId}
                   checked={s3AutoSync}
                   onCheckedChange={(checked) => {
                     setS3AutoSync(checked);
                     markS3Dirty();
                   }}
                   aria-label={t("settings.s3Sync.autoSync")}
+                  aria-describedby={s3AutoSyncHintId}
                   disabled={isS3Loading}
                 />
               </div>
@@ -1437,20 +1563,30 @@ export function WebdavSyncSection({
 
             {/* Enabled toggle */}
             <div className="flex items-start gap-4">
-              <label className="w-40 text-xs font-medium text-foreground shrink-0">
-                {t("settings.s3Sync.enabled")}
-                <span className="block text-[10px] font-normal text-muted-foreground">
+              <div className="w-40 shrink-0">
+                <label
+                  htmlFor={s3EnabledId}
+                  className="block text-xs font-medium text-foreground cursor-pointer"
+                >
+                  {t("settings.s3Sync.enabled")}
+                </label>
+                <span
+                  id={s3EnabledHintId}
+                  className="block text-[10px] font-normal text-muted-foreground"
+                >
                   {t("settings.s3Sync.enabledHint")}
                 </span>
-              </label>
+              </div>
               <div className="pt-1">
                 <Switch
+                  id={s3EnabledId}
                   checked={s3Enabled}
                   onCheckedChange={(checked) => {
                     setS3Enabled(checked);
                     markS3Dirty();
                   }}
                   aria-label={t("settings.s3Sync.enabled")}
+                  aria-describedby={s3EnabledHintId}
                   disabled={isS3Loading}
                 />
               </div>

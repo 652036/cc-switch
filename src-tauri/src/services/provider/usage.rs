@@ -10,6 +10,7 @@ use crate::store::AppState;
 use crate::usage_script;
 
 /// Execute usage script and format result (private helper method)
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn execute_and_format_usage_result(
     script_code: &str,
     api_key: &str,
@@ -18,8 +19,9 @@ pub(crate) async fn execute_and_format_usage_result(
     access_token: Option<&str>,
     user_id: Option<&str>,
     template_type: Option<&str>,
+    allow_local_network: bool,
 ) -> Result<UsageResult, AppError> {
-    match usage_script::execute_usage_script(
+    match usage_script::execute_usage_script_with_options(
         script_code,
         api_key,
         base_url,
@@ -27,6 +29,7 @@ pub(crate) async fn execute_and_format_usage_result(
         access_token,
         user_id,
         template_type,
+        allow_local_network,
     )
     .await
     {
@@ -128,7 +131,16 @@ pub async fn query_usage(
     app_type: AppType,
     provider_id: &str,
 ) -> Result<UsageResult, AppError> {
-    let (script_code, timeout, api_key, base_url, access_token, user_id, template_type) = {
+    let (
+        script_code,
+        timeout,
+        api_key,
+        base_url,
+        access_token,
+        user_id,
+        template_type,
+        allow_local_network,
+    ) = {
         let providers = state.db.get_all_providers(app_type.as_str())?;
         let provider = providers.get(provider_id).ok_or_else(|| {
             AppError::localized(
@@ -173,6 +185,7 @@ pub async fn query_usage(
             usage_script.access_token.clone(),
             usage_script.user_id.clone(),
             usage_script.template_type.clone(),
+            usage_script.allow_local_network,
         )
     };
 
@@ -184,6 +197,7 @@ pub async fn query_usage(
         access_token.as_deref(),
         user_id.as_deref(),
         template_type.as_deref(),
+        allow_local_network,
     )
     .await
 }
@@ -201,6 +215,7 @@ pub async fn test_usage_script(
     access_token: Option<&str>,
     user_id: Option<&str>,
     template_type: Option<&str>,
+    allow_local_network_override: Option<bool>,
 ) -> Result<UsageResult, AppError> {
     let providers = state.db.get_all_providers(app_type.as_str())?;
     let provider = providers.get(provider_id).ok_or_else(|| {
@@ -215,6 +230,15 @@ pub async fn test_usage_script(
     // explicit values win, empty ones fall back to the provider config.
     let (api_key, base_url) = resolve_script_credentials(&app_type, provider, api_key, base_url);
 
+    let allow_local_network = allow_local_network_override.unwrap_or_else(|| {
+        provider
+            .meta
+            .as_ref()
+            .and_then(|m| m.usage_script.as_ref())
+            .map(|s| s.allow_local_network)
+            .unwrap_or(false)
+    });
+
     execute_and_format_usage_result(
         script_code,
         &api_key,
@@ -223,6 +247,7 @@ pub async fn test_usage_script(
         access_token,
         user_id,
         template_type,
+        allow_local_network,
     )
     .await
 }

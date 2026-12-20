@@ -4,9 +4,10 @@ import { Plus, Trash2, Save, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { useOpenClawTools, useSaveOpenClawTools } from "@/hooks/useOpenClaw";
 import { extractErrorMessage } from "@/utils/errorUtils";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { StatusRegion } from "@/components/ui/status-region";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   Select,
@@ -115,9 +116,9 @@ const ToolsPanel: React.FC = () => {
   if (isLoading) {
     return (
       <div className="px-6 pt-4 pb-8 flex items-center justify-center min-h-[200px]">
-        <div className="text-sm text-muted-foreground">
+        <StatusRegion className="text-sm text-muted-foreground">
           {t("common.loading")}
-        </div>
+        </StatusRegion>
       </div>
     );
   }
@@ -202,16 +203,17 @@ const ToolsPanel: React.FC = () => {
                   updateListItem(setAllowList, index, e.target.value)
                 }
                 placeholder={t("openclaw.tools.patternPlaceholder")}
+                aria-label={`${t("openclaw.tools.allowList")} ${index + 1}`}
                 className="font-mono text-xs"
               />
-              <Button
+              <IconButton
                 variant="ghost"
-                size="icon"
                 className="flex-shrink-0 h-9 w-9 text-muted-foreground hover:text-destructive"
+                label={t("common.delete")}
                 onClick={() => removeListItem(setAllowList, index)}
               >
                 <Trash2 className="w-4 h-4" />
-              </Button>
+              </IconButton>
             </div>
           ))}
           <Button
@@ -241,16 +243,17 @@ const ToolsPanel: React.FC = () => {
                   updateListItem(setDenyList, index, e.target.value)
                 }
                 placeholder={t("openclaw.tools.patternPlaceholder")}
+                aria-label={`${t("openclaw.tools.denyList")} ${index + 1}`}
                 className="font-mono text-xs"
               />
-              <Button
+              <IconButton
                 variant="ghost"
-                size="icon"
                 className="flex-shrink-0 h-9 w-9 text-muted-foreground hover:text-destructive"
+                label={t("common.delete")}
                 onClick={() => removeListItem(setDenyList, index)}
               >
                 <Trash2 className="w-4 h-4" />
-              </Button>
+              </IconButton>
             </div>
           ))}
           <Button

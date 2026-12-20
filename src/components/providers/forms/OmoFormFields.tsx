@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
+import { CollapsibleSection } from "@/components/ui/collapsible";
 import { ComboboxTrigger } from "@/components/ui/combobox-trigger";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -28,8 +29,6 @@ import {
 import {
   Plus,
   Trash2,
-  ChevronDown,
-  ChevronRight,
   Wand2,
   Settings,
   FolderInput,
@@ -94,11 +93,13 @@ function DeferredKeyInput({
   value,
   onCommit,
   placeholder,
+  ariaLabel,
   className,
 }: {
   value: string;
   onCommit: (value: string) => void;
   placeholder?: string;
+  ariaLabel?: string;
   className?: string;
 }) {
   const [draft, setDraft] = useState(value);
@@ -117,6 +118,7 @@ function DeferredKeyInput({
         }
       }}
       placeholder={placeholder}
+      aria-label={ariaLabel ?? placeholder ?? "Custom key"}
       className={className}
     />
   );
@@ -153,75 +155,82 @@ function ModelCombobox({
     : selectModelText;
 
   return (
-    <Popover modal open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <ComboboxTrigger aria-expanded={open} className="flex-1 h-8 w-auto">
-          <span className={cn("truncate", !value && "text-muted-foreground")}>
-            {selectedLabel || placeholderText}
-          </span>
-          <span className="flex items-center shrink-0 ml-1 gap-0.5">
-            {value && (
-              <X
-                className="h-3.5 w-3.5 opacity-50 hover:opacity-100 cursor-pointer"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onChange("");
-                }}
-              />
-            )}
-            <ChevronsUpDown className="h-3.5 w-3.5 opacity-50" />
-          </span>
-        </ComboboxTrigger>
-      </PopoverTrigger>
-      <PopoverContent
-        side="bottom"
-        align="start"
-        sideOffset={6}
-        avoidCollisions={true}
-        collisionPadding={8}
-        className="z-[1000] w-[var(--radix-popover-trigger-width)] p-0 border-border-default"
-      >
-        <Command
-          label={t("omo.searchModel", {
-            defaultValue: "Search model...",
-          })}
+    <div className="relative flex flex-1 min-w-0 items-center">
+      <Popover modal open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <ComboboxTrigger
+            aria-expanded={open}
+            className={cn("flex-1 h-8 w-auto", value && "pr-8")}
+          >
+            <span className={cn("truncate", !value && "text-muted-foreground")}>
+              {selectedLabel || placeholderText}
+            </span>
+            <span className="flex items-center shrink-0 ml-1 gap-0.5">
+              <ChevronsUpDown className="h-3.5 w-3.5 opacity-50" />
+            </span>
+          </ComboboxTrigger>
+        </PopoverTrigger>
+        <PopoverContent
+          side="bottom"
+          align="start"
+          sideOffset={6}
+          avoidCollisions={true}
+          collisionPadding={8}
+          className="z-[1000] w-[var(--radix-popover-trigger-width)] p-0 border-border-default"
         >
-          <CommandInput
-            placeholder={t("omo.searchModel", {
+          <Command
+            label={t("omo.searchModel", {
               defaultValue: "Search model...",
             })}
-          />
-          <CommandList>
-            <CommandEmpty>
-              {t("omo.noEnabledModels", {
-                defaultValue: "No configured models",
+          >
+            <CommandInput
+              placeholder={t("omo.searchModel", {
+                defaultValue: "Search model...",
               })}
-            </CommandEmpty>
-            <CommandGroup>
-              {options.map((option) => (
-                <CommandItem
-                  key={option.value}
-                  value={option.value}
-                  keywords={[option.label]}
-                  onSelect={() => {
-                    onChange(option.value);
-                    setOpen(false);
-                  }}
-                >
-                  <Check
-                    className={cn(
-                      "mr-2 h-4 w-4",
-                      value === option.value ? "opacity-100" : "opacity-0",
-                    )}
-                  />
-                  {option.label}
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </CommandList>
-        </Command>
-      </PopoverContent>
-    </Popover>
+            />
+            <CommandList>
+              <CommandEmpty>
+                {t("omo.noEnabledModels", {
+                  defaultValue: "No configured models",
+                })}
+              </CommandEmpty>
+              <CommandGroup>
+                {options.map((option) => (
+                  <CommandItem
+                    key={option.value}
+                    value={option.value}
+                    keywords={[option.label]}
+                    onSelect={() => {
+                      onChange(option.value);
+                      setOpen(false);
+                    }}
+                  >
+                    <Check
+                      className={cn(
+                        "mr-2 h-4 w-4",
+                        value === option.value ? "opacity-100" : "opacity-0",
+                      )}
+                    />
+                    {option.label}
+                  </CommandItem>
+                ))}
+              </CommandGroup>
+            </CommandList>
+          </Command>
+        </PopoverContent>
+      </Popover>
+      {value && (
+        <IconButton
+          variant="ghost"
+          size="icon-xs"
+          label={t("common.clear")}
+          onClick={() => onChange("")}
+          className="absolute right-6 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+        >
+          <X className="h-3.5 w-3.5" aria-hidden="true" />
+        </IconButton>
+      )}
+    </div>
   );
 }
 
@@ -707,6 +716,9 @@ export function OmoFormFields({
           }
         }}
         placeholder={ADVANCED_PLACEHOLDER}
+        aria-label={t("omo.advancedJsonLabel", {
+          defaultValue: "Advanced JSON",
+        })}
         className="font-mono text-xs min-h-[130px] py-3"
       />
       {showHint && (
@@ -930,16 +942,15 @@ export function OmoFormFields({
           {renderVariantSelect(currentModel, currentVariant, (value) =>
             handleVariantChange(key, value, store, setter),
           )}
-          <Button
-            type="button"
+          <IconButton
             variant={isExpanded ? "secondary" : "ghost"}
-            size="icon"
             className={cn("h-7 w-7 shrink-0", advStr && "text-primary")}
             onClick={() => toggleAdvancedEditor(scope, key, advStr, isExpanded)}
+            label={t("omo.advancedLabel", { defaultValue: "Advanced" })}
             title={t("omo.advancedLabel", { defaultValue: "Advanced" })}
           >
             <Settings className="h-3.5 w-3.5" />
-          </Button>
+          </IconButton>
         </div>
         {isExpanded &&
           renderAdvancedEditor({
@@ -1016,21 +1027,19 @@ export function OmoFormFields({
             if (!item.key) return;
             handleVariantChange(item.key, value, store, setter);
           })}
-          <Button
-            type="button"
+          <IconButton
             variant={isExpanded ? "secondary" : "ghost"}
-            size="icon"
             className={cn("h-7 w-7 shrink-0", advStr && "text-primary")}
             onClick={() => toggleAdvancedEditor(scope, key, advStr, isExpanded)}
+            label={t("omo.advancedLabel", { defaultValue: "Advanced" })}
             title={t("omo.advancedLabel", { defaultValue: "Advanced" })}
           >
             <Settings className="h-3.5 w-3.5" />
-          </Button>
-          <Button
-            type="button"
+          </IconButton>
+          <IconButton
             variant="ghost"
-            size="icon"
             className="h-7 w-7 shrink-0 text-destructive"
+            label={t("common.delete")}
             onClick={() => {
               const next = customs.filter((_, idx) => idx !== index);
               setCustoms(next);
@@ -1039,7 +1048,7 @@ export function OmoFormFields({
             }}
           >
             <Trash2 className="h-3.5 w-3.5" />
-          </Button>
+          </IconButton>
         </div>
         {isExpanded &&
           item.key &&
@@ -1055,50 +1064,12 @@ export function OmoFormFields({
     );
   };
 
-  const SectionHeader = ({
-    title,
-    isOpen,
-    onToggle,
-    badge,
-    action,
-  }: {
-    title: string;
-    isOpen: boolean;
-    onToggle: () => void;
-    badge?: React.ReactNode | string;
-    action?: React.ReactNode;
-  }) => (
-    <button
-      type="button"
-      className="flex items-center justify-between w-full py-2 px-3 text-left"
-      onClick={onToggle}
-    >
-      <div className="flex items-center gap-2">
-        {isOpen ? (
-          <ChevronDown className="h-4 w-4 text-muted-foreground" />
-        ) : (
-          <ChevronRight className="h-4 w-4 text-muted-foreground" />
-        )}
-        <Label className="text-sm font-semibold cursor-pointer">{title}</Label>
-        {typeof badge === "string" ? (
-          <Badge variant="outline" className="text-[10px] h-5">
-            {badge}
-          </Badge>
-        ) : (
-          badge
-        )}
-      </div>
-      {action && <div onClick={(e) => e.stopPropagation()}>{action}</div>}
-    </button>
-  );
-
   const renderModelSection = ({
     title,
     isOpen,
     onToggle,
     badge,
     action,
-    maxHeightClass = "max-h-[5000px]",
     children,
   }: {
     title: string;
@@ -1109,23 +1080,31 @@ export function OmoFormFields({
     maxHeightClass?: string;
     children: React.ReactNode;
   }) => (
-    <div className="rounded-lg border border-border/60">
-      <SectionHeader
-        title={title}
-        isOpen={isOpen}
-        onToggle={onToggle}
-        badge={badge}
-        action={action}
-      />
-      <div
-        className={cn(
-          "overflow-hidden transition-all duration-200",
-          isOpen ? `${maxHeightClass} opacity-100` : "max-h-0 opacity-0",
-        )}
-      >
-        <div className="px-3 pb-3">{children}</div>
-      </div>
-    </div>
+    <CollapsibleSection
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (open !== isOpen) {
+          onToggle();
+        }
+      }}
+      className="rounded-lg border border-border/60"
+      headerClassName={action ? "pr-2" : undefined}
+      triggerClassName="py-2 px-3 rounded-lg"
+      title={<span className="text-sm font-semibold">{title}</span>}
+      badge={
+        typeof badge === "string" ? (
+          <Badge variant="outline" className="text-[10px] h-5 shrink-0">
+            {badge}
+          </Badge>
+        ) : (
+          badge
+        )
+      }
+      actions={action}
+      contentClassName="px-3 pb-3"
+    >
+      {children}
+    </CollapsibleSection>
   );
 
   const renderCustomAddButton = (onClick: () => void) => (
@@ -1304,6 +1283,9 @@ export function OmoFormFields({
               value={otherFieldsStr}
               onChange={(e) => onOtherFieldsStrChange(e.target.value)}
               placeholder='{ "custom_key": "value" }'
+              aria-label={t("omo.otherFieldsJson", {
+                defaultValue: "Other Fields (JSON)",
+              })}
               className="font-mono text-xs min-h-[60px]"
             />
             {isSlim && (

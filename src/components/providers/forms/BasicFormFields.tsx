@@ -9,11 +9,12 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { ImeSafeInput } from "@/components/ui/ime-safe-input";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { ArrowLeft } from "lucide-react";
 import {
   Dialog,
   DialogContent,
+  DialogTitle,
   DialogTrigger,
   DialogClose,
 } from "@/components/ui/dialog";
@@ -55,9 +56,19 @@ export function BasicFormFields({
       <div className="flex justify-center mb-6">
         <Dialog open={iconDialogOpen} onOpenChange={setIconDialogOpen}>
           <DialogTrigger asChild>
-            <button
-              type="button"
+            <IconButton
+              variant="ghost"
+              size="icon"
               className="w-20 h-20 p-3 rounded-xl border-2 border-muted hover:border-primary transition-colors cursor-pointer bg-muted/30 hover:bg-muted/50 flex items-center justify-center"
+              label={
+                currentIcon
+                  ? t("providerIcon.clickToChange", {
+                      defaultValue: "点击更换图标",
+                    })
+                  : t("providerIcon.clickToSelect", {
+                      defaultValue: "点击选择图标",
+                    })
+              }
               title={
                 currentIcon
                   ? t("providerIcon.clickToChange", {
@@ -74,7 +85,7 @@ export function BasicFormFields({
                 color={effectiveIconColor}
                 size={48}
               />
-            </button>
+            </IconButton>
           </DialogTrigger>
           <DialogContent
             variant="fullscreen"
@@ -86,20 +97,20 @@ export function BasicFormFields({
               <div className="flex-shrink-0 py-4 border-b border-border-default bg-muted/40">
                 <div className="px-6 flex items-center gap-4">
                   <DialogClose asChild>
-                    <Button
+                    <IconButton
                       type="button"
                       variant="outline"
                       size="icon"
-                      aria-label={t("common.back")}
+                      label={t("common.back")}
                     >
                       <ArrowLeft className="h-4 w-4" />
-                    </Button>
+                    </IconButton>
                   </DialogClose>
-                  <p className="text-lg font-semibold leading-tight">
+                  <DialogTitle className="text-lg font-semibold leading-tight">
                     {t("providerIcon.selectIcon", {
                       defaultValue: "选择图标",
                     })}
-                  </p>
+                  </DialogTitle>
                 </div>
               </div>
               <div className="flex-1 overflow-y-auto">

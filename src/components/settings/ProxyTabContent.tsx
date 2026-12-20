@@ -101,16 +101,19 @@ export function ProxyTabContent({
           value="proxy"
           className="rounded-xl glass-card overflow-hidden"
         >
-          <AccordionTrigger className="px-6 py-4 hover:no-underline hover:bg-muted/50 data-[state=open]:bg-muted/50">
+          <AccordionTrigger
+            headingLevel={2}
+            className="px-6 py-4 hover:no-underline hover:bg-muted/50 data-[state=open]:bg-muted/50"
+          >
             <div className="flex items-center gap-3">
-              <Server className="h-5 w-5 text-green-500" />
+              <Server className="h-5 w-5 text-green-500" aria-hidden="true" />
               <div className="text-left">
-                <h3 className="text-base font-semibold">
+                <span className="block text-base font-semibold">
                   {t("settings.advanced.proxy.title")}
-                </h3>
-                <p className="text-sm text-muted-foreground font-normal">
+                </span>
+                <span className="block text-sm text-muted-foreground font-normal">
                   {t("settings.advanced.proxy.description")}
-                </p>
+                </span>
               </div>
               <Badge
                 variant={isRunning ? "default" : "secondary"}
@@ -118,6 +121,7 @@ export function ProxyTabContent({
               >
                 <Activity
                   className={`h-3 w-3 ${isRunning ? "status-heartbeat" : ""}`}
+                  aria-hidden="true"
                 />
                 {isRunning
                   ? t("settings.advanced.proxy.running")
@@ -142,16 +146,22 @@ export function ProxyTabContent({
           value="failover"
           className="rounded-xl glass-card overflow-hidden"
         >
-          <AccordionTrigger className="px-6 py-4 hover:no-underline hover:bg-muted/50 data-[state=open]:bg-muted/50">
+          <AccordionTrigger
+            headingLevel={2}
+            className="px-6 py-4 hover:no-underline hover:bg-muted/50 data-[state=open]:bg-muted/50"
+          >
             <div className="flex items-center gap-3">
-              <Activity className="h-5 w-5 text-orange-500" />
+              <Activity
+                className="h-5 w-5 text-orange-500"
+                aria-hidden="true"
+              />
               <div className="text-left">
-                <h3 className="text-base font-semibold">
+                <span className="block text-base font-semibold">
                   {t("settings.advanced.failover.title")}
-                </h3>
-                <p className="text-sm text-muted-foreground font-normal">
+                </span>
+                <span className="block text-sm text-muted-foreground font-normal">
                   {t("settings.advanced.failover.description")}
-                </p>
+                </span>
               </div>
             </div>
           </AccordionTrigger>
@@ -178,7 +188,7 @@ export function ProxyTabContent({
               )}
 
               <Tabs defaultValue="claude" className="w-full">
-                <TabsList className="grid w-full grid-cols-4">
+                <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4">
                   {FAILOVER_APPS.map(({ id, label }) => (
                     <TabsTrigger key={id} value={id}>
                       {label}
@@ -196,9 +206,9 @@ export function ProxyTabContent({
                     >
                       <div className="space-y-4">
                         <div>
-                          <h4 className="text-sm font-semibold">
+                          <h3 className="text-sm font-semibold">
                             {t("proxy.failoverQueue.title")}
-                          </h4>
+                          </h3>
                           <p className="text-xs text-muted-foreground">
                             {t("proxy.failoverQueue.description")}
                           </p>
@@ -227,16 +237,19 @@ export function ProxyTabContent({
           value="rectifier"
           className="rounded-xl glass-card overflow-hidden"
         >
-          <AccordionTrigger className="px-6 py-4 hover:no-underline hover:bg-muted/50 data-[state=open]:bg-muted/50">
+          <AccordionTrigger
+            headingLevel={2}
+            className="px-6 py-4 hover:no-underline hover:bg-muted/50 data-[state=open]:bg-muted/50"
+          >
             <div className="flex items-center gap-3">
-              <Zap className="h-5 w-5 text-purple-500" />
+              <Zap className="h-5 w-5 text-purple-500" aria-hidden="true" />
               <div className="text-left">
-                <h3 className="text-base font-semibold">
+                <span className="block text-base font-semibold">
                   {t("settings.advanced.rectifier.title")}
-                </h3>
-                <p className="text-sm text-muted-foreground font-normal">
+                </span>
+                <span className="block text-sm text-muted-foreground font-normal">
                   {t("settings.advanced.rectifier.description")}
-                </p>
+                </span>
               </div>
             </div>
           </AccordionTrigger>
@@ -250,16 +263,19 @@ export function ProxyTabContent({
           value="globalProxy"
           className="rounded-xl glass-card overflow-hidden"
         >
-          <AccordionTrigger className="px-6 py-4 hover:no-underline hover:bg-muted/50 data-[state=open]:bg-muted/50">
+          <AccordionTrigger
+            headingLevel={2}
+            className="px-6 py-4 hover:no-underline hover:bg-muted/50 data-[state=open]:bg-muted/50"
+          >
             <div className="flex items-center gap-3">
-              <Globe className="h-5 w-5 text-cyan-500" />
+              <Globe className="h-5 w-5 text-cyan-500" aria-hidden="true" />
               <div className="text-left">
-                <h3 className="text-base font-semibold">
+                <span className="block text-base font-semibold">
                   {t("settings.advanced.globalProxy.title")}
-                </h3>
-                <p className="text-sm text-muted-foreground font-normal">
+                </span>
+                <span className="block text-sm text-muted-foreground font-normal">
                   {t("settings.advanced.globalProxy.description")}
-                </p>
+                </span>
               </div>
             </div>
           </AccordionTrigger>

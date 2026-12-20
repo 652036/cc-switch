@@ -2,6 +2,7 @@ import React, { useState, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { StatusRegion } from "@/components/ui/status-region";
 import { ProviderIcon } from "./ProviderIcon";
 import { iconList } from "@/icons/extracted";
 import { searchIcons, getIconMetadata } from "@/icons/extracted/metadata";
@@ -76,9 +77,9 @@ export const IconPicker: React.FC<IconPickerProps> = ({
       </div>
 
       {filteredIcons.length === 0 && (
-        <div className="text-center py-8 text-muted-foreground">
+        <StatusRegion className="text-center py-8 text-muted-foreground">
           {t("iconPicker.noResults", { defaultValue: "未找到匹配的图标" })}
-        </div>
+        </StatusRegion>
       )}
     </div>
   );

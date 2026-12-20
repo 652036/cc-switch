@@ -3,6 +3,7 @@ import { FileText, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ManagementListSearch } from "@/components/common/ManagementListSearch";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { StatusRegion } from "@/components/ui/status-region";
 import type { Prompt } from "@/lib/api";
 import PromptListItem from "./PromptListItem";
 
@@ -71,26 +72,33 @@ export function PromptLibrary({
       <ScrollArea className="-mr-3 min-h-0 flex-1" type="auto">
         <div className="pb-16 pr-3">
           {loading ? (
-            <div className="py-12 text-center text-muted-foreground">
+            <StatusRegion className="py-12 text-center text-muted-foreground">
               {t("prompts.loading")}
-            </div>
+            </StatusRegion>
           ) : promptEntries.length === 0 ? (
             <div className="py-12 text-center">
               <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-muted">
-                <FileText size={24} className="text-muted-foreground" />
+                <FileText
+                  size={24}
+                  className="text-muted-foreground"
+                  aria-hidden="true"
+                />
               </div>
-              <h3 className="mb-2 text-lg font-medium text-foreground">
+              <h2 className="mb-2 text-lg font-medium text-foreground">
                 {t("prompts.empty")}
-              </h3>
+              </h2>
               <p className="text-sm text-muted-foreground">
                 {t("prompts.emptyDescription")}
               </p>
             </div>
           ) : filteredPromptEntries.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground">
-              <Search className="mb-4 h-10 w-10 opacity-40" />
+            <StatusRegion className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground">
+              <Search
+                className="mb-4 h-10 w-10 opacity-40"
+                aria-hidden="true"
+              />
               <p className="text-sm">{t("prompts.noSearchResults")}</p>
-            </div>
+            </StatusRegion>
           ) : (
             <div className="space-y-3">
               {filteredPromptEntries.map(([id, prompt]) => (

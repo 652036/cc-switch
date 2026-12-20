@@ -6,7 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import {
@@ -275,8 +275,9 @@ export function UsageDateRangePicker({
         <div className="flex items-center gap-1.5">
           <Input
             type="date"
+            aria-label={`${label} ${t("usage.dateInput", { defaultValue: "Date" })}`}
             className={cn(
-              "h-7 flex-1 border-0 bg-transparent p-0 text-sm shadow-none focus-visible:ring-0",
+              "h-7 flex-1 rounded-sm border-0 bg-transparent px-1 py-0 text-sm shadow-none",
               isEndLive && "pointer-events-none",
             )}
             value={fmtDate(ts)}
@@ -296,8 +297,9 @@ export function UsageDateRangePicker({
           <Input
             type="time"
             step={60}
+            aria-label={`${label} ${t("usage.timeInput", { defaultValue: "Time" })}`}
             className={cn(
-              "h-7 w-[90px] flex-none border-0 bg-transparent p-0 text-sm shadow-none focus-visible:ring-0",
+              "h-7 w-[90px] flex-none rounded-sm border-0 bg-transparent px-1 py-0 text-sm shadow-none",
               isEndLive && "pointer-events-none",
             )}
             value={fmtTime(ts)}
@@ -406,10 +408,16 @@ export function UsageDateRangePicker({
           <div className="usage-range-calendar rounded-lg border border-border/50 bg-muted/30 p-2.5">
             {/* Month navigation */}
             <div className="flex items-center justify-between mb-1.5">
-              <Button
+              <IconButton
                 type="button"
                 size="icon"
                 variant="ghost"
+                label={t("usage.previousMonth", {
+                  defaultValue: "Previous month",
+                })}
+                title={t("usage.previousMonth", {
+                  defaultValue: "Previous month",
+                })}
                 className="h-7 w-7"
                 onClick={() =>
                   setDisplayMonth(
@@ -422,7 +430,7 @@ export function UsageDateRangePicker({
                 }
               >
                 <ChevronLeft className="h-3.5 w-3.5" />
-              </Button>
+              </IconButton>
               <button
                 type="button"
                 className="text-sm font-medium hover:text-primary transition-colors"
@@ -434,10 +442,16 @@ export function UsageDateRangePicker({
                   month: "long",
                 })}
               </button>
-              <Button
+              <IconButton
                 type="button"
                 size="icon"
                 variant="ghost"
+                label={t("usage.nextMonth", {
+                  defaultValue: "Next month",
+                })}
+                title={t("usage.nextMonth", {
+                  defaultValue: "Next month",
+                })}
                 className="h-7 w-7"
                 onClick={() =>
                   setDisplayMonth(
@@ -450,7 +464,7 @@ export function UsageDateRangePicker({
                 }
               >
                 <ChevronRight className="h-3.5 w-3.5" />
-              </Button>
+              </IconButton>
             </div>
 
             {/* Weekday headers */}

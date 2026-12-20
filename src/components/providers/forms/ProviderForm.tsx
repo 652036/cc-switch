@@ -2682,6 +2682,7 @@ function ProviderFormFull({
             <div className="space-y-2">
               <Label>{t("provider.configJson")}</Label>
               <JsonEditor
+                ariaLabel={t("provider.configJson")}
                 value={omoDraft.mergedOmoJsonPreview}
                 onChange={() => {}}
                 rows={3}
@@ -2699,6 +2700,8 @@ function ProviderFormFull({
                   {t("provider.configJson")}
                 </Label>
                 <JsonEditor
+                  id="settingsConfig"
+                  ariaLabel={t("provider.configJson")}
                   value={form.getValues("settingsConfig")}
                   onChange={(config) => form.setValue("settingsConfig", config)}
                   placeholder={`{
@@ -2724,6 +2727,8 @@ function ProviderFormFull({
                   {t("provider.configJson")}
                 </Label>
                 <JsonEditor
+                  id="settingsConfig"
+                  ariaLabel={t("provider.configJson")}
                   value={form.getValues("settingsConfig")}
                   onChange={(config) => form.setValue("settingsConfig", config)}
                   placeholder={

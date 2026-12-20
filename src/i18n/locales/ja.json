@@ -43,7 +43,8 @@
     "auto": "自動",
     "enabled": "有効",
     "notSet": "未設定",
-    "skipToMainContent": "メインコンテンツへスキップ"
+    "skipToMainContent": "メインコンテンツへスキップ",
+    "viewNavigation": "ビューナビゲーション"
   },
   "firstRunNotice": {
     "title": "CC Switch へようこそ",
@@ -196,7 +197,16 @@
     "duplicateLiveIdsLoadFailed": "設定内のプロバイダー識別子を読み込めませんでした。設定を修正してから再度お試しください",
     "pageHeading": "{{app}} プロバイダー",
     "moveUp": "上に移動",
-    "moveDown": "下に移動"
+    "moveDown": "下に移動",
+    "dnd": {
+      "instructions": "Space キーまたは Enter キーでドラッグ可能なプロバイダーカードを持ち上げ、矢印キーで移動し、もう一度 Space キーまたは Enter キーでドロップ、Escape キーでキャンセルします。",
+      "pickedUp": "プロバイダー {{name}} を持ち上げました。",
+      "movedOver": "プロバイダー {{name}} を {{target}} の上に移動しました。",
+      "movedOut": "プロバイダー {{name}} はドロップ可能エリアの外にあります。",
+      "droppedOver": "プロバイダー {{name}} を {{target}} にドロップしました。",
+      "dropped": "プロバイダー {{name}} をドロップしました。",
+      "cancelled": "ドラッグをキャンセルしました。プロバイダー {{name}} を元の位置に戻しました。"
+    }
   },
   "claudeCode": {
     "needsRouting": "ルーティングが必要",
@@ -259,7 +269,9 @@
         "inactive": "モデルマッピングや形式変換が必要なプロバイダー向けに Claude Desktop ローカルルーティングを起動します。設定アドレス: {{address}}:{{port}}"
       },
       "stopBlockedByTakeover": "別のアプリがプロキシテイクオーバーを使用しています。設定で該当アプリのテイクオーバーを無効にしてから、ローカルルーティングを停止してください。"
-    }
+    },
+    "displayName": "表示名",
+    "targetModel": "対象モデル"
   },
   "notifications": {
     "providerAdded": "プロバイダーを追加しました",
@@ -479,6 +491,7 @@
     "import": "インポート",
     "importing": "インポート中...",
     "importSuccess": "インポート成功！",
+    "importQuarantineNotice": "インポートされたプロバイダー、MCP、プロンプト、スキル、使用量スクリプトは隔離されました。確認のうえ手動で有効にしてください。",
     "importFailed": "インポート失敗",
     "syncLiveFailed": "インポートしましたが、現在のプロバイダーへの同期に失敗しました。手動で再選択してください。",
     "importPartialSuccess": "設定はインポートされましたが、現在のプロバイダーへの同期に失敗しました。",
@@ -917,7 +930,10 @@
       "pricingSaveFailed": "課金設定の保存に失敗しました: {{error}}",
       "pricingLoadFailed": "課金設定の読み込みに失敗しました: {{error}}",
       "defaultCostMultiplierRequired": "デフォルト倍率は必須です",
-      "defaultCostMultiplierInvalid": "デフォルト倍率の形式が正しくありません"
+      "defaultCostMultiplierInvalid": "デフォルト倍率の形式が正しくありません",
+      "showPassword": "パスワードを表示",
+      "hidePassword": "パスワードを隠す",
+      "urlLabel": "プロキシ URL"
     },
     "saveFailedGeneric": "保存に失敗しました。もう一度お試しください"
   },
@@ -1479,7 +1495,8 @@
     "enterCode": "ブラウザに自動入力されていない場合は、次を入力してください：",
     "retry": "再試行",
     "logoutAll": "すべての xAI アカウントを削除",
-    "loginRequired": "先に xAI アカウントへログインしてください"
+    "loginRequired": "先に xAI アカウントへログインしてください",
+    "copyCode": "コードをコピー"
   },
   "managedAuth": {
     "accountRemoved": "アカウントを削除しました",
@@ -1510,7 +1527,8 @@
     "testUnavailable": "速度テストを実行できません",
     "noResult": "結果がありません",
     "testFailed": "速度テストに失敗しました: {{error}}",
-    "empty": "エンドポイントがありません"
+    "empty": "エンドポイントがありません",
+    "addEndpoint": "エンドポイントを追加"
   },
   "providerAdvanced": {
     "pricingConfig": "課金設定",
@@ -1675,7 +1693,9 @@
     "modelExtraFieldKeyPlaceholder": "variants",
     "sdkOptions": "SDK オプション",
     "modelOptionKeyPlaceholder": "provider",
-    "modelOptionValuePlaceholder": "{\"order\": [\"baseten\"]}"
+    "modelOptionValuePlaceholder": "{\"order\": [\"baseten\"]}",
+    "addModelExtraField": "追加フィールドを追加",
+    "addModelOption": "オプションを追加"
   },
   "providerPreset": {
     "label": "プロバイダータイプ",
@@ -1915,7 +1935,13 @@
     "showChart": "チャートを表示",
     "trendTableCaption": "使用傾向データ（{{range}}）",
     "dateColumn": "日時",
-    "noTrendData": "この期間の使用データはありません。"
+    "noTrendData": "この期間の使用データはありません。",
+    "previousMonth": "前の月",
+    "nextMonth": "次の月",
+    "dateInput": "日付",
+    "nextPage": "次のページ",
+    "previousPage": "前のページ",
+    "timeInput": "時刻"
   },
   "usageScript": {
     "title": "利用状況を設定",
@@ -1967,6 +1993,8 @@
     "timeoutMustBeInteger": "タイムアウトは整数で入力してください（小数は切り捨て）",
     "timeoutCannotBeNegative": "タイムアウトは負の値にできません",
     "autoIntervalMinutes": "自動照会間隔（分、0 で無効）",
+    "allowLocalNetwork": "ローカルネットワーク / HTTP アクセスを許可",
+    "allowLocalNetworkHint": "このスクリプトで HTTP および localhost/LAN へのアクセスを許可します（クラウドメタデータエンドポイントは引き続きブロックされます）。",
     "autoQueryInterval": "自動照会間隔（分）",
     "autoQueryIntervalHint": "0 で無効。推奨 5〜60 分",
     "intervalMustBeInteger": "間隔は整数で入力してください（小数は切り捨て）",
@@ -2411,7 +2439,8 @@
       "legacyTimeoutDescription": "この設定ではまだ agents.defaults.timeout を使用しています。ここで保存すると timeoutSeconds に移行されます。",
       "saveSuccess": "Agents 設定を保存しました",
       "saveFailed": "Agents 設定の保存に失敗しました",
-      "loadFailed": "Agents 設定の読み込みに失敗しました"
+      "loadFailed": "Agents 設定の読み込みに失敗しました",
+      "removeFallback": "フォールバックモデルを削除"
     },
     "health": {
       "title": "OpenClaw 設定の警告を検出しました",
@@ -2689,7 +2718,8 @@
       "successSingle": "スキル {{name}} をインストールしました",
       "successMultiple": "{{count}} 件のスキルをインストールしました",
       "noSkillsFound": "ZIP ファイルにスキルが見つかりません（SKILL.md が必要です）"
-    }
+    },
+    "viewDocs": "ドキュメントを表示"
   },
   "deeplink": {
     "confirmImport": "プロバイダーのインポートを確認",
@@ -2725,6 +2755,7 @@
     "activateProvider": "インポート後にこのプロバイダーを有効化",
     "activateProviderDescription": "アプリのライブ設定へ書き込むか、現在のプロバイダーに設定します。未選択の場合は CC Switch にのみ保存します。",
     "warning": "インポート前に内容を確認してください。後から一覧で編集・削除できます。",
+    "controlCharBlocked": "不正な改行または制御文字が検出されたため（{{fields}}）、インポートをブロックしました。",
     "parseError": "ディープリンクの解析に失敗しました",
     "importSuccess": "インポート成功",
     "importSuccessDescription": "プロバイダー「{{name}}」をインポートしました",
@@ -2963,7 +2994,8 @@
       "removeFailed": "削除に失敗しました",
       "reorderSuccess": "キュー順序を更新しました",
       "reorderFailed": "順序の更新に失敗しました",
-      "toggleFailed": "状態の更新に失敗しました"
+      "toggleFailed": "状態の更新に失敗しました",
+      "addProvider": "フェイルオーバーキューにプロバイダーを追加"
     },
     "autoFailover": {
       "info": "フェイルオーバーキューに複数のプロバイダーが設定されている場合、リクエストが失敗すると優先度順に試行します。プロバイダーが連続失敗のしきい値に達すると、サーキットブレーカーが開き、一時的にスキップされます。",
@@ -3252,7 +3284,8 @@
       "designer": "モダンなレスポンシブデザイン、CSS/Tailwindの専門知識",
       "fixer": "コード実装、リファクタリング、テスト、検証",
       "council": "複数モデルの合議エージェント。複数の読み取り専用 councillor を並列実行し、master が最終回答を統合します。"
-    }
+    },
+    "advancedJsonLabel": "詳細 JSON 設定"
   },
   "openclawConfig": {
     "defaultModel": {

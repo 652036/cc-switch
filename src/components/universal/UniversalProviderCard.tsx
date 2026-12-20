@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { Edit2, Trash2, RefreshCw, Globe, Copy } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/button";
 import { ProviderIcon } from "@/components/ProviderIcon";
 import type { UniversalProvider } from "@/types";
 
@@ -45,43 +45,43 @@ export function UniversalProviderCard({
         </div>
 
         {/* 操作按钮 */}
-        <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
-          <Button
+        <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+          <IconButton
             variant="ghost"
-            size="icon"
             className="h-8 w-8"
             onClick={() => onSync(provider.id)}
+            label={t("universalProvider.sync", { defaultValue: "同步到应用" })}
             title={t("universalProvider.sync", { defaultValue: "同步到应用" })}
           >
             <RefreshCw className="h-4 w-4" />
-          </Button>
-          <Button
+          </IconButton>
+          <IconButton
             variant="ghost"
-            size="icon"
             className="h-8 w-8"
             onClick={() => onDuplicate(provider)}
+            label={t("universalProvider.duplicate", { defaultValue: "复制" })}
             title={t("universalProvider.duplicate", { defaultValue: "复制" })}
           >
             <Copy className="h-4 w-4" />
-          </Button>
-          <Button
+          </IconButton>
+          <IconButton
             variant="ghost"
-            size="icon"
             className="h-8 w-8"
             onClick={() => onEdit(provider)}
+            label={t("common.edit", { defaultValue: "编辑" })}
             title={t("common.edit", { defaultValue: "编辑" })}
           >
             <Edit2 className="h-4 w-4" />
-          </Button>
-          <Button
+          </IconButton>
+          <IconButton
             variant="ghost"
-            size="icon"
             className="h-8 w-8 text-destructive hover:text-destructive"
             onClick={() => onDelete(provider.id)}
+            label={t("common.delete", { defaultValue: "删除" })}
             title={t("common.delete", { defaultValue: "删除" })}
           >
             <Trash2 className="h-4 w-4" />
-          </Button>
+          </IconButton>
         </div>
       </div>
 

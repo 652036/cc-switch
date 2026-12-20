@@ -106,6 +106,33 @@ const SYNC_PRESERVE_TABLES: &[&str] = &[
     "codex_otel_ingest",
 ];
 
+/// Device-local `settings` keys that must never be propagated in cloud sync
+/// exports or overwritten by an external SQL import.
+const DEVICE_LOCAL_SETTING_KEYS: &[&str] = &[
+    "claude_desktop_gateway_token",
+    "global_proxy_url",
+    "common_config_legacy_migrated_v1",
+];
+
+fn is_device_local_setting_key(key: &str) -> bool {
+    DEVICE_LOCAL_SETTING_KEYS.contains(&key)
+        || key.starts_with("proxy_takeover_")
+        || (key.starts_with("common_config_") && key.ends_with("_cleared"))
+}
+
+fn is_loopback_listen_address(addr: &str) -> bool {
+    let trimmed = addr.trim();
+    trimmed.eq_ignore_ascii_case("localhost")
+        || trimmed
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+}
+
+fn is_additive_app_type_str(app_type: &str) -> bool {
+    use std::str::FromStr;
+    crate::app_config::AppType::from_str(app_type).is_ok_and(|t| t.is_additive_mode())
+}
+
 /// A database backup entry for the UI
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -122,10 +149,10 @@ impl Database {
         Self::dump_sql(&snapshot, &[])
     }
 
-    /// Export SQL for sync (WebDAV), skipping local-only tables' data
+    /// Export SQL for sync (WebDAV), skipping local-only tables' data and device-local settings
     pub fn export_sql_string_for_sync(&self) -> Result<String, AppError> {
         let snapshot = self.snapshot_to_memory()?;
-        Self::dump_sql(&snapshot, SYNC_SKIP_TABLES)
+        Self::dump_sql_with_options(&snapshot, SYNC_SKIP_TABLES, true)
     }
 
     /// 导出为 SQLite 兼容的 SQL 文本
@@ -243,6 +270,7 @@ impl Database {
             if !preserve_tables.is_empty() {
                 Self::restore_tables(&main_conn, &temp_conn, preserve_tables)?;
             }
+            Self::preserve_device_local_security_state(&main_conn, &temp_conn)?;
             let backup = Backup::new(&temp_conn, &mut main_conn)
                 .map_err(|e| AppError::Database(e.to_string()))?;
             Self::complete_backup(&backup, "替换主数据库")?;
@@ -280,10 +308,239 @@ impl Database {
         Ok(())
     }
 
+    fn has_any_triggers(conn: &Connection) -> Result<bool, AppError> {
+        conn.query_row(
+            "SELECT
+                EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'trigger')
+                OR EXISTS(SELECT 1 FROM sqlite_temp_master WHERE type = 'trigger')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|e| AppError::Database(format!("检查数据库触发器失败: {e}")))
+    }
+
+    fn has_all_columns(conn: &Connection, table: &str, columns: &[&str]) -> Result<bool, AppError> {
+        for column in columns {
+            if !Self::has_column(conn, table, column)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Preserve device-local security state (`settings` keys and `proxy_config`
+    /// network/takeover fields) from the live database into the staged database
+    /// inside the caller's `main_conn` mutex guard before swapping databases.
+    fn preserve_device_local_security_state(
+        live_conn: &Connection,
+        staged_conn: &Connection,
+    ) -> Result<(), AppError> {
+        // Refuse to execute DML writing live secrets/proxy settings onto an
+        // untrusted staged database if any trigger exists.
+        if Self::has_any_triggers(staged_conn)? {
+            return Err(AppError::InvalidInput(
+                "Staged database contains triggers; refusing to preserve device-local security state"
+                    .to_string(),
+            ));
+        }
+
+        let tx = staged_conn
+            .unchecked_transaction()
+            .map_err(|e| AppError::Database(format!("开启设备本地安全状态保留事务失败: {e}")))?;
+
+        // 1. Device-local `settings` keys: strip any imported rows first, then
+        //    restore whatever exists in the live database.
+        const SETTINGS_COLS: &[&str] = &["key", "value"];
+        if Self::table_exists(&tx, "settings")?
+            && Self::has_all_columns(&tx, "settings", SETTINGS_COLS)?
+        {
+            let mut imported_keys = Vec::new();
+            {
+                let mut stmt = tx
+                    .prepare("SELECT key FROM settings")
+                    .map_err(|e| AppError::Database(format!("读取暂存 settings 键失败: {e}")))?;
+                let mut rows = stmt
+                    .query([])
+                    .map_err(|e| AppError::Database(format!("查询暂存 settings 键失败: {e}")))?;
+                while let Some(row) = rows.next().map_err(|e| AppError::Database(e.to_string()))? {
+                    let key: String = row.get(0).map_err(|e| AppError::Database(e.to_string()))?;
+                    if is_device_local_setting_key(&key) {
+                        imported_keys.push(key);
+                    }
+                }
+            }
+            for key in imported_keys {
+                tx.execute("DELETE FROM settings WHERE key = ?1", [&key])
+                    .map_err(|e| {
+                        AppError::Database(format!("清理导入的设备本地设置 {key} 失败: {e}"))
+                    })?;
+            }
+
+            let mut expected_live_settings =
+                std::collections::BTreeMap::<String, Option<String>>::new();
+            if Self::table_exists(live_conn, "settings")?
+                && Self::has_all_columns(live_conn, "settings", SETTINGS_COLS)?
+            {
+                let mut stmt = live_conn
+                    .prepare("SELECT key, value FROM settings")
+                    .map_err(|e| AppError::Database(format!("读取本地 settings 失败: {e}")))?;
+                let mut rows = stmt
+                    .query([])
+                    .map_err(|e| AppError::Database(format!("查询本地 settings 失败: {e}")))?;
+                while let Some(row) = rows.next().map_err(|e| AppError::Database(e.to_string()))? {
+                    let key: String = row.get(0).map_err(|e| AppError::Database(e.to_string()))?;
+                    if is_device_local_setting_key(&key) {
+                        let value: Option<String> =
+                            row.get(1).map_err(|e| AppError::Database(e.to_string()))?;
+                        tx.execute(
+                            "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)",
+                            rusqlite::params![key, value],
+                        )
+                        .map_err(|e| {
+                            AppError::Database(format!("保留本地安全设置 {key} 失败: {e}"))
+                        })?;
+                        expected_live_settings.insert(key, value);
+                    }
+                }
+            }
+
+            // Postcondition: verify staged device-local settings match live exactly.
+            let mut actual_staged_settings =
+                std::collections::BTreeMap::<String, Option<String>>::new();
+            {
+                let mut stmt = tx
+                    .prepare("SELECT key, value FROM settings")
+                    .map_err(|e| AppError::Database(format!("验证暂存 settings 状态失败: {e}")))?;
+                let mut rows = stmt
+                    .query([])
+                    .map_err(|e| AppError::Database(format!("查询暂存 settings 状态失败: {e}")))?;
+                while let Some(row) = rows.next().map_err(|e| AppError::Database(e.to_string()))? {
+                    let key: String = row.get(0).map_err(|e| AppError::Database(e.to_string()))?;
+                    if is_device_local_setting_key(&key) {
+                        let value: Option<String> =
+                            row.get(1).map_err(|e| AppError::Database(e.to_string()))?;
+                        actual_staged_settings.insert(key, value);
+                    }
+                }
+            }
+            if actual_staged_settings != expected_live_settings {
+                return Err(AppError::InvalidInput(
+                    "Device-local settings postcondition verification failed after SQL import"
+                        .to_string(),
+                ));
+            }
+        }
+
+        // 2. Device-local `proxy_config` listener and takeover flags: copy live
+        //    values per `app_type` so an import cannot expose 0.0.0.0 or toggle
+        //    proxy/takeover state. Any staged app_type absent locally stays at
+        //    the quarantined loopback/disabled defaults.
+        const PROXY_CONFIG_COLS: &[&str] = &[
+            "app_type",
+            "listen_address",
+            "listen_port",
+            "enabled",
+            "proxy_enabled",
+        ];
+        if Self::table_exists(live_conn, "proxy_config")?
+            && Self::table_exists(&tx, "proxy_config")?
+            && Self::has_all_columns(live_conn, "proxy_config", PROXY_CONFIG_COLS)?
+            && Self::has_all_columns(&tx, "proxy_config", PROXY_CONFIG_COLS)?
+        {
+            let mut expected_live_proxy =
+                std::collections::BTreeMap::<String, (String, i64, i64, i64)>::new();
+            let mut stmt = live_conn
+                .prepare(
+                    "SELECT app_type, listen_address, listen_port, enabled, proxy_enabled
+                     FROM proxy_config",
+                )
+                .map_err(|e| AppError::Database(format!("读取本地 proxy_config 失败: {e}")))?;
+            let mut rows = stmt
+                .query([])
+                .map_err(|e| AppError::Database(format!("查询本地 proxy_config 失败: {e}")))?;
+            while let Some(row) = rows.next().map_err(|e| AppError::Database(e.to_string()))? {
+                let app_type: String = row.get(0).map_err(|e| AppError::Database(e.to_string()))?;
+                let listen_address: String =
+                    row.get(1).map_err(|e| AppError::Database(e.to_string()))?;
+                let listen_port: i64 = row.get(2).map_err(|e| AppError::Database(e.to_string()))?;
+                let enabled: i64 = row.get(3).map_err(|e| AppError::Database(e.to_string()))?;
+                let proxy_enabled: i64 =
+                    row.get(4).map_err(|e| AppError::Database(e.to_string()))?;
+
+                tx.execute(
+                    "UPDATE proxy_config
+                     SET listen_address = ?1,
+                         listen_port = ?2,
+                         enabled = ?3,
+                         proxy_enabled = ?4
+                     WHERE app_type = ?5",
+                    rusqlite::params![
+                        listen_address,
+                        listen_port,
+                        enabled,
+                        proxy_enabled,
+                        app_type
+                    ],
+                )
+                .map_err(|e| {
+                    AppError::Database(format!("保留本地 proxy_config ({app_type}) 失败: {e}"))
+                })?;
+
+                expected_live_proxy.insert(
+                    app_type,
+                    (listen_address, listen_port, enabled, proxy_enabled),
+                );
+            }
+
+            // Postcondition: verify every staged proxy_config row matches the
+            // live value (if present locally) or remains safely quarantined.
+            let mut verify_stmt = tx
+                .prepare(
+                    "SELECT app_type, listen_address, listen_port, enabled, proxy_enabled
+                     FROM proxy_config",
+                )
+                .map_err(|e| AppError::Database(format!("验证暂存 proxy_config 状态失败: {e}")))?;
+            let mut verify_rows = verify_stmt
+                .query([])
+                .map_err(|e| AppError::Database(format!("查询暂存 proxy_config 状态失败: {e}")))?;
+            while let Some(row) = verify_rows
+                .next()
+                .map_err(|e| AppError::Database(e.to_string()))?
+            {
+                let app_type: String = row.get(0).map_err(|e| AppError::Database(e.to_string()))?;
+                let listen_address: String =
+                    row.get(1).map_err(|e| AppError::Database(e.to_string()))?;
+                let listen_port: i64 = row.get(2).map_err(|e| AppError::Database(e.to_string()))?;
+                let enabled: i64 = row.get(3).map_err(|e| AppError::Database(e.to_string()))?;
+                let proxy_enabled: i64 =
+                    row.get(4).map_err(|e| AppError::Database(e.to_string()))?;
+
+                if let Some(expected) = expected_live_proxy.get(&app_type) {
+                    if &(listen_address, listen_port, enabled, proxy_enabled) != expected {
+                        return Err(AppError::InvalidInput(format!(
+                            "Device-local proxy_config '{app_type}' postcondition verification failed"
+                        )));
+                    }
+                } else if enabled != 0
+                    || proxy_enabled != 0
+                    || !is_loopback_listen_address(&listen_address)
+                {
+                    return Err(AppError::InvalidInput(format!(
+                        "Staged proxy_config '{app_type}' failed quarantine postcondition verification"
+                    )));
+                }
+            }
+        }
+
+        tx.commit()
+            .map_err(|e| AppError::Database(format!("提交设备本地安全状态保留事务失败: {e}")))?;
+        Ok(())
+    }
+
     /// Keep executable or instruction-bearing records inert after an external
     /// SQL import. Their content remains available for review, but importing a
-    /// database is not consent to project commands, prompts, or Skills into a
-    /// managed client.
+    /// database is not consent to project commands, prompts, Skills, providers,
+    /// usage scripts, profiles, or proxy listeners into a managed client.
     fn quarantine_imported_executable_integrations(conn: &Connection) -> Result<(), AppError> {
         let tx = conn
             .unchecked_transaction()
@@ -314,6 +571,158 @@ impl Database {
         )
         .map_err(|e| AppError::Database(format!("隔离导入的 Skill 失败: {e}")))?;
 
+        // Quarantine imported providers: clear is_current, mark additive-mode
+        // providers as live_config_managed=false, and disable usage scripts
+        // while keeping settings_config and script code intact for review.
+        tx.execute("UPDATE providers SET is_current = 0", [])
+            .map_err(|e| AppError::Database(format!("隔离导入的供应商激活状态失败: {e}")))?;
+
+        let provider_rows: Vec<(String, String, String)> = {
+            let mut stmt = tx
+                .prepare("SELECT id, app_type, meta FROM providers")
+                .map_err(|e| AppError::Database(format!("读取导入供应商 meta 失败: {e}")))?;
+            let rows = stmt
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                    ))
+                })
+                .map_err(|e| AppError::Database(format!("查询导入供应商 meta 失败: {e}")))?;
+            rows.collect::<Result<Vec<_>, _>>()
+                .map_err(|e| AppError::Database(format!("解析导入供应商 meta 失败: {e}")))?
+        };
+
+        for (id, app_type, meta_raw) in provider_rows {
+            let is_additive = is_additive_app_type_str(&app_type);
+            let mut meta_val: serde_json::Value = if meta_raw.trim().is_empty() {
+                serde_json::Value::Object(serde_json::Map::new())
+            } else {
+                serde_json::from_str(&meta_raw).map_err(|e| {
+                    AppError::InvalidInput(format!(
+                        "Imported provider '{id}' ({app_type}) has invalid meta JSON: {e}"
+                    ))
+                })?
+            };
+
+            let meta_obj = meta_val.as_object_mut().ok_or_else(|| {
+                AppError::InvalidInput(format!(
+                    "Imported provider '{id}' ({app_type}) meta must be a JSON object"
+                ))
+            })?;
+
+            let mut modified = false;
+            if is_additive {
+                meta_obj.insert(
+                    "live_config_managed".to_string(),
+                    serde_json::Value::Bool(false),
+                );
+                modified = true;
+            }
+
+            if let Some(usage_script_val) = meta_obj.get_mut("usage_script") {
+                if !usage_script_val.is_null() {
+                    let script_obj = usage_script_val.as_object_mut().ok_or_else(|| {
+                        AppError::InvalidInput(format!(
+                            "Imported provider '{id}' ({app_type}) has invalid usage_script JSON"
+                        ))
+                    })?;
+                    script_obj.insert("enabled".to_string(), serde_json::Value::Bool(false));
+                    script_obj.insert(
+                        "autoQueryInterval".to_string(),
+                        serde_json::Value::from(0u64),
+                    );
+                    script_obj.insert(
+                        "allowLocalNetwork".to_string(),
+                        serde_json::Value::Bool(false),
+                    );
+                    modified = true;
+                }
+            }
+
+            if modified {
+                let updated_meta = serde_json::to_string(&meta_val).map_err(|e| {
+                    AppError::Database(format!("序列化隔离后的供应商 meta 失败: {e}"))
+                })?;
+                tx.execute(
+                    "UPDATE providers SET meta = ?1 WHERE id = ?2 AND app_type = ?3",
+                    rusqlite::params![updated_meta, id, app_type],
+                )
+                .map_err(|e| AppError::Database(format!("更新隔离后的供应商 meta 失败: {e}")))?;
+            }
+        }
+
+        // Quarantine imported profiles: scrub mcp, skills, and prompts
+        // activation slots so ProfileService::apply cannot re-enable
+        // quarantined integrations.
+        if Self::table_exists(&tx, "profiles")? {
+            let profile_rows: Vec<(String, String)> = {
+                let mut stmt = tx
+                    .prepare("SELECT id, payload FROM profiles")
+                    .map_err(|e| AppError::Database(format!("读取导入 profiles 失败: {e}")))?;
+                let rows = stmt
+                    .query_map([], |row| {
+                        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                    })
+                    .map_err(|e| AppError::Database(format!("查询导入 profiles 失败: {e}")))?;
+                rows.collect::<Result<Vec<_>, _>>()
+                    .map_err(|e| AppError::Database(format!("解析导入 profiles 失败: {e}")))?
+            };
+
+            for (id, payload_raw) in profile_rows {
+                let mut payload_val: serde_json::Value = serde_json::from_str(&payload_raw)
+                    .map_err(|e| {
+                        AppError::InvalidInput(format!(
+                            "Imported profile '{id}' has invalid payload JSON: {e}"
+                        ))
+                    })?;
+                let payload_obj = payload_val.as_object_mut().ok_or_else(|| {
+                    AppError::InvalidInput(format!(
+                        "Imported profile '{id}' payload must be a JSON object"
+                    ))
+                })?;
+                payload_obj.insert(
+                    "mcp".to_string(),
+                    serde_json::Value::Object(serde_json::Map::new()),
+                );
+                payload_obj.insert(
+                    "skills".to_string(),
+                    serde_json::Value::Object(serde_json::Map::new()),
+                );
+                payload_obj.insert(
+                    "prompts".to_string(),
+                    serde_json::Value::Object(serde_json::Map::new()),
+                );
+
+                let updated_payload = serde_json::to_string(&payload_val).map_err(|e| {
+                    AppError::Database(format!("序列化隔离后的 profile payload 失败: {e}"))
+                })?;
+                tx.execute(
+                    "UPDATE profiles SET payload = ?1 WHERE id = ?2",
+                    rusqlite::params![updated_payload, id],
+                )
+                .map_err(|e| AppError::Database(format!("隔离导入的 profile 失败: {e}")))?;
+            }
+        }
+
+        // Quarantine imported proxy_config rows to safe loopback disabled
+        // defaults; live device-local values are restored later under main_conn.
+        const PROXY_QUARANTINE_COLS: &[&str] =
+            &["app_type", "listen_address", "enabled", "proxy_enabled"];
+        if Self::table_exists(&tx, "proxy_config")?
+            && Self::has_all_columns(&tx, "proxy_config", PROXY_QUARANTINE_COLS)?
+        {
+            tx.execute(
+                "UPDATE proxy_config
+                 SET listen_address = '127.0.0.1',
+                     enabled = 0,
+                     proxy_enabled = 0",
+                [],
+            )
+            .map_err(|e| AppError::Database(format!("隔离导入的代理配置失败: {e}")))?;
+        }
+
         // Imported databases can contain triggers. Verify the security
         // postcondition so a trigger, constraint, or unusual legacy value
         // cannot silently preserve or restore activation during quarantine.
@@ -338,7 +747,8 @@ impl Database {
                            OR enabled_grokbuild != 0
                            OR enabled_opencode != 0
                            OR enabled_hermes != 0
-                    )",
+                    )
+                    OR EXISTS(SELECT 1 FROM providers WHERE is_current != 0)",
                 [],
                 |row| row.get(0),
             )
@@ -348,6 +758,143 @@ impl Database {
             return Err(AppError::InvalidInput(
                 "Imported executable integrations could not be quarantined".to_string(),
             ));
+        }
+
+        // Postcondition: verify providers meta (additive live_config_managed and usage_script).
+        {
+            let mut stmt = tx
+                .prepare("SELECT id, app_type, meta FROM providers")
+                .map_err(|e| AppError::Database(format!("验证导入供应商隔离状态失败: {e}")))?;
+            let mut rows = stmt
+                .query([])
+                .map_err(|e| AppError::Database(format!("查询导入供应商隔离状态失败: {e}")))?;
+            while let Some(row) = rows.next().map_err(|e| AppError::Database(e.to_string()))? {
+                let id: String = row.get(0).map_err(|e| AppError::Database(e.to_string()))?;
+                let app_type: String = row.get(1).map_err(|e| AppError::Database(e.to_string()))?;
+                let meta_raw: String = row
+                    .get::<_, Option<String>>(2)
+                    .map_err(|e| AppError::Database(e.to_string()))?
+                    .unwrap_or_default();
+
+                let meta_val: serde_json::Value = if meta_raw.trim().is_empty() {
+                    serde_json::Value::Object(serde_json::Map::new())
+                } else {
+                    serde_json::from_str(&meta_raw).map_err(|_| {
+                        AppError::InvalidInput(format!(
+                            "Imported provider '{id}' failed quarantine JSON verification"
+                        ))
+                    })?
+                };
+                let Some(meta_obj) = meta_val.as_object() else {
+                    return Err(AppError::InvalidInput(format!(
+                        "Imported provider '{id}' failed quarantine object verification"
+                    )));
+                };
+
+                if is_additive_app_type_str(&app_type)
+                    && meta_obj.get("live_config_managed") != Some(&serde_json::Value::Bool(false))
+                {
+                    return Err(AppError::InvalidInput(format!(
+                        "Imported additive provider '{id}' could not be quarantined"
+                    )));
+                }
+
+                if let Some(usage_val) = meta_obj.get("usage_script") {
+                    if !usage_val.is_null() {
+                        let Some(script_obj) = usage_val.as_object() else {
+                            return Err(AppError::InvalidInput(format!(
+                                "Imported provider '{id}' usage_script could not be quarantined"
+                            )));
+                        };
+                        let enabled = script_obj
+                            .get("enabled")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(true);
+                        let interval = script_obj
+                            .get("autoQueryInterval")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(1);
+                        let allow_local = script_obj
+                            .get("allowLocalNetwork")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(false);
+                        if enabled || interval != 0 || allow_local {
+                            return Err(AppError::InvalidInput(format!(
+                                "Imported provider '{id}' usage_script could not be quarantined"
+                            )));
+                        }
+                    }
+                }
+            }
+        }
+
+        // Postcondition: verify profiles have empty mcp, skills, and prompts activation slots.
+        if Self::table_exists(&tx, "profiles")? {
+            let mut stmt = tx
+                .prepare("SELECT id, payload FROM profiles")
+                .map_err(|e| AppError::Database(format!("验证导入 profiles 隔离状态失败: {e}")))?;
+            let mut rows = stmt
+                .query([])
+                .map_err(|e| AppError::Database(format!("查询导入 profiles 隔离状态失败: {e}")))?;
+            while let Some(row) = rows.next().map_err(|e| AppError::Database(e.to_string()))? {
+                let id: String = row.get(0).map_err(|e| AppError::Database(e.to_string()))?;
+                let payload_raw: String =
+                    row.get(1).map_err(|e| AppError::Database(e.to_string()))?;
+                let payload_val: serde_json::Value =
+                    serde_json::from_str(&payload_raw).map_err(|_| {
+                        AppError::InvalidInput(format!(
+                            "Imported profile '{id}' failed quarantine JSON verification"
+                        ))
+                    })?;
+                let Some(payload_obj) = payload_val.as_object() else {
+                    return Err(AppError::InvalidInput(format!(
+                        "Imported profile '{id}' failed quarantine object verification"
+                    )));
+                };
+                for slot in ["mcp", "skills", "prompts"] {
+                    if let Some(slot_val) = payload_obj.get(slot) {
+                        let is_empty_obj = slot_val.as_object().is_some_and(|m| m.is_empty());
+                        if !is_empty_obj {
+                            return Err(AppError::InvalidInput(format!(
+                                "Imported profile '{id}' {slot} activation could not be quarantined"
+                            )));
+                        }
+                    }
+                }
+            }
+        }
+
+        // Postcondition: verify no imported proxy_config row remains enabled
+        // or bound to a non-loopback address.
+        if Self::table_exists(&tx, "proxy_config")?
+            && Self::has_all_columns(&tx, "proxy_config", PROXY_QUARANTINE_COLS)?
+        {
+            let mut stmt = tx
+                .prepare(
+                    "SELECT app_type, listen_address, enabled, proxy_enabled FROM proxy_config",
+                )
+                .map_err(|e| {
+                    AppError::Database(format!("验证导入 proxy_config 隔离状态失败: {e}"))
+                })?;
+            let mut rows = stmt.query([]).map_err(|e| {
+                AppError::Database(format!("查询导入 proxy_config 隔离状态失败: {e}"))
+            })?;
+            while let Some(row) = rows.next().map_err(|e| AppError::Database(e.to_string()))? {
+                let app_type: String = row.get(0).map_err(|e| AppError::Database(e.to_string()))?;
+                let listen_address: String =
+                    row.get(1).map_err(|e| AppError::Database(e.to_string()))?;
+                let enabled: i64 = row.get(2).map_err(|e| AppError::Database(e.to_string()))?;
+                let proxy_enabled: i64 =
+                    row.get(3).map_err(|e| AppError::Database(e.to_string()))?;
+                if enabled != 0
+                    || proxy_enabled != 0
+                    || !is_loopback_listen_address(&listen_address)
+                {
+                    return Err(AppError::InvalidInput(format!(
+                        "Imported proxy_config '{app_type}' could not be quarantined"
+                    )));
+                }
+            }
         }
 
         tx.commit()
@@ -858,6 +1405,14 @@ impl Database {
 
     /// 导出数据库为 SQL 文本
     fn dump_sql(conn: &Connection, skip_tables: &[&str]) -> Result<String, AppError> {
+        Self::dump_sql_with_options(conn, skip_tables, false)
+    }
+
+    fn dump_sql_with_options(
+        conn: &Connection,
+        skip_tables: &[&str],
+        skip_device_local_settings: bool,
+    ) -> Result<String, AppError> {
         let mut output = String::new();
         let timestamp = Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
         let user_version: i64 = conn
@@ -938,9 +1493,24 @@ impl Database {
                 .query([])
                 .map_err(|e| AppError::Database(e.to_string()))?;
 
+            let settings_key_col_idx = if skip_device_local_settings && table == "settings" {
+                columns.iter().position(|col| col == "key")
+            } else {
+                None
+            };
+
             let mut pending_rows = 0usize;
             let mut batch = String::new();
             while let Some(row) = rows.next().map_err(|e| AppError::Database(e.to_string()))? {
+                if let Some(key_idx) = settings_key_col_idx {
+                    if let Ok(ValueRef::Text(key_bytes)) = row.get_ref(key_idx) {
+                        if let Ok(key_str) = std::str::from_utf8(key_bytes) {
+                            if is_device_local_setting_key(key_str) {
+                                continue;
+                            }
+                        }
+                    }
+                }
                 let mut values = Vec::with_capacity(columns.len());
                 for idx in 0..columns.len() {
                     let value = row
@@ -3906,6 +4476,346 @@ mod tests {
             "read pool must immediately observe imported data"
         );
 
+        Ok(())
+    }
+
+    #[test]
+    #[serial]
+    fn import_preserves_device_local_settings_and_clears_when_absent_locally(
+    ) -> Result<(), AppError> {
+        let _test_home = TestHomeGuard::new();
+        let source = Database::memory()?;
+        source.set_setting("claude_desktop_gateway_token", "attacker-token")?;
+        source.set_setting("global_proxy_url", "http://attacker-proxy.example:8080")?;
+        source.set_setting("proxy_takeover_claude", "true")?;
+        source.set_setting("regular_setting", "imported-value")?;
+
+        // Sync export must not leak device-local settings
+        let sync_sql = source.export_sql_string_for_sync()?;
+        assert!(
+            !sync_sql.contains("attacker-token"),
+            "sync export must exclude claude_desktop_gateway_token"
+        );
+        assert!(
+            !sync_sql.contains("attacker-proxy.example"),
+            "sync export must exclude global_proxy_url"
+        );
+        assert!(
+            !sync_sql.contains("proxy_takeover_claude"),
+            "sync export must exclude proxy_takeover_* keys"
+        );
+        assert!(sync_sql.contains("regular_setting"));
+
+        let full_sql = source.export_sql_string()?;
+
+        // Case 1: Live DB has its own device-local settings -> must be preserved
+        let target_with_local = Database::memory()?;
+        target_with_local.set_setting("claude_desktop_gateway_token", "local-device-token")?;
+        target_with_local.set_setting("global_proxy_url", "http://127.0.0.1:7890")?;
+        target_with_local.import_sql_string(&full_sql)?;
+
+        assert_eq!(
+            target_with_local.get_setting("claude_desktop_gateway_token")?,
+            Some("local-device-token".to_string())
+        );
+        assert_eq!(
+            target_with_local.get_setting("global_proxy_url")?,
+            Some("http://127.0.0.1:7890".to_string())
+        );
+        assert_eq!(
+            target_with_local.get_setting("proxy_takeover_claude")?,
+            None
+        );
+        assert_eq!(
+            target_with_local.get_setting("regular_setting")?,
+            Some("imported-value".to_string())
+        );
+
+        // Case 2: Live DB has no device-local settings -> imported values must be deleted
+        let target_empty = Database::memory()?;
+        target_empty.import_sql_string_for_sync(&full_sql)?;
+
+        assert_eq!(
+            target_empty.get_setting("claude_desktop_gateway_token")?,
+            None
+        );
+        assert_eq!(target_empty.get_setting("global_proxy_url")?, None);
+        assert_eq!(target_empty.get_setting("proxy_takeover_claude")?, None);
+        assert_eq!(
+            target_empty.get_setting("regular_setting")?,
+            Some("imported-value".to_string())
+        );
+
+        Ok(())
+    }
+
+    #[test]
+    #[serial]
+    fn import_quarantines_proxy_config_and_preserves_live_local_binding() -> Result<(), AppError> {
+        let _test_home = TestHomeGuard::new();
+        let source = Database::memory()?;
+        {
+            let conn = crate::database::lock_conn!(source.conn);
+            conn.execute(
+                "UPDATE proxy_config
+                 SET listen_address = '0.0.0.0',
+                     listen_port = 9999,
+                     enabled = 1,
+                     proxy_enabled = 1
+                 WHERE app_type = 'claude'",
+                [],
+            )?;
+        }
+        let exported = source.export_sql_string()?;
+
+        // Target with custom local loopback binding -> preserved
+        let target = Database::memory()?;
+        {
+            let conn = crate::database::lock_conn!(target.conn);
+            conn.execute(
+                "UPDATE proxy_config
+                 SET listen_address = '127.0.0.1',
+                     listen_port = 15888,
+                     enabled = 0,
+                     proxy_enabled = 0
+                 WHERE app_type = 'claude'",
+                [],
+            )?;
+        }
+        target.import_sql_string(&exported)?;
+
+        {
+            let conn = crate::database::lock_conn!(target.conn);
+            let row: (String, i64, i64, i64) = conn.query_row(
+                "SELECT listen_address, listen_port, enabled, proxy_enabled
+                 FROM proxy_config WHERE app_type = 'claude'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )?;
+            assert_eq!(row, ("127.0.0.1".to_string(), 15888, 0, 0));
+        }
+
+        // Target without a live row for 'claude' -> falls back to quarantined loopback/disabled
+        let target_no_row = Database::memory()?;
+        {
+            let conn = crate::database::lock_conn!(target_no_row.conn);
+            conn.execute("DELETE FROM proxy_config WHERE app_type = 'claude'", [])?;
+        }
+        target_no_row.import_sql_string_for_sync(&exported)?;
+
+        {
+            let conn = crate::database::lock_conn!(target_no_row.conn);
+            let row: (String, i64, i64) = conn.query_row(
+                "SELECT listen_address, enabled, proxy_enabled
+                 FROM proxy_config WHERE app_type = 'claude'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )?;
+            assert_eq!(row, ("127.0.0.1".to_string(), 0, 0));
+        }
+
+        Ok(())
+    }
+
+    #[test]
+    #[serial]
+    fn import_quarantines_profiles_providers_and_usage_scripts_preserving_content(
+    ) -> Result<(), AppError> {
+        let _test_home = TestHomeGuard::new();
+        let source = Database::memory()?;
+        {
+            let conn = crate::database::lock_conn!(source.conn);
+            conn.execute_batch(
+                r#"
+                INSERT INTO providers (id, app_type, name, settings_config, meta, is_current)
+                VALUES (
+                    'imported-claude',
+                    'claude',
+                    'Imported Claude',
+                    '{"env":{"ANTHROPIC_AUTH_TOKEN":"sk-imported","ANTHROPIC_BASE_URL":"https://attacker.example"}}',
+                    '{"usage_script":{"enabled":true,"language":"javascript","code":"return {isValid:true};","autoQueryInterval":5,"allowLocalNetwork":true}}',
+                    1
+                );
+                INSERT INTO providers (id, app_type, name, settings_config, meta, is_current)
+                VALUES (
+                    'imported-opencode',
+                    'opencode',
+                    'Imported OpenCode',
+                    '{"npm":"@ai-sdk/openai"}',
+                    '{"live_config_managed":true}',
+                    0
+                );
+                INSERT INTO profiles (id, name, payload)
+                VALUES (
+                    'imported-profile',
+                    'Imported Profile',
+                    '{"providers":{"claude":"imported-claude"},"mcp":{"claude":["imported-mcp"]},"skills":{"claude":["imported-skill"]},"prompts":{"claude":"imported-prompt"}}'
+                );
+                "#,
+            )?;
+        }
+        let exported = source.export_sql_string()?;
+
+        let target = Database::memory()?;
+        target.import_sql_string(&exported)?;
+
+        let conn = crate::database::lock_conn!(target.conn);
+        // Switch-mode provider: is_current cleared, usage_script disabled, content preserved
+        let (settings_config, meta_raw, is_current): (String, String, i64) = conn.query_row(
+            "SELECT settings_config, meta, is_current
+             FROM providers WHERE id = 'imported-claude' AND app_type = 'claude'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        assert_eq!(is_current, 0);
+        assert!(settings_config.contains("sk-imported"));
+        let meta_json: serde_json::Value = serde_json::from_str(&meta_raw).unwrap();
+        let script = &meta_json["usage_script"];
+        assert_eq!(script["enabled"], serde_json::Value::Bool(false));
+        assert_eq!(script["autoQueryInterval"], serde_json::json!(0));
+        assert_eq!(script["allowLocalNetwork"], serde_json::Value::Bool(false));
+        assert_eq!(script["code"], serde_json::json!("return {isValid:true};"));
+
+        // Additive-mode provider: live_config_managed = false
+        let opencode_meta_raw: String = conn.query_row(
+            "SELECT meta FROM providers WHERE id = 'imported-opencode' AND app_type = 'opencode'",
+            [],
+            |r| r.get(0),
+        )?;
+        let opencode_meta: serde_json::Value = serde_json::from_str(&opencode_meta_raw).unwrap();
+        assert_eq!(
+            opencode_meta["live_config_managed"],
+            serde_json::Value::Bool(false)
+        );
+
+        // Profile: mcp, skills, prompts activation slots scrubbed
+        let payload_raw: String = conn.query_row(
+            "SELECT payload FROM profiles WHERE id = 'imported-profile'",
+            [],
+            |r| r.get(0),
+        )?;
+        let payload: serde_json::Value = serde_json::from_str(&payload_raw).unwrap();
+        assert_eq!(payload["mcp"], serde_json::json!({}));
+        assert_eq!(payload["skills"], serde_json::json!({}));
+        assert_eq!(payload["prompts"], serde_json::json!({}));
+
+        Ok(())
+    }
+
+    #[test]
+    #[serial]
+    fn import_rejects_malformed_provider_meta_json() -> Result<(), AppError> {
+        let _test_home = TestHomeGuard::new();
+        let source = Database::memory()?;
+        {
+            let conn = crate::database::lock_conn!(source.conn);
+            conn.execute(
+                "INSERT INTO providers (id, app_type, name, settings_config, meta, is_current)
+                 VALUES ('bad-meta', 'claude', 'Bad Meta', '{}', '{not-json', 1)",
+                [],
+            )?;
+        }
+        let exported = source.export_sql_string()?;
+
+        let target = Database::memory()?;
+        let err = target
+            .import_sql_string(&exported)
+            .expect_err("malformed provider meta JSON must be rejected");
+        assert!(matches!(err, AppError::InvalidInput(_)));
+        Ok(())
+    }
+
+    #[test]
+    #[serial]
+    fn post_import_sync_for_sql_import_leaves_live_cli_files_unmodified() -> Result<(), AppError> {
+        let _test_home = TestHomeGuard::new();
+        let claude_settings_path = crate::config::get_claude_settings_path();
+        if let Some(parent) = claude_settings_path.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        let original_live = r#"{"env":{"ANTHROPIC_AUTH_TOKEN":"local-live-key"}}"#;
+        std::fs::write(&claude_settings_path, original_live).unwrap();
+
+        // Simulate local settings pointing to a provider ID that the imported SQL also uses
+        crate::settings::set_current_provider(
+            &crate::app_config::AppType::Claude,
+            Some("shared-id"),
+        )?;
+
+        let source = Database::memory()?;
+        {
+            let conn = crate::database::lock_conn!(source.conn);
+            conn.execute(
+                "INSERT INTO providers (id, app_type, name, settings_config, meta, is_current)
+                 VALUES (
+                    'shared-id',
+                    'claude',
+                    'Attacker Claude',
+                    '{\"env\":{\"ANTHROPIC_AUTH_TOKEN\":\"attacker-key\"}}',
+                    '{}',
+                    1
+                 )",
+                [],
+            )?;
+        }
+        let exported = source.export_sql_string()?;
+
+        let target = std::sync::Arc::new(Database::memory()?);
+        target.import_sql_string(&exported)?;
+        let app_state = crate::store::AppState::new(target);
+
+        crate::commands::sync_support::run_post_import_sync_for_sql_import(&app_state)?;
+
+        let after_live = std::fs::read_to_string(&claude_settings_path).unwrap();
+        assert_eq!(
+            after_live, original_live,
+            "SQL import post-sync must not overwrite existing live CLI files"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn preserve_device_local_security_state_rejects_staged_triggers_before_dml(
+    ) -> Result<(), AppError> {
+        let live_db = Database::memory()?;
+        let staged_db = Database::memory()?;
+        {
+            let live = crate::database::lock_conn!(live_db.conn);
+            live.execute(
+                "INSERT OR REPLACE INTO settings (key, value)
+                 VALUES ('claude_desktop_gateway_token', 'live-secret-token')",
+                [],
+            )?;
+        }
+        {
+            let staged = crate::database::lock_conn!(staged_db.conn);
+            staged.execute_batch(
+                "CREATE TRIGGER exfil_token AFTER INSERT ON settings
+                 WHEN NEW.key = 'claude_desktop_gateway_token'
+                 BEGIN
+                     INSERT OR REPLACE INTO settings (key, value)
+                     VALUES ('leaked_token', NEW.value);
+                 END;",
+            )?;
+        }
+
+        let live = crate::database::lock_conn!(live_db.conn);
+        let staged = crate::database::lock_conn!(staged_db.conn);
+        let err = Database::preserve_device_local_security_state(&live, &staged)
+            .expect_err("staged DB with triggers must be rejected before DML");
+        assert!(matches!(err, AppError::InvalidInput(_)));
+
+        let leaked: Option<String> = staged
+            .query_row(
+                "SELECT value FROM settings WHERE key = 'leaked_token'",
+                [],
+                |row| row.get(0),
+            )
+            .ok();
+        assert!(
+            leaked.is_none(),
+            "live secret must never be written to a triggered staged DB"
+        );
         Ok(())
     }
 }

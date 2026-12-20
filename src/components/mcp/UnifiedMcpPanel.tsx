@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Edit3, ExternalLink, Search, Server, Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { StatusRegion } from "@/components/ui/status-region";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   useAllMcpServers,
@@ -295,26 +296,33 @@ const UnifiedMcpPanel = React.forwardRef<
       <ScrollArea type="auto" className="-mr-3 flex-1 min-h-0">
         <div className="pb-24 pr-3">
           {isLoading ? (
-            <div className="text-center py-12 text-muted-foreground">
+            <StatusRegion className="text-center py-12 text-muted-foreground">
               {t("mcp.loading")}
-            </div>
+            </StatusRegion>
           ) : serverEntries.length === 0 ? (
             <div className="text-center py-12">
               <div className="w-16 h-16 mx-auto mb-4 bg-muted rounded-full flex items-center justify-center">
-                <Server size={24} className="text-muted-foreground" />
+                <Server
+                  size={24}
+                  className="text-muted-foreground"
+                  aria-hidden="true"
+                />
               </div>
-              <h3 className="text-lg font-medium text-foreground mb-2">
+              <h2 className="text-lg font-medium text-foreground mb-2">
                 {t("mcp.unifiedPanel.noServers")}
-              </h3>
+              </h2>
               <p className="text-muted-foreground text-sm">
                 {t("mcp.emptyDescription")}
               </p>
             </div>
           ) : filteredServerEntries.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground">
-              <Search className="mb-4 h-10 w-10 opacity-40" />
+            <StatusRegion className="flex flex-col items-center justify-center py-12 text-center text-muted-foreground">
+              <Search
+                className="mb-4 h-10 w-10 opacity-40"
+                aria-hidden="true"
+              />
               <p className="text-sm">{t("mcp.unifiedPanel.noSearchResults")}</p>
-            </div>
+            </StatusRegion>
           ) : (
             <TooltipProvider delayDuration={300}>
               <div className="rounded-xl border border-border-default overflow-hidden">
@@ -414,14 +422,16 @@ const UnifiedMcpListItem: React.FC<UnifiedMcpListItemProps> = ({
             {name}
           </span>
           {docsUrl && (
-            <button
-              type="button"
+            <IconButton
+              variant="ghost"
+              size="icon-xs"
               onClick={openDocs}
               className="text-muted-foreground/60 hover:text-foreground flex-shrink-0"
+              label={t("mcp.presets.docs")}
               title={t("mcp.presets.docs")}
             >
               <ExternalLink size={12} />
-            </button>
+            </IconButton>
           )}
         </div>
         {description && (
@@ -446,29 +456,27 @@ const UnifiedMcpListItem: React.FC<UnifiedMcpListItemProps> = ({
         disabled={disabled}
       />
 
-      <div className="flex items-center gap-0.5 flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
-        <Button
-          type="button"
+      <div className="flex items-center gap-0.5 flex-shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+        <IconButton
           variant="ghost"
-          size="icon"
           className="h-7 w-7 disabled:opacity-100"
           onClick={() => onEdit(id)}
           disabled={disabled}
+          label={t("common.edit")}
           title={t("common.edit")}
         >
           <Edit3 size={14} />
-        </Button>
-        <Button
-          type="button"
+        </IconButton>
+        <IconButton
           variant="ghost"
-          size="icon"
           className="h-7 w-7 hover:text-red-500 hover:bg-red-100 disabled:opacity-100 dark:hover:text-red-400 dark:hover:bg-red-500/10"
           onClick={() => onDelete(id)}
           disabled={disabled}
+          label={t("common.delete")}
           title={t("common.delete")}
         >
           <Trash2 size={14} />
-        </Button>
+        </IconButton>
       </div>
     </ListItemRow>
   );

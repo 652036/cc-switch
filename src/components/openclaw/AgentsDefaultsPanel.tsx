@@ -7,9 +7,10 @@ import {
   useSaveOpenClawAgentsDefaults,
 } from "@/hooks/useOpenClaw";
 import { extractErrorMessage } from "@/utils/errorUtils";
-import { Button } from "@/components/ui/button";
+import { Button, IconButton } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { StatusRegion } from "@/components/ui/status-region";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   Select,
@@ -181,11 +182,11 @@ const AgentsDefaultsPanel: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div className="px-6 pt-4 pb-8 flex items-center justify-center min-h-[200px]">
+      <StatusRegion className="px-6 pt-4 pb-8 flex items-center justify-center min-h-[200px]">
         <div className="text-sm text-muted-foreground">
           {t("common.loading")}
         </div>
-      </div>
+      </StatusRegion>
     );
   }
 
@@ -221,9 +222,9 @@ const AgentsDefaultsPanel: React.FC = () => {
 
       {/* Model Configuration Card */}
       <div className="rounded-xl border border-border bg-card p-5 mb-4">
-        <h3 className="text-sm font-medium mb-4">
+        <h2 className="text-sm font-medium mb-4">
           {t("openclaw.agents.modelSection")}
-        </h3>
+        </h2>
 
         <div className="space-y-4">
           {/* Primary Model */}
@@ -311,14 +312,20 @@ const AgentsDefaultsPanel: React.FC = () => {
                         ))}
                       </SelectContent>
                     </Select>
-                    <Button
+                    <IconButton
                       variant="ghost"
                       size="icon"
+                      label={t("openclaw.agents.removeFallback", {
+                        defaultValue: "Remove fallback model",
+                      })}
+                      title={t("openclaw.agents.removeFallback", {
+                        defaultValue: "Remove fallback model",
+                      })}
                       className="h-9 w-9 shrink-0 text-muted-foreground hover:text-destructive"
                       onClick={() => handleRemoveFallback(index)}
                     >
                       <Trash2 className="w-4 h-4" />
-                    </Button>
+                    </IconButton>
                   </div>
                 );
               })}
@@ -343,16 +350,17 @@ const AgentsDefaultsPanel: React.FC = () => {
 
       {/* Runtime Parameters Card */}
       <div className="rounded-xl border border-border bg-card p-5 mb-4">
-        <h3 className="text-sm font-medium mb-4">
+        <h2 className="text-sm font-medium mb-4">
           {t("openclaw.agents.runtimeSection")}
-        </h3>
+        </h2>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <Label className="mb-1.5 block">
+            <Label htmlFor="openclaw-agents-workspace" className="mb-1.5 block">
               {t("openclaw.agents.workspace")}
             </Label>
             <Input
+              id="openclaw-agents-workspace"
               value={workspace}
               onChange={(e) => setWorkspace(e.target.value)}
               placeholder="~/projects"
@@ -361,10 +369,11 @@ const AgentsDefaultsPanel: React.FC = () => {
           </div>
 
           <div>
-            <Label className="mb-1.5 block">
+            <Label htmlFor="openclaw-agents-timeout" className="mb-1.5 block">
               {t("openclaw.agents.timeout")}
             </Label>
             <Input
+              id="openclaw-agents-timeout"
               type="number"
               value={timeout}
               onChange={(e) => setTimeout_(e.target.value)}
@@ -374,10 +383,14 @@ const AgentsDefaultsPanel: React.FC = () => {
           </div>
 
           <div>
-            <Label className="mb-1.5 block">
+            <Label
+              htmlFor="openclaw-agents-context-tokens"
+              className="mb-1.5 block"
+            >
               {t("openclaw.agents.contextTokens")}
             </Label>
             <Input
+              id="openclaw-agents-context-tokens"
               type="number"
               value={contextTokens}
               onChange={(e) => setContextTokens(e.target.value)}
@@ -387,10 +400,14 @@ const AgentsDefaultsPanel: React.FC = () => {
           </div>
 
           <div>
-            <Label className="mb-1.5 block">
+            <Label
+              htmlFor="openclaw-agents-max-concurrent"
+              className="mb-1.5 block"
+            >
               {t("openclaw.agents.maxConcurrent")}
             </Label>
             <Input
+              id="openclaw-agents-max-concurrent"
               type="number"
               value={maxConcurrent}
               onChange={(e) => setMaxConcurrent(e.target.value)}

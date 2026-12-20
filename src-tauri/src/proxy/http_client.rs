@@ -336,17 +336,44 @@ pub(crate) fn build_client_with_redirect_policy(
     policy: reqwest::redirect::Policy,
 ) -> Result<Client, String> {
     let proxy_url = get_current_proxy_url();
-    build_client_with_options(proxy_url.as_deref(), Some(policy))
+    build_client_with_options(proxy_url.as_deref(), Some(policy), None, true)
+}
+
+struct DynDnsResolver(std::sync::Arc<dyn reqwest::dns::Resolve>);
+
+impl reqwest::dns::Resolve for DynDnsResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        self.0.resolve(name)
+    }
+}
+
+/// 构建带自定义重定向策略与 DNS 解析器的 HTTP 客户端。
+///
+/// 当 `allow_proxy` 为 `false` 时显式禁用全局与系统代理（`no_proxy()`），
+/// 防止 HTTP/SOCKS5h 代理代为解析 DNS 从而绕过自定义 `dns_resolver` 的 SSRF 校验。
+pub(crate) fn build_client_with_redirect_and_dns_resolver(
+    policy: reqwest::redirect::Policy,
+    dns_resolver: std::sync::Arc<dyn reqwest::dns::Resolve>,
+    allow_proxy: bool,
+) -> Result<Client, String> {
+    if allow_proxy {
+        let proxy_url = get_current_proxy_url();
+        build_client_with_options(proxy_url.as_deref(), Some(policy), Some(dns_resolver), true)
+    } else {
+        build_client_with_options(None, Some(policy), Some(dns_resolver), false)
+    }
 }
 
 /// 构建 HTTP 客户端（默认启用同源、非降级重定向策略）
 fn build_client(proxy_url: Option<&str>) -> Result<Client, String> {
-    build_client_with_options(proxy_url, Some(default_redirect_policy()))
+    build_client_with_options(proxy_url, Some(default_redirect_policy()), None, true)
 }
 
 fn build_client_with_options(
     proxy_url: Option<&str>,
     redirect_policy: Option<reqwest::redirect::Policy>,
+    dns_resolver: Option<std::sync::Arc<dyn reqwest::dns::Resolve>>,
+    allow_proxy: bool,
 ) -> Result<Client, String> {
     let mut builder = Client::builder()
         .timeout(Duration::from_secs(600))
@@ -364,8 +391,16 @@ fn build_client_with_options(
         builder = builder.redirect(policy);
     }
 
-    // 有代理地址则使用代理，否则跟随系统代理
-    if let Some(url) = proxy_url {
+    if let Some(resolver) = dns_resolver {
+        builder = builder.dns_resolver(std::sync::Arc::new(DynDnsResolver(resolver)));
+    }
+
+    // 当调用方要求直连（如用量脚本）时，显式禁用全局与系统代理，
+    // 确保自定义 DNS 解析器不会被代理端远程解析绕过。
+    if !allow_proxy {
+        builder = builder.no_proxy();
+        log::debug!("[GlobalProxy] Proxy bypassed for direct DNS-validated client");
+    } else if let Some(url) = proxy_url {
         // 先验证 URL 格式和 scheme
         let parsed = url::Url::parse(url)
             .map_err(|e| format!("Invalid proxy URL '{}': {}", mask_url(url), e))?;
@@ -756,5 +791,74 @@ mod tests {
             .await
             .expect_err("redirect loop must be blocked");
         assert!(err.is_redirect(), "expected redirect error, got: {err}");
+    }
+
+    #[tokio::test]
+    async fn test_direct_dns_validated_client_bypasses_global_and_env_proxy() {
+        use axum::{routing::get, Router};
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+
+        let proxy_hits = Arc::new(AtomicUsize::new(0));
+        let proxy_app = Router::new().fallback(get({
+            let proxy_hits = proxy_hits.clone();
+            move || {
+                let proxy_hits = proxy_hits.clone();
+                async move {
+                    proxy_hits.fetch_add(1, Ordering::SeqCst);
+                    "proxied"
+                }
+            }
+        }));
+        let proxy_listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("bind mock proxy");
+        let proxy_addr = proxy_listener.local_addr().expect("proxy addr");
+        let proxy_handle = tokio::spawn(async move {
+            let _ = axum::serve(proxy_listener, proxy_app).await;
+        });
+
+        let dns_invoked = Arc::new(AtomicUsize::new(0));
+        struct RejectAllResolver(Arc<AtomicUsize>);
+        impl reqwest::dns::Resolve for RejectAllResolver {
+            fn resolve(&self, _name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+                self.0.fetch_add(1, Ordering::SeqCst);
+                Box::pin(async move {
+                    Err(Box::new(std::io::Error::new(
+                        std::io::ErrorKind::PermissionDenied,
+                        "blocked by test resolver",
+                    ))
+                        as Box<dyn std::error::Error + Send + Sync>)
+                })
+            }
+        }
+
+        let proxy_url = format!("http://{proxy_addr}");
+        let client = build_client_with_options(
+            Some(&proxy_url),
+            Some(reqwest::redirect::Policy::none()),
+            Some(Arc::new(RejectAllResolver(dns_invoked.clone()))),
+            false,
+        )
+        .expect("build direct client");
+
+        let result = client.get("http://example.invalid/test").send().await;
+        assert!(
+            result.is_err(),
+            "request must be rejected by custom resolver"
+        );
+        assert_eq!(
+            proxy_hits.load(Ordering::SeqCst),
+            0,
+            "configured proxy must never be contacted when allow_proxy=false"
+        );
+        assert!(
+            dns_invoked.load(Ordering::SeqCst) > 0,
+            "custom DNS resolver must be invoked instead of delegating to proxy"
+        );
+
+        proxy_handle.abort();
     }
 }
