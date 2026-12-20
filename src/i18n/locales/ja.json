@@ -269,7 +269,9 @@
         "inactive": "モデルマッピングや形式変換が必要なプロバイダー向けに Claude Desktop ローカルルーティングを起動します。設定アドレス: {{address}}:{{port}}"
       },
       "stopBlockedByTakeover": "別のアプリがプロキシテイクオーバーを使用しています。設定で該当アプリのテイクオーバーを無効にしてから、ローカルルーティングを停止してください。"
-    }
+    },
+    "displayName": "表示名",
+    "targetModel": "対象モデル"
   },
   "notifications": {
     "providerAdded": "プロバイダーを追加しました",
@@ -489,6 +491,7 @@
     "import": "インポート",
     "importing": "インポート中...",
     "importSuccess": "インポート成功！",
+    "importQuarantineNotice": "インポートされたプロバイダー、MCP、プロンプト、スキル、使用量スクリプトは隔離されました。確認のうえ手動で有効にしてください。",
     "importFailed": "インポート失敗",
     "syncLiveFailed": "インポートしましたが、現在のプロバイダーへの同期に失敗しました。手動で再選択してください。",
     "importPartialSuccess": "設定はインポートされましたが、現在のプロバイダーへの同期に失敗しました。",
@@ -929,7 +932,8 @@
       "defaultCostMultiplierRequired": "デフォルト倍率は必須です",
       "defaultCostMultiplierInvalid": "デフォルト倍率の形式が正しくありません",
       "showPassword": "パスワードを表示",
-      "hidePassword": "パスワードを隠す"
+      "hidePassword": "パスワードを隠す",
+      "urlLabel": "プロキシ URL"
     },
     "saveFailedGeneric": "保存に失敗しました。もう一度お試しください"
   },
@@ -1933,7 +1937,11 @@
     "dateColumn": "日時",
     "noTrendData": "この期間の使用データはありません。",
     "previousMonth": "前の月",
-    "nextMonth": "次の月"
+    "nextMonth": "次の月",
+    "dateInput": "日付",
+    "nextPage": "次のページ",
+    "previousPage": "前のページ",
+    "timeInput": "時刻"
   },
   "usageScript": {
     "title": "利用状況を設定",
@@ -1985,6 +1993,8 @@
     "timeoutMustBeInteger": "タイムアウトは整数で入力してください（小数は切り捨て）",
     "timeoutCannotBeNegative": "タイムアウトは負の値にできません",
     "autoIntervalMinutes": "自動照会間隔（分、0 で無効）",
+    "allowLocalNetwork": "ローカルネットワーク / HTTP アクセスを許可",
+    "allowLocalNetworkHint": "このスクリプトで HTTP および localhost/LAN へのアクセスを許可します（クラウドメタデータエンドポイントは引き続きブロックされます）。",
     "autoQueryInterval": "自動照会間隔（分）",
     "autoQueryIntervalHint": "0 で無効。推奨 5〜60 分",
     "intervalMustBeInteger": "間隔は整数で入力してください（小数は切り捨て）",
@@ -2708,7 +2718,8 @@
       "successSingle": "スキル {{name}} をインストールしました",
       "successMultiple": "{{count}} 件のスキルをインストールしました",
       "noSkillsFound": "ZIP ファイルにスキルが見つかりません（SKILL.md が必要です）"
-    }
+    },
+    "viewDocs": "ドキュメントを表示"
   },
   "deeplink": {
     "confirmImport": "プロバイダーのインポートを確認",
@@ -2744,6 +2755,7 @@
     "activateProvider": "インポート後にこのプロバイダーを有効化",
     "activateProviderDescription": "アプリのライブ設定へ書き込むか、現在のプロバイダーに設定します。未選択の場合は CC Switch にのみ保存します。",
     "warning": "インポート前に内容を確認してください。後から一覧で編集・削除できます。",
+    "controlCharBlocked": "不正な改行または制御文字が検出されたため（{{fields}}）、インポートをブロックしました。",
     "parseError": "ディープリンクの解析に失敗しました",
     "importSuccess": "インポート成功",
     "importSuccessDescription": "プロバイダー「{{name}}」をインポートしました",
@@ -3272,7 +3284,8 @@
       "designer": "モダンなレスポンシブデザイン、CSS/Tailwindの専門知識",
       "fixer": "コード実装、リファクタリング、テスト、検証",
       "council": "複数モデルの合議エージェント。複数の読み取り専用 councillor を並列実行し、master が最終回答を統合します。"
-    }
+    },
+    "advancedJsonLabel": "詳細 JSON 設定"
   },
   "openclawConfig": {
     "defaultModel": {

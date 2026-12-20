@@ -271,11 +271,11 @@ const UsageFooter: React.FC<UsageFooterProps> = ({
               <span
                 className={`font-semibold tabular-nums ${
                   isExpired
-                    ? "text-red-500 dark:text-red-400"
+                    ? "text-destructive"
                     : firstUsage.remaining <
                         (firstUsage.total || firstUsage.remaining) * 0.1
-                      ? "text-orange-500 dark:text-orange-400"
-                      : "text-green-600 dark:text-green-400"
+                      ? "text-status-warning"
+                      : "text-status-success"
                 }`}
               >
                 {firstUsage.remaining.toFixed(2)}
@@ -445,10 +445,10 @@ const UsagePlanItem: React.FC<{ data: UsageData }> = ({ data }) => {
             <span
               className={`font-semibold tabular-nums ${
                 isExpired
-                  ? "text-red-500 dark:text-red-400"
+                  ? "text-destructive"
                   : remaining < (total || remaining) * 0.1
-                    ? "text-orange-500 dark:text-orange-400"
-                    : "text-green-600 dark:text-green-400"
+                    ? "text-status-warning"
+                    : "text-status-success"
               }`}
             >
               {remaining.toFixed(2)}

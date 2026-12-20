@@ -56,9 +56,19 @@ export function BasicFormFields({
       <div className="flex justify-center mb-6">
         <Dialog open={iconDialogOpen} onOpenChange={setIconDialogOpen}>
           <DialogTrigger asChild>
-            <button
-              type="button"
+            <IconButton
+              variant="ghost"
+              size="icon"
               className="w-20 h-20 p-3 rounded-xl border-2 border-muted hover:border-primary transition-colors cursor-pointer bg-muted/30 hover:bg-muted/50 flex items-center justify-center"
+              label={
+                currentIcon
+                  ? t("providerIcon.clickToChange", {
+                      defaultValue: "点击更换图标",
+                    })
+                  : t("providerIcon.clickToSelect", {
+                      defaultValue: "点击选择图标",
+                    })
+              }
               title={
                 currentIcon
                   ? t("providerIcon.clickToChange", {
@@ -75,7 +85,7 @@ export function BasicFormFields({
                 color={effectiveIconColor}
                 size={48}
               />
-            </button>
+            </IconButton>
           </DialogTrigger>
           <DialogContent
             variant="fullscreen"

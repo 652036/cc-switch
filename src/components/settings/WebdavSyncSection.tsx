@@ -636,7 +636,9 @@ export function WebdavSyncSection({
     setActionState("downloading");
     try {
       await settingsApi.webdavSyncDownload();
-      toast.success(t("settings.webdavSync.downloadSuccess"));
+      toast.success(t("settings.webdavSync.downloadSuccess"), {
+        description: t("settings.importQuarantineNotice"),
+      });
       await queryClient.invalidateQueries();
     } catch (error) {
       toast.error(
@@ -847,7 +849,9 @@ export function WebdavSyncSection({
     setS3ActionState("downloading");
     try {
       await settingsApi.s3SyncDownload();
-      toast.success(t("settings.s3Sync.downloadSuccess"));
+      toast.success(t("settings.s3Sync.downloadSuccess"), {
+        description: t("settings.importQuarantineNotice"),
+      });
       await queryClient.invalidateQueries();
     } catch (error) {
       toast.error(

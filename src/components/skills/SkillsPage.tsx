@@ -380,6 +380,7 @@ export const SkillsPage = forwardRef<SkillsPageHandle, SkillsPageProps>(
                     <Input
                       type="text"
                       placeholder={t("skills.searchPlaceholder")}
+                      aria-label={t("skills.searchPlaceholder")}
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       className="pl-9 pr-3"
@@ -474,6 +475,7 @@ export const SkillsPage = forwardRef<SkillsPageHandle, SkillsPageProps>(
                     <Input
                       type="text"
                       placeholder={t("skills.skillssh.searchPlaceholder")}
+                      aria-label={t("skills.skillssh.searchPlaceholder")}
                       value={skillsShInput}
                       onChange={(e) => setSkillsShInput(e.target.value)}
                       onKeyDown={(e) => {

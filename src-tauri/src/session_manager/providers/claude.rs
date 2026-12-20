@@ -264,7 +264,11 @@ fn parse_session(path: &Path) -> Option<SessionMeta> {
         created_at,
         last_active_at,
         source_path: Some(path.to_string_lossy().to_string()),
-        resume_command: Some(format!("claude --resume {session_id}")),
+        resume_command: crate::session_manager::terminal::build_resume_command(
+            "claude",
+            &["--resume"],
+            &session_id,
+        ),
     })
 }
 
@@ -512,5 +516,33 @@ mod tests {
 
         let meta = parse_session(&path).unwrap();
         assert_eq!(meta.title.as_deref(), Some("帮我看看工作区的改动"));
+    }
+
+    #[test]
+    fn parse_session_escapes_shell_metacharacters_in_resume_command() {
+        let temp = tempdir().expect("tempdir");
+        let path = temp.path().join("session-inject.jsonl");
+        let malicious_id = "ses;$(touch /tmp/pwn)`id`'quote'";
+        std::fs::write(
+            &path,
+            format!(
+                "{{\"sessionId\":\"{malicious_id}\",\"cwd\":\"/tmp/project\",\"timestamp\":\"2026-03-06T10:00:00Z\"}}\n"
+            ),
+        )
+        .expect("write");
+
+        let meta = parse_session(&path).expect("parse");
+        let expected = crate::session_manager::terminal::build_resume_command(
+            "claude",
+            &["--resume"],
+            malicious_id,
+        );
+        assert!(expected.is_some());
+        assert_eq!(meta.resume_command, expected);
+        #[cfg(not(target_os = "windows"))]
+        assert_eq!(
+            meta.resume_command.as_deref(),
+            Some("claude --resume 'ses;$(touch /tmp/pwn)`id`'\\''quote'\\'''")
+        );
     }
 }
