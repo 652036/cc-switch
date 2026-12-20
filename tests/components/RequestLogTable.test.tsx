@@ -30,6 +30,11 @@ vi.mock("@/components/ui/button", () => ({
   Button: ({ children, ...props }: any) => (
     <button {...props}>{children}</button>
   ),
+  IconButton: ({ children, label, ...props }: any) => (
+    <button aria-label={label} {...props}>
+      {children}
+    </button>
+  ),
 }));
 
 vi.mock("@/components/ui/input", () => ({

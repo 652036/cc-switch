@@ -852,6 +852,7 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                         value={search}
                         onChange={(event) => setSearch(event.target.value)}
                         placeholder={t("sessionManager.searchPlaceholder")}
+                        aria-label={t("sessionManager.searchPlaceholder")}
                         className="h-8 pl-8 pr-8 text-sm"
                         autoFocus
                         onKeyDown={(e) => {
@@ -1480,9 +1481,9 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                         </div>
 
                         {/* 元信息 */}
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
                           <div className="flex items-center gap-1">
-                            <Clock className="size-3" />
+                            <Clock className="size-3" aria-hidden="true" />
                             <span>
                               {formatTimestamp(
                                 selectedSession.lastActiveAt ??
@@ -1493,21 +1494,26 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                           {selectedSession.projectDir && (
                             <Tooltip>
                               <TooltipTrigger asChild>
-                                <button
+                                <Button
                                   type="button"
+                                  variant="ghost"
+                                  size="xs"
                                   onClick={() =>
                                     void handleCopy(
                                       selectedSession.projectDir!,
                                       t("sessionManager.projectDirCopied"),
                                     )
                                   }
-                                  className="flex items-center gap-1 hover:text-foreground transition-colors"
+                                  className="h-auto gap-1 px-1.5 font-normal text-muted-foreground hover:text-foreground"
                                 >
-                                  <FolderOpen className="size-3" />
+                                  <FolderOpen
+                                    className="size-3 shrink-0"
+                                    aria-hidden="true"
+                                  />
                                   <span className="truncate max-w-[200px]">
                                     {getBaseName(selectedSession.projectDir)}
                                   </span>
-                                </button>
+                                </Button>
                               </TooltipTrigger>
                               <TooltipContent
                                 side="bottom"
@@ -1525,21 +1531,26 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                           {selectedSession.sourcePath && (
                             <Tooltip>
                               <TooltipTrigger asChild>
-                                <button
+                                <Button
                                   type="button"
+                                  variant="ghost"
+                                  size="xs"
                                   onClick={() =>
                                     void handleCopy(
                                       selectedSession.sourcePath!,
                                       t("sessionManager.sourcePathCopied"),
                                     )
                                   }
-                                  className="flex items-center gap-1 hover:text-foreground transition-colors"
+                                  className="h-auto gap-1 px-1.5 font-normal text-muted-foreground hover:text-foreground"
                                 >
-                                  <FileText className="size-3 shrink-0" />
+                                  <FileText
+                                    className="size-3 shrink-0"
+                                    aria-hidden="true"
+                                  />
                                   <span className="font-mono truncate max-w-[200px]">
                                     {getBaseName(selectedSession.sourcePath)}
                                   </span>
-                                </button>
+                                </Button>
                               </TooltipTrigger>
                               <TooltipContent
                                 side="bottom"

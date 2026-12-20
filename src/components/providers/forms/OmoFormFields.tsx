@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Button, IconButton } from "@/components/ui/button";
+import { CollapsibleSection } from "@/components/ui/collapsible";
 import { ComboboxTrigger } from "@/components/ui/combobox-trigger";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -28,8 +29,6 @@ import {
 import {
   Plus,
   Trash2,
-  ChevronDown,
-  ChevronRight,
   Wand2,
   Settings,
   FolderInput,
@@ -94,11 +93,13 @@ function DeferredKeyInput({
   value,
   onCommit,
   placeholder,
+  ariaLabel,
   className,
 }: {
   value: string;
   onCommit: (value: string) => void;
   placeholder?: string;
+  ariaLabel?: string;
   className?: string;
 }) {
   const [draft, setDraft] = useState(value);
@@ -117,6 +118,7 @@ function DeferredKeyInput({
         }
       }}
       placeholder={placeholder}
+      aria-label={ariaLabel ?? placeholder ?? "Custom key"}
       className={className}
     />
   );
@@ -714,6 +716,9 @@ export function OmoFormFields({
           }
         }}
         placeholder={ADVANCED_PLACEHOLDER}
+        aria-label={t("omo.advancedJsonLabel", {
+          defaultValue: "Advanced JSON",
+        })}
         className="font-mono text-xs min-h-[130px] py-3"
       />
       {showHint && (
@@ -1059,50 +1064,12 @@ export function OmoFormFields({
     );
   };
 
-  const SectionHeader = ({
-    title,
-    isOpen,
-    onToggle,
-    badge,
-    action,
-  }: {
-    title: string;
-    isOpen: boolean;
-    onToggle: () => void;
-    badge?: React.ReactNode | string;
-    action?: React.ReactNode;
-  }) => (
-    <button
-      type="button"
-      className="flex items-center justify-between w-full py-2 px-3 text-left"
-      onClick={onToggle}
-    >
-      <div className="flex items-center gap-2">
-        {isOpen ? (
-          <ChevronDown className="h-4 w-4 text-muted-foreground" />
-        ) : (
-          <ChevronRight className="h-4 w-4 text-muted-foreground" />
-        )}
-        <Label className="text-sm font-semibold cursor-pointer">{title}</Label>
-        {typeof badge === "string" ? (
-          <Badge variant="outline" className="text-[10px] h-5">
-            {badge}
-          </Badge>
-        ) : (
-          badge
-        )}
-      </div>
-      {action && <div onClick={(e) => e.stopPropagation()}>{action}</div>}
-    </button>
-  );
-
   const renderModelSection = ({
     title,
     isOpen,
     onToggle,
     badge,
     action,
-    maxHeightClass = "max-h-[5000px]",
     children,
   }: {
     title: string;
@@ -1113,23 +1080,31 @@ export function OmoFormFields({
     maxHeightClass?: string;
     children: React.ReactNode;
   }) => (
-    <div className="rounded-lg border border-border/60">
-      <SectionHeader
-        title={title}
-        isOpen={isOpen}
-        onToggle={onToggle}
-        badge={badge}
-        action={action}
-      />
-      <div
-        className={cn(
-          "overflow-hidden transition-all duration-200",
-          isOpen ? `${maxHeightClass} opacity-100` : "max-h-0 opacity-0",
-        )}
-      >
-        <div className="px-3 pb-3">{children}</div>
-      </div>
-    </div>
+    <CollapsibleSection
+      open={isOpen}
+      onOpenChange={(open) => {
+        if (open !== isOpen) {
+          onToggle();
+        }
+      }}
+      className="rounded-lg border border-border/60"
+      headerClassName={action ? "pr-2" : undefined}
+      triggerClassName="py-2 px-3 rounded-lg"
+      title={<span className="text-sm font-semibold">{title}</span>}
+      badge={
+        typeof badge === "string" ? (
+          <Badge variant="outline" className="text-[10px] h-5 shrink-0">
+            {badge}
+          </Badge>
+        ) : (
+          badge
+        )
+      }
+      actions={action}
+      contentClassName="px-3 pb-3"
+    >
+      {children}
+    </CollapsibleSection>
   );
 
   const renderCustomAddButton = (onClick: () => void) => (
@@ -1308,6 +1283,9 @@ export function OmoFormFields({
               value={otherFieldsStr}
               onChange={(e) => onOtherFieldsStrChange(e.target.value)}
               placeholder='{ "custom_key": "value" }'
+              aria-label={t("omo.otherFieldsJson", {
+                defaultValue: "Other Fields (JSON)",
+              })}
               className="font-mono text-xs min-h-[60px]"
             />
             {isSlim && (

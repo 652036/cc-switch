@@ -1,0 +1,156 @@
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { ProviderHealthBadge } from "@/components/providers/ProviderHealthBadge";
+import { FailoverPriorityBadge } from "@/components/providers/FailoverPriorityBadge";
+import { getRoleTone } from "@/components/sessions/utils";
+
+function hslToRgb(h: number, s: number, l: number): [number, number, number] {
+  const sNorm = s / 100;
+  const lNorm = l / 100;
+  const c = (1 - Math.abs(2 * lNorm - 1)) * sNorm;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = lNorm - c / 2;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (h < 60) [r, g, b] = [c, x, 0];
+  else if (h < 120) [r, g, b] = [x, c, 0];
+  else if (h < 180) [r, g, b] = [0, c, x];
+  else if (h < 240) [r, g, b] = [0, x, c];
+  else if (h < 300) [r, g, b] = [x, 0, c];
+  else [r, g, b] = [c, 0, x];
+  return [r + m, g + m, b + m];
+}
+
+function relativeLuminance(rgb: [number, number, number]): number {
+  const [r, g, b] = rgb.map((c) =>
+    c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4),
+  );
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrastRatio(
+  fg: [number, number, number],
+  bg: [number, number, number],
+): number {
+  const l1 = relativeLuminance(fg);
+  const l2 = relativeLuminance(bg);
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+function parseCssBlockVars(css: string, selector: string): Record<string, [number, number, number]> {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = css.match(new RegExp(`${escaped}\\s*\\{([\\s\\S]*?)\\}`));
+  if (!match) throw new Error(`Missing CSS block for ${selector}`);
+  const vars: Record<string, [number, number, number]> = {};
+  const re = /--([a-z0-9-]+)\s*:\s*([\d.]+)\s+([\d.]+)%\s+([\d.]+)%\s*;/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(match[1]))) {
+    vars[`--${m[1]}`] = hslToRgb(Number(m[2]), Number(m[3]), Number(m[4]));
+  }
+  return vars;
+}
+
+describe("WCAG 2.2 AA contrast tokens, semantic badges, and compact targets", () => {
+  const cssPath = path.resolve(process.cwd(), "src/index.css");
+  const css = fs.readFileSync(cssPath, "utf8");
+  const lightVars = parseCssBlockVars(css, ":root");
+  const darkVars = parseCssBlockVars(css, ".dark");
+
+  it("ensures all light-mode semantic foreground tokens meet >= 4.5:1 contrast on paired surfaces and card/background", () => {
+    const pairs: Array<[string, string]> = [
+      ["--status-success", "--status-success-surface"],
+      ["--status-warning", "--status-warning-surface"],
+      ["--status-danger", "--status-danger-surface"],
+      ["--status-info", "--status-info-surface"],
+      ["--status-success", "--card"],
+      ["--status-warning", "--card"],
+      ["--status-danger", "--card"],
+      ["--status-info", "--card"],
+      ["--role-tool", "--card"],
+      ["--role-tool", "--muted"],
+    ];
+
+    for (const [fg, bg] of pairs) {
+      expect(lightVars[fg], `Missing light token ${fg}`).toBeDefined();
+      expect(lightVars[bg], `Missing light token ${bg}`).toBeDefined();
+      const ratio = contrastRatio(lightVars[fg], lightVars[bg]);
+      expect(ratio, `Light contrast ${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("ensures all dark-mode semantic foreground tokens meet >= 4.5:1 contrast on paired surfaces and card/background", () => {
+    const pairs: Array<[string, string]> = [
+      ["--status-success", "--status-success-surface"],
+      ["--status-warning", "--status-warning-surface"],
+      ["--status-danger", "--status-danger-surface"],
+      ["--status-info", "--status-info-surface"],
+      ["--status-success", "--card"],
+      ["--status-warning", "--card"],
+      ["--status-danger", "--card"],
+      ["--status-info", "--card"],
+      ["--role-tool", "--card"],
+      ["--role-tool", "--muted"],
+    ];
+
+    for (const [fg, bg] of pairs) {
+      expect(darkVars[fg], `Missing dark token ${fg}`).toBeDefined();
+      expect(darkVars[bg], `Missing dark token ${bg}`).toBeDefined();
+      const ratio = contrastRatio(darkVars[fg], darkVars[bg]);
+      expect(ratio, `Dark contrast ${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("renders Badge semantic variants with paired surface/text tokens and forced-colors border", () => {
+    const { rerender } = render(<Badge variant="success">Healthy</Badge>);
+    expect(screen.getByText("Healthy").className).toContain("text-status-success");
+    expect(screen.getByText("Healthy").className).toContain("bg-status-success-surface");
+    expect(screen.getByText("Healthy").className).toContain("forced-colors:border-[CanvasText]");
+
+    rerender(<Badge variant="warning">Degraded</Badge>);
+    expect(screen.getByText("Degraded").className).toContain("text-status-warning");
+
+    rerender(<Badge variant="danger">Failed</Badge>);
+    expect(screen.getByText("Failed").className).toContain("text-status-danger");
+
+    rerender(<Badge variant="info">Info</Badge>);
+    expect(screen.getByText("Info").className).toContain("text-status-info");
+  });
+
+  it("renders ProviderHealthBadge and FailoverPriorityBadge with semantic tokens", () => {
+    render(
+      <div>
+        <ProviderHealthBadge consecutiveFailures={0} />
+        <FailoverPriorityBadge priority={1} />
+      </div>,
+    );
+
+    const priorityEl = screen.getByText("P1");
+    expect(priorityEl.className).toContain("text-status-success");
+    expect(priorityEl.className).not.toContain("text-emerald-400");
+  });
+
+  it("maps session roles to semantic tokens without raw pastel Tailwind classes", () => {
+    for (const role of ["assistant", "user", "system", "tool", "thinking"]) {
+      const tone = getRoleTone(role);
+      expect(tone).not.toMatch(/text-(purple|amber|green|blue)-[45]00/);
+    }
+    expect(getRoleTone("tool")).toContain("text-role-tool");
+    expect(getRoleTone("assistant")).toContain("text-status-info");
+    expect(getRoleTone("user")).toContain("text-status-success");
+    expect(getRoleTone("system")).toContain("text-status-warning");
+  });
+
+  it('provides a 24px minimum target size for Button size="xs"', () => {
+    render(<Button size="xs">Compact Action</Button>);
+    const btn = screen.getByRole("button", { name: "Compact Action" });
+    expect(btn.className).toContain("min-h-6");
+    expect(btn.className).toContain("min-w-6");
+  });
+});

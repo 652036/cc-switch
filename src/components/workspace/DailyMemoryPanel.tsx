@@ -354,14 +354,15 @@ const DailyMemoryPanel: React.FC<DailyMemoryPanelProps> = ({
         <div className="space-y-4">
           {/* Header with path, search, and create button */}
           <div className="flex items-center justify-between gap-2">
-            <p
-              className="text-sm text-muted-foreground shrink-0 cursor-pointer hover:text-foreground transition-colors inline-flex items-center gap-1"
+            <button
+              type="button"
+              className="text-sm text-muted-foreground shrink-0 cursor-pointer hover:text-foreground transition-colors inline-flex items-center gap-1 rounded-sm focus-ring"
               onClick={() => workspaceApi.openDirectory("memory")}
               title={t("workspace.openDirectory")}
             >
               ~/.openclaw/workspace/memory/
-              <FolderOpen className="w-3.5 h-3.5" />
-            </p>
+              <FolderOpen className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
             <div className="flex items-center gap-1.5">
               <IconButton
                 variant="ghost"
@@ -402,6 +403,7 @@ const DailyMemoryPanel: React.FC<DailyMemoryPanelProps> = ({
                       value={searchTerm}
                       onChange={(e) => handleSearchChange(e.target.value)}
                       placeholder={t("workspace.dailyMemory.searchPlaceholder")}
+                      aria-label={t("workspace.dailyMemory.searchPlaceholder")}
                       className="pl-8 pr-8 h-8 text-sm"
                     />
                     {searchTerm && (

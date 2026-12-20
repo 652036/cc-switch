@@ -326,6 +326,7 @@ export const handlers = [
   ),
 
   // Proxy status (for SettingsPage / ProxyPanel hooks)
+  http.post(`${TAURI_ENDPOINT}/get_global_proxy_url`, () => success(null)),
   http.post(`${TAURI_ENDPOINT}/get_proxy_status`, () =>
     success({
       running: false,
