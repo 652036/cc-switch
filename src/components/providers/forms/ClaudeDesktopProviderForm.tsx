@@ -1162,6 +1162,7 @@ export function ClaudeDesktopProviderForm({
                               })
                             }
                             placeholder={labelPlaceholder}
+                            aria-label={`${roleLabel} ${t("claudeDesktop.displayName", { defaultValue: "Display Name" })}`}
                           />
                           <div className="flex gap-1">
                             <Input
@@ -1172,6 +1173,7 @@ export function ClaudeDesktopProviderForm({
                                 })
                               }
                               placeholder={modelPlaceholder}
+                              aria-label={`${roleLabel} ${t("claudeDesktop.targetModel", { defaultValue: "Model" })}`}
                               className="flex-1"
                             />
                             {fetchedModels.length > 0 && (
@@ -1254,6 +1256,12 @@ export function ClaudeDesktopProviderForm({
                                 })
                               }
                               placeholder="claude-sonnet-4-6"
+                              aria-label={t(
+                                "claudeDesktop.directModelListTitle",
+                                {
+                                  defaultValue: "模型列表",
+                                },
+                              )}
                               className="flex-1"
                             />
                             {fetchedModels.length > 0 && (

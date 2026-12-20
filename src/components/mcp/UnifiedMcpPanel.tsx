@@ -422,14 +422,16 @@ const UnifiedMcpListItem: React.FC<UnifiedMcpListItemProps> = ({
             {name}
           </span>
           {docsUrl && (
-            <button
-              type="button"
+            <IconButton
+              variant="ghost"
+              size="icon-xs"
               onClick={openDocs}
               className="text-muted-foreground/60 hover:text-foreground flex-shrink-0"
+              label={t("mcp.presets.docs")}
               title={t("mcp.presets.docs")}
             >
               <ExternalLink size={12} />
-            </button>
+            </IconButton>
           )}
         </div>
         {description && (

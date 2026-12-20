@@ -1744,11 +1744,6 @@ export function PiProviderForm({
                                         return next;
                                       })
                                     }
-                                    aria-label={
-                                      thinkingMapIsExpanded
-                                        ? t("common.collapse")
-                                        : t("pi.form.customizeThinkingLevels")
-                                    }
                                     aria-expanded={thinkingMapIsExpanded}
                                     className="-ml-2 h-8 gap-1.5 px-2 text-foreground"
                                   >
@@ -1756,6 +1751,7 @@ export function PiProviderForm({
                                       {t("pi.form.thinkingLevelsLabel")}
                                     </span>
                                     <ChevronDown
+                                      aria-hidden="true"
                                       className={`h-4 w-4 transition-transform motion-reduce:transition-none ${
                                         thinkingMapIsExpanded
                                           ? "rotate-180"

@@ -815,13 +815,20 @@ const InstalledSkillListItem: React.FC<InstalledSkillListItemProps> = ({
             {skill.name}
           </span>
           {skill.readmeUrl && (
-            <button
-              type="button"
+            <IconButton
+              variant="ghost"
+              size="icon-xs"
               onClick={openDocs}
               className="text-muted-foreground/60 hover:text-foreground flex-shrink-0"
+              label={t("skills.viewDocs", {
+                defaultValue: "View documentation",
+              })}
+              title={t("skills.viewDocs", {
+                defaultValue: "View documentation",
+              })}
             >
               <ExternalLink size={12} />
-            </button>
+            </IconButton>
           )}
           <span className="text-xs text-muted-foreground flex-shrink-0">
             {sourceLabel}

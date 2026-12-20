@@ -968,7 +968,7 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
                 <div className="space-y-1 text-xs">
                   {/* baseUrl */}
                   <div className="flex items-center gap-2 py-1">
-                    <code className="text-emerald-500 dark:text-emerald-400 font-mono shrink-0">
+                    <code className="text-status-success font-mono shrink-0">
                       {"{{baseUrl}}"}
                     </code>
                     <span className="text-muted-foreground/50">=</span>
@@ -985,7 +985,7 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
 
                   {/* apiKey */}
                   <div className="flex items-center gap-2 py-1">
-                    <code className="text-emerald-500 dark:text-emerald-400 font-mono shrink-0">
+                    <code className="text-status-success font-mono shrink-0">
                       {"{{apiKey}}"}
                     </code>
                     <span className="text-muted-foreground/50">=</span>
@@ -1343,7 +1343,7 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
                         onClick={() =>
                           settingsApi.openExternal(VOLCENGINE_KEY_CONSOLE_URL)
                         }
-                        className="inline-flex items-center gap-1 text-blue-400 dark:text-blue-500 hover:text-blue-500 dark:hover:text-blue-400 transition-colors break-all align-baseline underline-offset-2 hover:underline"
+                        className="inline-flex items-center gap-1 text-primary hover:text-primary/80 transition-colors break-all align-baseline underline-offset-2 hover:underline"
                       >
                         {VOLCENGINE_KEY_CONSOLE_URL}
                         <ExternalLink size={12} className="shrink-0" />
@@ -1433,7 +1433,7 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
                         onClick={() =>
                           settingsApi.openExternal(ZHIPU_TEAM_USAGE_URL)
                         }
-                        className="inline-flex items-center gap-1 text-blue-400 dark:text-blue-500 hover:text-blue-500 dark:hover:text-blue-400 transition-colors break-all align-baseline underline-offset-2 hover:underline"
+                        className="inline-flex items-center gap-1 text-primary hover:text-primary/80 transition-colors break-all align-baseline underline-offset-2 hover:underline"
                       >
                         {ZHIPU_TEAM_USAGE_URL}
                         <ExternalLink size={12} className="shrink-0" />

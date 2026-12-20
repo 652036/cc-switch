@@ -1,6 +1,7 @@
-import { useMemo } from "react";
+import { useId, useMemo } from "react";
 import { FolderSearch, Undo2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { IconButton } from "@/components/ui/button";
 import { useTranslation } from "react-i18next";
 import type { AppId } from "@/lib/api";
@@ -52,7 +53,12 @@ export function DirectorySettings({
       {/* CC Switch 配置目录 - 独立区块 */}
       <section className="space-y-4">
         <header className="space-y-1">
-          <h3 className="text-sm font-medium">{t("settings.appConfigDir")}</h3>
+          <h3
+            id="settings-app-config-dir-heading"
+            className="text-sm font-medium"
+          >
+            {t("settings.appConfigDir")}
+          </h3>
           <p className="text-xs text-muted-foreground">
             {t("settings.appConfigDirDescription")}
           </p>
@@ -60,6 +66,8 @@ export function DirectorySettings({
 
         <div className="flex items-center gap-2">
           <Input
+            id="settings-app-config-dir"
+            aria-labelledby="settings-app-config-dir-heading"
             value={appConfigDir ?? resolvedDirs.appConfig ?? ""}
             placeholder={t("settings.browsePlaceholderApp")}
             className="text-xs"
@@ -209,6 +217,7 @@ function DirectoryInput({
   onReset,
 }: DirectoryInputProps) {
   const { t } = useTranslation();
+  const inputId = useId();
   const displayValue = useMemo(
     () => value ?? resolvedValue ?? "",
     [value, resolvedValue],
@@ -217,13 +226,19 @@ function DirectoryInput({
   return (
     <div className="space-y-1.5">
       <div className="space-y-1">
-        <p className="text-xs font-medium text-foreground">{label}</p>
+        <Label
+          htmlFor={inputId}
+          className="text-xs font-medium text-foreground"
+        >
+          {label}
+        </Label>
         {description ? (
           <p className="text-xs text-muted-foreground">{description}</p>
         ) : null}
       </div>
       <div className="flex items-center gap-2">
         <Input
+          id={inputId}
           value={displayValue}
           placeholder={placeholder}
           className="text-xs"

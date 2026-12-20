@@ -356,10 +356,11 @@ const AgentsDefaultsPanel: React.FC = () => {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <Label className="mb-1.5 block">
+            <Label htmlFor="openclaw-agents-workspace" className="mb-1.5 block">
               {t("openclaw.agents.workspace")}
             </Label>
             <Input
+              id="openclaw-agents-workspace"
               value={workspace}
               onChange={(e) => setWorkspace(e.target.value)}
               placeholder="~/projects"
@@ -368,10 +369,11 @@ const AgentsDefaultsPanel: React.FC = () => {
           </div>
 
           <div>
-            <Label className="mb-1.5 block">
+            <Label htmlFor="openclaw-agents-timeout" className="mb-1.5 block">
               {t("openclaw.agents.timeout")}
             </Label>
             <Input
+              id="openclaw-agents-timeout"
               type="number"
               value={timeout}
               onChange={(e) => setTimeout_(e.target.value)}
@@ -381,10 +383,14 @@ const AgentsDefaultsPanel: React.FC = () => {
           </div>
 
           <div>
-            <Label className="mb-1.5 block">
+            <Label
+              htmlFor="openclaw-agents-context-tokens"
+              className="mb-1.5 block"
+            >
               {t("openclaw.agents.contextTokens")}
             </Label>
             <Input
+              id="openclaw-agents-context-tokens"
               type="number"
               value={contextTokens}
               onChange={(e) => setContextTokens(e.target.value)}
@@ -394,10 +400,14 @@ const AgentsDefaultsPanel: React.FC = () => {
           </div>
 
           <div>
-            <Label className="mb-1.5 block">
+            <Label
+              htmlFor="openclaw-agents-max-concurrent"
+              className="mb-1.5 block"
+            >
               {t("openclaw.agents.maxConcurrent")}
             </Label>
             <Input
+              id="openclaw-agents-max-concurrent"
               type="number"
               value={maxConcurrent}
               onChange={(e) => setMaxConcurrent(e.target.value)}

@@ -327,6 +327,10 @@ export function BackupListSection({
                           "settings.backupManager.namePlaceholder",
                           { defaultValue: "Enter new name" },
                         )}
+                        aria-label={t(
+                          "settings.backupManager.namePlaceholder",
+                          { defaultValue: "Enter new name" },
+                        )}
                         autoFocus
                         disabled={isRenaming}
                       />
