@@ -47,15 +47,19 @@ describe("i18n.changeLanguage race and rejection handling", () => {
     async (outcome) => {
       window.localStorage.setItem("language", "zh");
       const zh = createDeferred<{ default: Record<string, unknown> }>();
-      const loadZh = vi.fn(() => zh.promise);
-      vi.doMock("@/i18n/locales/zh.json", loadZh);
+      const started = createDeferred<void>();
+      vi.doMock("@/i18n/locales/zh.json", () => {
+        started.resolve();
+        return zh.promise;
+      });
       vi.doMock("@/i18n/locales/ja.json", () => ({
         default: { app: { title: "CC Switch JA" } },
       }));
 
       const { default: i18n, i18nReady } = await import("@/i18n");
-      await vi.waitFor(() => expect(loadZh).toHaveBeenCalledOnce());
+      await started.promise;
       await i18n.changeLanguage("ja");
+      expect(i18n.resolvedLanguage).toBe("ja");
       if (outcome === "success") {
         zh.resolve({ default: { app: { title: "CC Switch ZH" } } });
       } else {
