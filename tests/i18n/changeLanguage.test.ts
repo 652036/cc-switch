@@ -28,6 +28,47 @@ describe("i18n.changeLanguage race and rejection handling", () => {
     window.localStorage.removeItem("language");
   });
 
+  it("resolves the saved language after loading its startup bundle", async () => {
+    window.localStorage.setItem("language", "zh");
+    vi.doMock("@/i18n/locales/zh.json", () => ({
+      default: { app: { title: "CC Switch ZH" } },
+    }));
+
+    const { default: i18n, i18nReady } = await import("@/i18n");
+    await i18nReady;
+
+    expect(i18n.resolvedLanguage).toBe("zh");
+    expect(document.documentElement.lang).toBe("zh-CN");
+    expect(document.title).toBe("CC Switch ZH");
+  });
+
+  it.each(["success", "failure"])(
+    "preserves a newer choice after startup locale %s",
+    async (outcome) => {
+      window.localStorage.setItem("language", "zh");
+      const zh = createDeferred<{ default: Record<string, unknown> }>();
+      const loadZh = vi.fn(() => zh.promise);
+      vi.doMock("@/i18n/locales/zh.json", loadZh);
+      vi.doMock("@/i18n/locales/ja.json", () => ({
+        default: { app: { title: "CC Switch JA" } },
+      }));
+
+      const { default: i18n, i18nReady } = await import("@/i18n");
+      await vi.waitFor(() => expect(loadZh).toHaveBeenCalledOnce());
+      await i18n.changeLanguage("ja");
+      if (outcome === "success") {
+        zh.resolve({ default: { app: { title: "CC Switch ZH" } } });
+      } else {
+        zh.reject(new Error("startup locale unavailable"));
+      }
+      await i18nReady;
+
+      expect(i18n.resolvedLanguage).toBe("ja");
+      expect(document.documentElement.lang).toBe("ja");
+      expect(document.title).toBe("CC Switch JA");
+    },
+  );
+
   it("ignores stale out-of-order locale loads during rapid zh -> ja switching", async () => {
     const zhDeferred = createDeferred<{ default: Record<string, unknown> }>();
     const jaDeferred = createDeferred<{ default: Record<string, unknown> }>();

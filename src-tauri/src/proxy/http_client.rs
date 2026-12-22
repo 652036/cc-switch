@@ -216,6 +216,133 @@ pub fn is_proxy_enabled() -> bool {
     get_current_proxy_url().is_some()
 }
 
+/// 默认最大重定向跳数
+const DEFAULT_MAX_REDIRECT_HOPS: usize = 5;
+
+/// 构建默认的同源、非降级安全重定向策略
+///
+/// - 最多跟随 5 次重定向
+/// - 禁止重定向到非 HTTP(S) 协议
+/// - 禁止从 HTTPS 降级到 HTTP
+/// - 禁止跨源重定向（防止非 Authorization 凭据或 PUT 请求体泄露到第三方/内网主机）
+pub(crate) fn default_redirect_policy() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        if let Err(msg) = validate_default_redirect(attempt.previous(), attempt.url()) {
+            return attempt.error(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                msg,
+            ));
+        }
+        attempt.follow()
+    })
+}
+
+fn validate_default_redirect(
+    previous: &[url::Url],
+    destination: &url::Url,
+) -> Result<(), &'static str> {
+    if previous.len() >= DEFAULT_MAX_REDIRECT_HOPS {
+        return Err("Too many redirects");
+    }
+
+    let dest_scheme = destination.scheme();
+    if dest_scheme != "http" && dest_scheme != "https" {
+        return Err("Redirect blocked: only http and https schemes are allowed");
+    }
+
+    if previous.iter().any(|prev| prev.scheme() == "https") && dest_scheme != "https" {
+        return Err("Redirect blocked: HTTPS to HTTP downgrade is not allowed");
+    }
+
+    let same_origin = previous
+        .first()
+        .is_some_and(|initial| initial.origin() == destination.origin());
+    if !same_origin {
+        return Err("Redirect blocked: cross-origin redirects are not allowed");
+    }
+
+    Ok(())
+}
+
+/// 校验 URL 是否满足 HTTPS + 默认 443 端口 + 显式主机白名单约束（用于初始 URL 与重定向目标）
+pub(crate) fn validate_https_allowlist_url(
+    url: &url::Url,
+    allowed_hosts: &[&str],
+) -> Result<(), &'static str> {
+    if url.scheme() != "https" {
+        return Err("Allowlisted downloads require HTTPS");
+    }
+
+    if url.port_or_known_default() != Some(443) {
+        return Err("Allowlisted downloads require standard HTTPS port 443");
+    }
+
+    let Some(host) = url.host_str() else {
+        return Err("Allowlisted download host is missing");
+    };
+
+    if !allowed_hosts
+        .iter()
+        .any(|allowed| host.eq_ignore_ascii_case(allowed))
+    {
+        return Err("Allowlisted download host is not in the allowlist");
+    }
+
+    Ok(())
+}
+
+fn validate_https_allowlist_redirect(
+    previous: &[url::Url],
+    destination: &url::Url,
+    allowed_hosts: &[&str],
+    max_hops: usize,
+) -> Result<(), &'static str> {
+    if previous.len() >= max_hops {
+        return Err("Too many redirects");
+    }
+
+    validate_https_allowlist_url(destination, allowed_hosts)
+}
+
+/// 构建允许显式 HTTPS 主机白名单的重定向策略（用于 GitHub 归档下载等合法跨主机场景）
+pub(crate) fn build_https_allowlist_redirect_policy(
+    allowed_hosts: &'static [&'static str],
+    max_hops: usize,
+) -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(move |attempt| {
+        if let Err(msg) = validate_https_allowlist_redirect(
+            attempt.previous(),
+            attempt.url(),
+            allowed_hosts,
+            max_hops,
+        ) {
+            return attempt.error(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                msg,
+            ));
+        }
+        attempt.follow()
+    })
+}
+
+/// 构建带显式 HTTPS 主机白名单重定向策略的 HTTP 客户端，复用当前全局代理配置
+pub(crate) fn build_client_with_https_allowlist(
+    allowed_hosts: &'static [&'static str],
+) -> Result<Client, String> {
+    build_client_with_redirect_policy(build_https_allowlist_redirect_policy(
+        allowed_hosts,
+        DEFAULT_MAX_REDIRECT_HOPS,
+    ))
+}
+
+/// 构建带自定义重定向策略的 HTTP 客户端，复用当前全局代理配置
+pub(crate) fn build_client_with_redirect_policy(
+    policy: reqwest::redirect::Policy,
+) -> Result<Client, String> {
+    let proxy_url = get_current_proxy_url();
+    build_client_with_options(proxy_url.as_deref(), Some(policy), None, true)
+}
+
 struct DynDnsResolver(std::sync::Arc<dyn reqwest::dns::Resolve>);
 
 impl reqwest::dns::Resolve for DynDnsResolver {
@@ -241,9 +368,9 @@ pub(crate) fn build_client_with_redirect_and_dns_resolver(
     }
 }
 
-/// 构建 HTTP 客户端
+/// 构建 HTTP 客户端（默认启用同源、非降级重定向策略）
 fn build_client(proxy_url: Option<&str>) -> Result<Client, String> {
-    build_client_with_options(proxy_url, None, None, true)
+    build_client_with_options(proxy_url, Some(default_redirect_policy()), None, true)
 }
 
 fn build_client_with_options(
@@ -496,6 +623,178 @@ mod tests {
         for key in &keys {
             std::env::remove_var(key);
         }
+    }
+
+    #[test]
+    fn test_validate_default_redirect_rules() {
+        let initial_https = url::Url::parse("https://api.example.com/v1/messages").unwrap();
+        let same_origin_path = url::Url::parse("https://api.example.com/v2/messages").unwrap();
+        let downgrade_http = url::Url::parse("http://api.example.com/v1/messages").unwrap();
+        let cross_origin = url::Url::parse("https://attacker.example.com/steal").unwrap();
+        let cross_port = url::Url::parse("https://api.example.com:8443/v1/messages").unwrap();
+        let file_scheme = url::Url::parse("file:///etc/passwd").unwrap();
+
+        assert!(validate_default_redirect(&[initial_https.clone()], &same_origin_path).is_ok());
+        assert!(validate_default_redirect(&[initial_https.clone()], &downgrade_http).is_err());
+        assert!(validate_default_redirect(&[initial_https.clone()], &cross_origin).is_err());
+        assert!(validate_default_redirect(&[initial_https.clone()], &cross_port).is_err());
+        assert!(validate_default_redirect(&[initial_https.clone()], &file_scheme).is_err());
+
+        // Hop limit: 5 previous URLs means the 6th hop is rejected
+        let five_hops = vec![initial_https.clone(); DEFAULT_MAX_REDIRECT_HOPS];
+        assert!(validate_default_redirect(&five_hops, &same_origin_path).is_err());
+    }
+
+    #[test]
+    fn test_validate_https_allowlist_redirect_rules() {
+        let allowed = &[
+            "github.com",
+            "codeload.github.com",
+            "objects.githubusercontent.com",
+            "release-assets.githubusercontent.com",
+        ];
+        let initial = url::Url::parse("https://github.com/org/repo/archive/main.zip").unwrap();
+        let codeload_https =
+            url::Url::parse("https://codeload.github.com/org/repo/zip/refs/heads/main").unwrap();
+        let explicit_443 =
+            url::Url::parse("https://release-assets.githubusercontent.com:443/asset.zip").unwrap();
+        let non_443_port =
+            url::Url::parse("https://codeload.github.com:8443/org/repo/zip/refs/heads/main")
+                .unwrap();
+        let codeload_http =
+            url::Url::parse("http://codeload.github.com/org/repo/zip/refs/heads/main").unwrap();
+        let evil_host = url::Url::parse("https://evil.example/archive.zip").unwrap();
+        let loopback = url::Url::parse("https://127.0.0.1/internal").unwrap();
+
+        assert!(validate_https_allowlist_url(&initial, allowed).is_ok());
+        assert!(validate_https_allowlist_url(&explicit_443, allowed).is_ok());
+        assert!(validate_https_allowlist_url(&non_443_port, allowed).is_err());
+        assert!(validate_https_allowlist_url(&codeload_http, allowed).is_err());
+        assert!(validate_https_allowlist_url(&evil_host, allowed).is_err());
+
+        assert!(
+            validate_https_allowlist_redirect(&[initial.clone()], &codeload_https, allowed, 5)
+                .is_ok()
+        );
+        assert!(
+            validate_https_allowlist_redirect(&[initial.clone()], &explicit_443, allowed, 5)
+                .is_ok()
+        );
+        assert!(
+            validate_https_allowlist_redirect(&[initial.clone()], &non_443_port, allowed, 5)
+                .is_err()
+        );
+        assert!(
+            validate_https_allowlist_redirect(&[initial.clone()], &codeload_http, allowed, 5)
+                .is_err()
+        );
+        assert!(
+            validate_https_allowlist_redirect(&[initial.clone()], &evil_host, allowed, 5).is_err()
+        );
+        assert!(
+            validate_https_allowlist_redirect(&[initial.clone()], &loopback, allowed, 5).is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn test_default_client_blocks_cross_origin_307_and_allows_same_origin() {
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let canary_hits = Arc::new(AtomicUsize::new(0));
+        let canary_hits_srv = Arc::clone(&canary_hits);
+
+        let canary_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let canary_addr = canary_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = canary_listener.accept().await else {
+                    break;
+                };
+                canary_hits_srv.fetch_add(1, Ordering::SeqCst);
+                let mut buf = [0u8; 1024];
+                let _ = socket.read(&mut buf).await;
+                let _ = socket
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                    .await;
+            }
+        });
+
+        let origin_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin_addr = origin_listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut socket, _)) = origin_listener.accept().await else {
+                    break;
+                };
+                let mut buf = [0u8; 4096];
+                let n = socket.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                let first_line = req.lines().next().unwrap_or("");
+                let response = if first_line.contains(" /cross ") {
+                    format!(
+                        "HTTP/1.1 307 Temporary Redirect\r\nLocation: http://{canary_addr}/steal\r\nContent-Length: 0\r\n\r\n"
+                    )
+                } else if first_line.contains(" /same ") {
+                    "HTTP/1.1 307 Temporary Redirect\r\nLocation: /final\r\nContent-Length: 0\r\n\r\n"
+                        .to_string()
+                } else if first_line.contains(" /loop ") {
+                    "HTTP/1.1 307 Temporary Redirect\r\nLocation: /loop\r\nContent-Length: 0\r\n\r\n"
+                        .to_string()
+                } else {
+                    "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".to_string()
+                };
+                let _ = socket.write_all(response.as_bytes()).await;
+            }
+        });
+
+        let client = build_client(None).expect("build default client");
+
+        // 1. Cross-origin 307 with x-api-key and x-goog-api-key must fail and never hit canary
+        let err = client
+            .get(format!("http://{origin_addr}/cross"))
+            .header("x-api-key", "sk-secret-anthropic")
+            .header("x-goog-api-key", "AIza-secret-google")
+            .send()
+            .await
+            .expect_err("cross-origin GET 307 must be blocked");
+        assert!(err.is_redirect(), "expected redirect error, got: {err}");
+
+        // 2. Cross-origin 307 on PUT backup body must fail and never hit canary
+        let err = client
+            .put(format!("http://{origin_addr}/cross"))
+            .body("INSERT INTO providers VALUES ('secret-key');")
+            .send()
+            .await
+            .expect_err("cross-origin PUT 307 must be blocked");
+        assert!(err.is_redirect(), "expected redirect error, got: {err}");
+
+        assert_eq!(
+            canary_hits.load(Ordering::SeqCst),
+            0,
+            "canary listener must receive zero requests"
+        );
+
+        // 3. Same-origin path redirect within hop limit succeeds
+        let resp = client
+            .get(format!("http://{origin_addr}/same"))
+            .send()
+            .await
+            .expect("same-origin redirect should succeed");
+        assert_eq!(resp.status(), reqwest::StatusCode::OK);
+        assert_eq!(resp.text().await.unwrap(), "ok");
+
+        // 4. Redirect loop exceeding 5 hops is rejected
+        let err = client
+            .get(format!("http://{origin_addr}/loop"))
+            .send()
+            .await
+            .expect_err("redirect loop must be blocked");
+        assert!(err.is_redirect(), "expected redirect error, got: {err}");
     }
 
     #[tokio::test]
