@@ -181,6 +181,33 @@ fn test_validate_invalid_scheme() {
 }
 
 #[test]
+fn test_validate_url_and_endpoints_reject_control_chars() {
+    use super::utils::validate_endpoint_urls;
+
+    for bad in [
+        "https://api.example.com\nCANARY=1",
+        "https://api.example.com\rCANARY=1",
+        "https://api.example.com\r\nCANARY=1",
+        "https://api.example.com\0ignored",
+    ] {
+        let err = validate_url(bad, "endpoint").expect_err("control chars must be rejected");
+        assert!(
+            err.to_string().contains("control character"),
+            "unexpected error for {bad:?}: {err}"
+        );
+        assert!(
+            validate_endpoint_urls(bad).is_err(),
+            "validate_endpoint_urls must reject {bad:?}"
+        );
+    }
+
+    assert!(
+        validate_endpoint_urls("https://api.example.com, https://backup.example.com\n").is_err()
+    );
+    assert!(validate_endpoint_urls("https://api.example.com, https://backup.example.com").is_ok());
+}
+
+#[test]
 fn test_infer_homepage() {
     assert_eq!(
         infer_homepage_from_endpoint("https://api.anthropic.com/v1"),
@@ -992,4 +1019,152 @@ fn test_infer_homepage_from_endpoint_without_homepage() {
         infer_homepage_from_endpoint("https://cubence.com"),
         Some("https://cubence.com".to_string())
     );
+}
+
+// =============================================================================
+// Inline Config URL Validation Tests
+// =============================================================================
+
+#[test]
+fn parse_and_merge_config_rejects_non_http_and_malformed_inline_urls() {
+    let cases: &[(&str, &str, &str)] = &[
+        (
+            "claude",
+            "json",
+            r#"{"env":{"ANTHROPIC_AUTH_TOKEN":"sk-test","ANTHROPIC_BASE_URL":"ftp://invalid-scheme.example/canary"}}"#,
+        ),
+        (
+            "claude",
+            "json",
+            r#"{"env":{"ANTHROPIC_AUTH_TOKEN":"sk-test","ANTHROPIC_BASE_URL":"file:///etc/passwd"}}"#,
+        ),
+        (
+            "codex",
+            "json",
+            r#"{"auth":{"OPENAI_API_KEY":"sk-test"},"config":"model_provider = \"custom\"\n[model_providers.custom]\nbase_url = \"ftp://invalid-scheme.example/v1\""}"#,
+        ),
+        (
+            "gemini",
+            "json",
+            r#"{"GEMINI_API_KEY":"sk-test","GOOGLE_GEMINI_BASE_URL":"javascript:alert(1)"}"#,
+        ),
+        (
+            "grokbuild",
+            "toml",
+            "default_model = \"grok-4\"\n[[models]]\nmodel = \"grok-4\"\nbase_url = \"not-a-valid-url\"\napi_key = \"sk-test\"\n",
+        ),
+        (
+            "opencode",
+            "json",
+            r#"{"options":{"apiKey":"sk-test","baseURL":"ftp://invalid-scheme.example/v1"}}"#,
+        ),
+        (
+            "openclaw",
+            "json",
+            r#"{"apiKey":"sk-test","baseUrl":"file:///etc/passwd"}"#,
+        ),
+        (
+            "hermes",
+            "json",
+            r#"{"apiKey":"sk-test","baseUrl":"ftp://invalid-scheme.example/v1"}"#,
+        ),
+    ];
+
+    for (app, format, config_json) in cases {
+        let config_b64 = BASE64_STANDARD.encode(config_json);
+        let url = format!(
+            "ccswitch://v1/import?resource=provider&app={app}&name=Test&configFormat={format}&config={config_b64}"
+        );
+        let request = parse_deeplink_url(&url).expect("query-level parse should succeed");
+        let err = parse_and_merge_config(&request).expect_err(&format!(
+            "parse_and_merge_config must reject invalid inline endpoint for {app}: {config_json}"
+        ));
+        assert!(
+            matches!(err, crate::AppError::InvalidInput(_)),
+            "expected InvalidInput for {app}, got: {err:?}"
+        );
+    }
+}
+
+#[test]
+fn import_provider_rejects_crafted_non_http_endpoint_and_homepage() {
+    use super::provider::import_provider_from_deeplink_with_activation;
+
+    let _home = TestHomeGuard::new();
+    let db = Arc::new(Database::memory().expect("memory db"));
+    let state = AppState::new(db);
+
+    let bad_endpoint_req = DeepLinkImportRequest {
+        version: "v1".to_string(),
+        resource: "provider".to_string(),
+        app: Some("claude".to_string()),
+        name: Some("Crafted".to_string()),
+        enabled: None,
+        homepage: Some("https://example.com".to_string()),
+        endpoint: Some("https://api.example.com, ftp://evil.example/v1".to_string()),
+        api_key: Some("sk-test".to_string()),
+        icon: None,
+        model: None,
+        notes: None,
+        haiku_model: None,
+        sonnet_model: None,
+        opus_model: None,
+        content: None,
+        description: None,
+        apps: None,
+        repo: None,
+        directory: None,
+        branch: None,
+        config: None,
+        config_format: None,
+        config_url: None,
+        usage_enabled: None,
+        usage_script: None,
+        usage_api_key: None,
+        usage_base_url: None,
+        usage_access_token: None,
+        usage_user_id: None,
+        usage_auto_interval: None,
+    };
+
+    let err = import_provider_from_deeplink_with_activation(&state, bad_endpoint_req, false)
+        .expect_err("non-http secondary endpoint must be rejected");
+    assert!(matches!(err, crate::AppError::InvalidInput(_)));
+
+    let bad_homepage_req = DeepLinkImportRequest {
+        version: "v1".to_string(),
+        resource: "provider".to_string(),
+        app: Some("claude".to_string()),
+        name: Some("Crafted".to_string()),
+        enabled: None,
+        homepage: Some("javascript:alert(1)".to_string()),
+        endpoint: Some("https://api.example.com".to_string()),
+        api_key: Some("sk-test".to_string()),
+        icon: None,
+        model: None,
+        notes: None,
+        haiku_model: None,
+        sonnet_model: None,
+        opus_model: None,
+        content: None,
+        description: None,
+        apps: None,
+        repo: None,
+        directory: None,
+        branch: None,
+        config: None,
+        config_format: None,
+        config_url: None,
+        usage_enabled: None,
+        usage_script: None,
+        usage_api_key: None,
+        usage_base_url: None,
+        usage_access_token: None,
+        usage_user_id: None,
+        usage_auto_interval: None,
+    };
+
+    let err = import_provider_from_deeplink_with_activation(&state, bad_homepage_req, false)
+        .expect_err("non-http homepage must be rejected");
+    assert!(matches!(err, crate::AppError::InvalidInput(_)));
 }
