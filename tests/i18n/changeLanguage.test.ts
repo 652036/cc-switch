@@ -1,3 +1,4 @@
+import i18next from "i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 interface Deferred<T> {
@@ -19,10 +20,15 @@ function createDeferred<T>(): Deferred<T> {
 describe("i18n.changeLanguage race and rejection handling", () => {
   beforeEach(() => {
     vi.resetModules();
+    // The external i18next singleton survives resetModules. Each bootstrap
+    // installs a changeLanguage wrapper, so give it a fresh real instance.
+    const instance = i18next.createInstance();
+    vi.doMock("i18next", () => ({ default: instance }));
     window.localStorage.setItem("language", "en");
   });
 
   afterEach(() => {
+    vi.doUnmock("i18next");
     vi.doUnmock("@/i18n/locales/zh.json");
     vi.doUnmock("@/i18n/locales/ja.json");
     window.localStorage.removeItem("language");
@@ -48,10 +54,11 @@ describe("i18n.changeLanguage race and rejection handling", () => {
       window.localStorage.setItem("language", "zh");
       const zh = createDeferred<{ default: Record<string, unknown> }>();
       const started = createDeferred<void>();
-      vi.doMock("@/i18n/locales/zh.json", () => {
+      const loadZh = vi.fn(() => {
         started.resolve();
         return zh.promise;
       });
+      vi.doMock("@/i18n/locales/zh.json", loadZh);
       vi.doMock("@/i18n/locales/ja.json", () => ({
         default: { app: { title: "CC Switch JA" } },
       }));
@@ -60,28 +67,20 @@ describe("i18n.changeLanguage race and rejection handling", () => {
       await started.promise;
       await i18n.changeLanguage("ja");
       expect(i18n.resolvedLanguage).toBe("ja");
-      // Exercise the failure in i18next rather than rejecting Vitest's
-      // shared module factory while another locale is being imported.
-      const register = vi.spyOn(i18n, "addResourceBundle");
-      try {
-        if (outcome === "failure") {
-          register.mockImplementationOnce(() => {
-            throw new Error("startup locale registration failed");
-          });
-        }
+      if (outcome === "success") {
         zh.resolve({ default: { app: { title: "CC Switch ZH" } } });
-        await i18nReady;
-
-        expect(register).toHaveBeenCalled();
-        expect(i18n.hasResourceBundle("zh", "translation")).toBe(
-          outcome === "success",
-        );
-        expect(i18n.resolvedLanguage).toBe("ja");
-        expect(document.documentElement.lang).toBe("ja");
-        expect(document.title).toBe("CC Switch JA");
-      } finally {
-        register.mockRestore();
+      } else {
+        zh.reject(new Error("startup locale unavailable"));
       }
+      await i18nReady;
+
+      expect(loadZh).toHaveBeenCalledOnce();
+      expect(i18n.hasResourceBundle("zh", "translation")).toBe(
+        outcome === "success",
+      );
+      expect(i18n.resolvedLanguage).toBe("ja");
+      expect(document.documentElement.lang).toBe("ja");
+      expect(document.title).toBe("CC Switch JA");
     },
   );
 
