@@ -207,6 +207,24 @@ fn open_read_only_connection(db_path: &Path) -> Result<Connection, AppError> {
     Ok(conn)
 }
 
+// A custom data location can be a pre-existing shared directory. Create new
+// directories privately, but only tighten existing directories owned by the app.
+fn prepare_database_dir(path: &Path) -> Result<(), AppError> {
+    let default_dir = crate::config::get_home_dir().join(".cc-switch");
+    if path == default_dir.as_path() || path == default_dir.join("backups").as_path() {
+        return crate::config::ensure_private_dir(path);
+    }
+
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(path).map_err(|e| AppError::io(path, e))
+}
+
 fn harden_sqlite_file_permissions(db_path: &Path) -> Result<(), AppError> {
     crate::config::set_file_permissions_private(db_path)?;
     for suffix in ["-wal", "-shm"] {
@@ -229,9 +247,8 @@ impl Database {
     pub(crate) fn init_at_path(db_path: PathBuf) -> Result<Self, AppError> {
         let db_exists = db_path.exists();
 
-        // 确保父目录存在并在 Unix 上收紧为 0700 权限
         if let Some(parent) = db_path.parent() {
-            crate::config::ensure_private_dir(parent)?;
+            prepare_database_dir(parent)?;
         }
 
         let conn = Connection::open(&db_path).map_err(|e| AppError::Database(e.to_string()))?;
@@ -576,6 +593,31 @@ impl Database {
 mod permission_tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn custom_database_location_preserves_existing_directory_modes() {
+        use std::fs::{self, Permissions};
+
+        let temp = tempfile::tempdir().unwrap();
+        let shared = temp.path().join("shared");
+        let backups = shared.join("backups");
+        fs::create_dir_all(&backups).unwrap();
+        fs::set_permissions(&shared, Permissions::from_mode(0o750)).unwrap();
+        fs::set_permissions(&backups, Permissions::from_mode(0o755)).unwrap();
+
+        let db_path = shared.join("cc-switch.db");
+        let _db = Database::init_at_path(db_path.clone()).unwrap();
+        prepare_database_dir(&backups).unwrap();
+
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&shared), 0o750);
+        assert_eq!(mode(&backups), 0o755);
+        assert_eq!(mode(&db_path), 0o600);
+
+        let fresh = shared.join("new");
+        prepare_database_dir(&fresh).unwrap();
+        assert_eq!(mode(&fresh), 0o700);
+    }
 
     #[test]
     fn init_at_path_and_export_sql_enforce_private_unix_permissions() {
