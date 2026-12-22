@@ -1311,6 +1311,35 @@ async fn wal_read_pool_serves_proxy_reads_while_write_conn_is_locked() {
 }
 
 #[test]
+fn legacy_endpoints_are_indexed_after_startup_migration() {
+    let conn = Connection::open_in_memory().expect("open memory db");
+    conn.execute_batch(
+        "CREATE TABLE provider_endpoints (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            provider_id TEXT NOT NULL,
+            app_type TEXT NOT NULL,
+            url TEXT NOT NULL
+        );
+        INSERT INTO provider_endpoints (provider_id, app_type, url)
+        VALUES ('p1', 'claude', 'https://example.org');",
+    )
+    .expect("seed endpoints without added_at");
+
+    Database::create_tables_on_conn(&conn).expect("initialize before migration");
+    Database::apply_schema_migrations_on_conn(&conn).expect("migrate legacy endpoints");
+
+    let url: String = conn
+        .query_row(
+            "SELECT url FROM provider_endpoints INDEXED BY idx_provider_endpoints_app_provider
+             WHERE app_type = 'claude' AND provider_id = 'p1' AND added_at IS NULL",
+            [],
+            |row| row.get(0),
+        )
+        .expect("read legacy row through the new index");
+    assert_eq!(url, "https://example.org");
+}
+
+#[test]
 fn test_migrate_v20_to_v21_creates_provider_endpoints_index() {
     let conn = Connection::open_in_memory().expect("open memory conn");
     Database::create_tables_on_conn(&conn).expect("create tables");

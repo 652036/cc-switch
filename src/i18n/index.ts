@@ -187,13 +187,20 @@ i18n.changeLanguage = ((
 }) as typeof i18n.changeLanguage;
 
 export const i18nReady: Promise<void> = (async () => {
+  let startupLanguage = initialLanguage;
   try {
     await ensureLocaleLoaded(initialLanguage);
   } catch (error) {
     // English is bundled. A missing lazy chunk must not block bootstrap
     // or overwrite the user's preferred language for the next launch.
     console.warn("[i18n] Failed to load the startup locale", error);
-    await originalChangeLanguage("en");
+    startupLanguage = "en";
+  }
+
+  // Adding a bundle does not refresh i18next's resolvedLanguage. Re-resolve
+  // the startup locale unless a newer language request has taken precedence.
+  if (changeLanguageRequestId === 0 && initialLanguage !== "en") {
+    await originalChangeLanguage(startupLanguage);
   }
   syncDocumentMetadata(i18n.resolvedLanguage || i18n.language);
 })();

@@ -106,18 +106,8 @@ pub fn load_messages(provider_id: &str, source_path: &str) -> Result<Vec<Session
         return hermes::load_messages_sqlite(source_path);
     }
 
-    let path = Path::new(source_path);
-    match provider_id {
-        "codex" => codex::load_messages(path),
-        "claude" => claude::load_messages(path),
-        "opencode" => opencode::load_messages(path),
-        "openclaw" => openclaw::load_messages(path),
-        "gemini" => gemini::load_messages(path),
-        "grokbuild" => grokbuild::load_messages(path),
-        "hermes" => hermes::load_messages(path),
-        "pi" => pi::load_messages(path),
-        _ => Err(format!("Unsupported provider: {provider_id}")),
-    }
+    let roots = provider_roots(provider_id)?;
+    load_messages_with_roots(provider_id, Path::new(source_path), &roots)
 }
 
 pub fn delete_session(
@@ -134,12 +124,7 @@ pub fn delete_session(
     }
 
     let roots = provider_roots(provider_id)?;
-    let deleted =
-        delete_session_with_roots(provider_id, session_id, Path::new(source_path), &roots)?;
-    if deleted {
-        cache::evict_deleted_session(provider_id, session_id, source_path, None);
-    }
-    Ok(deleted)
+    delete_session_with_roots(provider_id, session_id, Path::new(source_path), &roots)
 }
 
 pub fn delete_sessions(requests: &[DeleteSessionRequest]) -> Vec<DeleteSessionOutcome> {
@@ -152,12 +137,11 @@ pub fn delete_sessions(requests: &[DeleteSessionRequest]) -> Vec<DeleteSessionOu
     })
 }
 
-fn delete_session_with_roots(
+fn resolve_session_path_with_roots(
     provider_id: &str,
-    session_id: &str,
     source_path: &Path,
     roots: &[PathBuf],
-) -> Result<bool, String> {
+) -> Result<(PathBuf, PathBuf), String> {
     let validated_source = canonicalize_existing_path(source_path, "session source")?;
 
     let mut saw_existing_root = false;
@@ -169,32 +153,7 @@ fn delete_session_with_roots(
         saw_existing_root = true;
         let validated_root = canonicalize_existing_path(root, "session root")?;
         if validated_source.starts_with(&validated_root) {
-            let deleted = match provider_id {
-                "codex" => codex::delete_session(&validated_root, &validated_source, session_id),
-                "claude" => claude::delete_session(&validated_root, &validated_source, session_id),
-                "opencode" => {
-                    opencode::delete_session(&validated_root, &validated_source, session_id)
-                }
-                "openclaw" => {
-                    openclaw::delete_session(&validated_root, &validated_source, session_id)
-                }
-                "gemini" => gemini::delete_session(&validated_root, &validated_source, session_id),
-                "grokbuild" => {
-                    grokbuild::delete_session(&validated_root, &validated_source, session_id)
-                }
-                "hermes" => hermes::delete_session(&validated_root, &validated_source, session_id),
-                "pi" => pi::delete_session(&validated_root, &validated_source, session_id),
-                _ => Err(format!("Unsupported provider: {provider_id}")),
-            }?;
-            if deleted {
-                cache::evict_deleted_session(
-                    provider_id,
-                    session_id,
-                    &source_path.to_string_lossy(),
-                    Some(&validated_source),
-                );
-            }
-            return Ok(deleted);
+            return Ok((validated_root, validated_source));
         }
     }
 
@@ -212,6 +171,58 @@ fn delete_session_with_roots(
         "Session source path is outside provider roots: {}",
         source_path.display()
     ))
+}
+
+fn load_messages_with_roots(
+    provider_id: &str,
+    source_path: &Path,
+    roots: &[PathBuf],
+) -> Result<Vec<SessionMessage>, String> {
+    let (_validated_root, validated_source) =
+        resolve_session_path_with_roots(provider_id, source_path, roots)?;
+
+    match provider_id {
+        "codex" => codex::load_messages(&validated_source),
+        "claude" => claude::load_messages(&validated_source),
+        "opencode" => opencode::load_messages(&validated_source),
+        "openclaw" => openclaw::load_messages(&validated_source),
+        "gemini" => gemini::load_messages(&validated_source),
+        "grokbuild" => grokbuild::load_messages(&validated_source),
+        "hermes" => hermes::load_messages(&validated_source),
+        "pi" => pi::load_messages(&validated_source),
+        _ => Err(format!("Unsupported provider: {provider_id}")),
+    }
+}
+
+fn delete_session_with_roots(
+    provider_id: &str,
+    session_id: &str,
+    source_path: &Path,
+    roots: &[PathBuf],
+) -> Result<bool, String> {
+    let (validated_root, validated_source) =
+        resolve_session_path_with_roots(provider_id, source_path, roots)?;
+
+    let deleted = match provider_id {
+        "codex" => codex::delete_session(&validated_root, &validated_source, session_id),
+        "claude" => claude::delete_session(&validated_root, &validated_source, session_id),
+        "opencode" => opencode::delete_session(&validated_root, &validated_source, session_id),
+        "openclaw" => openclaw::delete_session(&validated_root, &validated_source, session_id),
+        "gemini" => gemini::delete_session(&validated_root, &validated_source, session_id),
+        "grokbuild" => grokbuild::delete_session(&validated_root, &validated_source, session_id),
+        "hermes" => hermes::delete_session(&validated_root, &validated_source, session_id),
+        "pi" => pi::delete_session(&validated_root, &validated_source, session_id),
+        _ => Err(format!("Unsupported provider: {provider_id}")),
+    }?;
+    if deleted {
+        cache::evict_deleted_session(
+            provider_id,
+            session_id,
+            &source_path.to_string_lossy(),
+            Some(&validated_source),
+        );
+    }
+    Ok(deleted)
 }
 
 fn provider_roots(provider_id: &str) -> Result<Vec<PathBuf>, String> {
@@ -379,7 +390,49 @@ mod tests {
     }
 
     #[test]
+    fn load_messages_with_roots_rejects_outside_root_and_loads_valid_session() {
+        let root = tempdir().expect("root tempdir");
+        let outside = tempdir().expect("outside tempdir");
+
+        let valid_path = root.path().join("session.jsonl");
+        std::fs::write(
+            &valid_path,
+            "{\"role\":\"user\",\"content\":\"hello\",\"ts\":1700000000}\n",
+        )
+        .expect("write valid session");
+
+        let outside_path = outside.path().join("secret.jsonl");
+        std::fs::write(
+            &outside_path,
+            "{\"role\":\"user\",\"content\":\"secret\",\"ts\":1700000000}\n",
+        )
+        .expect("write outside session");
+
+        let msgs = load_messages_with_roots("hermes", &valid_path, &[root.path().to_path_buf()])
+            .expect("valid session inside root should load");
+        assert_eq!(msgs.len(), 1);
+        assert_eq!(msgs[0].content, "hello");
+
+        let err = load_messages_with_roots("hermes", &outside_path, &[root.path().to_path_buf()])
+            .expect_err("outside path must be rejected");
+        assert!(err.contains("outside provider roots"));
+
+        #[cfg(unix)]
+        {
+            let link = root.path().join("escape.jsonl");
+            std::os::unix::fs::symlink(&outside_path, &link).expect("symlink");
+            let err = load_messages_with_roots("hermes", &link, &[root.path().to_path_buf()])
+                .expect_err("symlink escaping root must be rejected");
+            assert!(err.contains("outside provider roots"));
+        }
+    }
+
+    // The cold-scan benchmark clears the same process-wide cache.
+    static CACHE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
     fn cache_evicts_deleted_session_immediately() {
+        let _cache_guard = CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let root = tempdir().expect("root");
         let source = root.path().join("evict-test.jsonl");
         write_codex_session(&source, "evict-session-1");
@@ -402,6 +455,19 @@ mod tests {
             }),
             Some("hello".to_string()),
         );
+        assert!(cache::get_titled_file_meta("codex", &source, fp).is_some());
+
+        // An out-of-scope request must leave both disk and cache unchanged.
+        let other = tempdir().expect("other root");
+        let denied = delete_session_with_roots(
+            "codex",
+            "evict-session-1",
+            &source,
+            &[other.path().to_path_buf()],
+        )
+        .expect_err("reject deletion outside the configured roots");
+        assert!(denied.contains("outside provider roots"));
+        assert!(source.exists());
         assert!(cache::get_titled_file_meta("codex", &source, fp).is_some());
 
         let deleted = delete_session_with_roots(
@@ -438,6 +504,7 @@ mod tests {
     fn benchmark_500_sessions_warm_refresh_faster_than_cold_scan() {
         use std::time::Instant;
 
+        let _cache_guard = CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         cache::clear_all();
         let root = tempdir().expect("root");
         let sessions_dir = root.path().join("sessions");

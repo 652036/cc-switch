@@ -59,12 +59,11 @@ impl Database {
         )
         .map_err(|e| AppError::Database(e.to_string()))?;
 
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_provider_endpoints_app_provider
-             ON provider_endpoints(app_type, provider_id, added_at, url)",
-            [],
-        )
-        .map_err(|e| AppError::Database(e.to_string()))?;
+        // Startup creates tables before migrations. Legacy v0 databases gain
+        // added_at in v1 and will build the index when they reach v21.
+        if Self::has_column(conn, "provider_endpoints", "added_at")? {
+            Self::create_provider_endpoints_index(conn)?;
+        }
 
         // 3. MCP Servers 表
         conn.execute(
@@ -457,6 +456,16 @@ impl Database {
         Ok(())
     }
 
+    fn create_provider_endpoints_index(conn: &Connection) -> Result<(), AppError> {
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_provider_endpoints_app_provider
+             ON provider_endpoints(app_type, provider_id, added_at, url)",
+            [],
+        )
+        .map_err(|e| AppError::Database(e.to_string()))?;
+        Ok(())
+    }
+
     /// 应用 Schema 迁移
     pub(crate) fn apply_schema_migrations(&self) -> Result<(), AppError> {
         let conn = lock_conn!(self.conn);
@@ -589,12 +598,7 @@ impl Database {
                     }
                     20 => {
                         if Self::table_exists(conn, "provider_endpoints")? {
-                            conn.execute(
-                                "CREATE INDEX IF NOT EXISTS idx_provider_endpoints_app_provider
-                                 ON provider_endpoints(app_type, provider_id, added_at, url)",
-                                [],
-                            )
-                            .map_err(|e| AppError::Database(e.to_string()))?;
+                            Self::create_provider_endpoints_index(conn)?;
                         }
                         Self::set_user_version(conn, 21)?;
                     }
