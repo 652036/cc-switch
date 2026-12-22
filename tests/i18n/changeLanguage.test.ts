@@ -60,16 +60,28 @@ describe("i18n.changeLanguage race and rejection handling", () => {
       await started.promise;
       await i18n.changeLanguage("ja");
       expect(i18n.resolvedLanguage).toBe("ja");
-      if (outcome === "success") {
+      // Exercise the failure in i18next rather than rejecting Vitest's
+      // shared module factory while another locale is being imported.
+      const register = vi.spyOn(i18n, "addResourceBundle");
+      try {
+        if (outcome === "failure") {
+          register.mockImplementationOnce(() => {
+            throw new Error("startup locale registration failed");
+          });
+        }
         zh.resolve({ default: { app: { title: "CC Switch ZH" } } });
-      } else {
-        zh.reject(new Error("startup locale unavailable"));
-      }
-      await i18nReady;
+        await i18nReady;
 
-      expect(i18n.resolvedLanguage).toBe("ja");
-      expect(document.documentElement.lang).toBe("ja");
-      expect(document.title).toBe("CC Switch JA");
+        expect(register).toHaveBeenCalled();
+        expect(i18n.hasResourceBundle("zh", "translation")).toBe(
+          outcome === "success",
+        );
+        expect(i18n.resolvedLanguage).toBe("ja");
+        expect(document.documentElement.lang).toBe("ja");
+        expect(document.title).toBe("CC Switch JA");
+      } finally {
+        register.mockRestore();
+      }
     },
   );
 
