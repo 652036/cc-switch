@@ -119,23 +119,121 @@ fn check_system_env(keywords: &[EnvKeyword]) -> Result<Vec<EnvConflict>, String>
     Ok(conflicts)
 }
 
+/// Allowlisted user-writable Unix shell profile paths (relative to user home).
+#[cfg(not(target_os = "windows"))]
+pub(crate) const USER_SHELL_CONFIG_FILES: &[&str] = &[
+    ".bashrc",
+    ".bash_profile",
+    ".zshrc",
+    ".zprofile",
+    ".profile",
+];
+
+/// Return the allowlisted user-writable Unix shell profile paths for the current user.
+#[cfg(not(target_os = "windows"))]
+pub(crate) fn allowed_user_shell_config_paths() -> Vec<std::path::PathBuf> {
+    let home = std::env::var_os("HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(dirs::home_dir)
+        .unwrap_or_else(|| std::path::PathBuf::from("/tmp"));
+    USER_SHELL_CONFIG_FILES
+        .iter()
+        .map(|name| home.join(name))
+        .collect()
+}
+
+/// Safely parse a shell assignment value by unquoting only matching outer quote pairs
+/// and stripping trailing unquoted `# ...` comments.
+#[cfg(not(target_os = "windows"))]
+pub(crate) fn parse_shell_value(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+
+    if let Some(rest) = trimmed.strip_prefix('\'') {
+        // Parse POSIX single-quoted string, including '\'' escaped single quotes.
+        let mut out = String::new();
+        let bytes = rest.as_bytes();
+        let mut i = 0;
+        let mut closed = false;
+        while i < bytes.len() {
+            if bytes[i] == b'\'' {
+                // Check for POSIX '\'' sequence
+                if rest[i..].starts_with("'\\''") {
+                    out.push('\'');
+                    i += 4;
+                    continue;
+                }
+                closed = true;
+                break;
+            }
+            let ch = rest[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+        if closed {
+            return out;
+        }
+        // Unclosed single quote: preserve raw content without stripping inner quotes
+        return trimmed.to_string();
+    }
+
+    if let Some(rest) = trimmed.strip_prefix('"') {
+        // Parse double-quoted string up to the matching unescaped closing quote.
+        let mut out = String::new();
+        let mut chars = rest.chars();
+        let mut closed = false;
+        while let Some(ch) = chars.next() {
+            if ch == '\\' {
+                if let Some(next) = chars.next() {
+                    match next {
+                        '"' | '\\' | '$' | '`' => out.push(next),
+                        other => {
+                            out.push('\\');
+                            out.push(other);
+                        }
+                    }
+                    continue;
+                }
+                out.push('\\');
+                break;
+            }
+            if ch == '"' {
+                closed = true;
+                break;
+            }
+            out.push(ch);
+        }
+        if closed {
+            return out;
+        }
+        return trimmed.to_string();
+    }
+
+    // Unquoted value: strip inline comment preceded by whitespace (e.g. `foo # comment`).
+    let mut prev_ws = false;
+    for (idx, ch) in trimmed.char_indices() {
+        if ch == '#' && prev_ws {
+            return trimmed[..idx].trim_end().to_string();
+        }
+        prev_ws = ch.is_whitespace();
+    }
+
+    trimmed.to_string()
+}
+
 /// Check shell configuration files for environment variable exports (Unix only)
 #[cfg(not(target_os = "windows"))]
 fn check_shell_configs(keywords: &[EnvKeyword]) -> Result<Vec<EnvConflict>, String> {
     let mut conflicts = Vec::new();
 
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
-    let config_files = vec![
-        format!("{}/.bashrc", home),
-        format!("{}/.bash_profile", home),
-        format!("{}/.zshrc", home),
-        format!("{}/.zprofile", home),
-        format!("{}/.profile", home),
-        "/etc/profile".to_string(),
-        "/etc/bashrc".to_string(),
-    ];
+    let mut config_files = allowed_user_shell_config_paths();
+    config_files.push(std::path::PathBuf::from("/etc/profile"));
+    config_files.push(std::path::PathBuf::from("/etc/bashrc"));
 
     for file_path in config_files {
+        let file_path_str = file_path.to_string_lossy().to_string();
         if let Ok(content) = fs::read_to_string(&file_path) {
             // Parse lines for export statements
             for (line_num, line) in content.lines().enumerate() {
@@ -155,12 +253,9 @@ fn check_shell_configs(keywords: &[EnvKeyword]) -> Result<Vec<EnvConflict>, Stri
                         if matches_env_keyword(var_name, keywords) {
                             conflicts.push(EnvConflict {
                                 var_name: var_name.to_string(),
-                                var_value: var_value
-                                    .trim_matches('"')
-                                    .trim_matches('\'')
-                                    .to_string(),
+                                var_value: parse_shell_value(var_value),
                                 source_type: "file".to_string(),
-                                source_path: format!("{}:{}", file_path, line_num + 1),
+                                source_path: format!("{}:{}", file_path_str, line_num + 1),
                             });
                         }
                     }
@@ -231,5 +326,24 @@ mod tests {
         assert!(matches_env_keyword("anthropic_base_url", &keywords));
         assert!(!matches_env_keyword("MY_ANTHROPIC_API_KEY", &keywords));
         assert!(!matches_env_keyword("NOT_ANTHROPIC", &keywords));
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn parse_shell_value_handles_matching_quotes_and_inline_comments() {
+        assert_eq!(parse_shell_value("'sk-ant-123'"), "sk-ant-123");
+        assert_eq!(parse_shell_value("\"sk-ant-123\""), "sk-ant-123");
+        assert_eq!(parse_shell_value("'a'\\''b'"), "a'b");
+        assert_eq!(
+            parse_shell_value("'val # not comment' # trailing"),
+            "val # not comment"
+        );
+        assert_eq!(
+            parse_shell_value("\"val # not comment\" # trailing"),
+            "val # not comment"
+        );
+        assert_eq!(parse_shell_value("sk-ant-123 # comment"), "sk-ant-123");
+        assert_eq!(parse_shell_value("sk-ant#123"), "sk-ant#123");
+        assert_eq!(parse_shell_value("'\"inner\"'"), "\"inner\"");
     }
 }

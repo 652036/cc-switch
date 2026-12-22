@@ -2,7 +2,7 @@
 //!
 //! Parses ccswitch:// URLs into DeepLinkImportRequest structures.
 
-use super::utils::{validate_no_control_chars, validate_url};
+use super::utils::{validate_endpoint_urls, validate_no_control_chars, validate_url};
 use super::DeepLinkImportRequest;
 use crate::error::AppError;
 use std::collections::HashMap;
@@ -112,13 +112,7 @@ fn parse_provider_deeplink(
     }
     // Validate each endpoint (supports comma-separated multiple URLs)
     if let Some(ref ep) = endpoint {
-        validate_no_control_chars(ep, "endpoint")?;
-        for (i, url) in ep.split(',').enumerate() {
-            let trimmed = url.trim();
-            if !trimmed.is_empty() {
-                validate_url(trimmed, &format!("endpoint[{i}]"))?;
-            }
-        }
+        validate_endpoint_urls(ep)?;
     }
 
     // Extract optional fields
