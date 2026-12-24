@@ -8,7 +8,7 @@ import { useTranslation } from "react-i18next";
 import { proxyApi } from "@/lib/api/proxy";
 import {
   proxyKeys,
-  useProxyStatusQuery,
+  useProxyRunningQuery,
   useProxyTakeoverStatus,
 } from "@/lib/query/proxy";
 import { extractErrorMessage } from "@/utils/errorUtils";
@@ -23,7 +23,7 @@ export function useProxyStatus() {
 
   // 查询状态（自动轮询）
   const { data: status, isPending: isProxyStatusPending } =
-    useProxyStatusQuery();
+    useProxyRunningQuery();
 
   // 查询各应用接管状态
   const { data: takeoverStatus, isPending: isTakeoverStatusPending } =

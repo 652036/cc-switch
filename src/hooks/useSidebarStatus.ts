@@ -3,7 +3,7 @@ import { useQueries } from "@tanstack/react-query";
 import type { AppId } from "@/lib/api";
 import * as authApi from "@/lib/api/auth";
 import type { ManagedAuthProvider } from "@/lib/api/auth";
-import { useProxyStatusQuery } from "@/lib/query/proxy";
+import { useProxyRunningQuery } from "@/lib/query/proxy";
 import { proxyApi } from "@/lib/api/proxy";
 import { useSettingsQuery } from "@/lib/query";
 import { useUsageSummary } from "@/lib/query/usage";
@@ -31,7 +31,7 @@ const MANAGED_AUTH_PROVIDERS: ManagedAuthProvider[] = [
  */
 export function useSidebarStatus() {
   const { data: settings } = useSettingsQuery();
-  const { data: proxyStatus } = useProxyStatusQuery();
+  const { data: proxyStatus } = useProxyRunningQuery();
   const visibleAuthTargets = useMemo(() => {
     const { visibleSections } = resolveAuthSections({
       visibleApps: settings?.visibleApps,

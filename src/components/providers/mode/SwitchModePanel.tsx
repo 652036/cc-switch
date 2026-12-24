@@ -17,7 +17,7 @@ import {
   useAdoptCodexStackCatalog,
   useAppMode,
   useProxyStack,
-  useProxyStatusQuery,
+  useProxyRunningQuery,
   useSetProxyStackMember,
 } from "@/lib/query/proxy";
 import {
@@ -145,7 +145,7 @@ export function SwitchModePanel({
     onViewChange?.(app, view);
   }, [app, view, onViewChange]);
 
-  const { data: proxyStatus } = useProxyStatusQuery();
+  const { data: proxyStatus } = useProxyRunningQuery();
   const serviceRunning = proxyStatus?.running ?? false;
   const { data: settings } = useSettingsQuery();
   const pauseOfficialLogin = useCodexPauseOfficialLogin();

@@ -35,7 +35,7 @@ vi.mock("@/lib/api/proxy", () => ({
 }));
 
 vi.mock("@/lib/query/proxy", () => ({
-  useProxyStatusQuery: () => ({ data: { running: false } }),
+  useProxyRunningQuery: () => ({ data: { running: false } }),
 }));
 
 vi.mock("@/lib/query/usage", () => ({

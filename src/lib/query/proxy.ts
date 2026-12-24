@@ -8,6 +8,7 @@ import type {
   AppModeView,
   GlobalProxyConfig,
   AppProxyConfig,
+  ProxyStatus,
   ProxyStack,
   ProxyStackWriteError,
   ProxyTakeoverStatus,
@@ -32,15 +33,25 @@ export const proxyKeys = {
 /**
  * 获取代理服务器状态
  */
-export function useProxyStatusQuery() {
+export function useProxyStatusQuery<T = ProxyStatus>(
+  select?: (status: ProxyStatus) => T,
+) {
   return useQuery({
     queryKey: proxyKeys.status,
     queryFn: () => proxyApi.getProxyStatus(),
+    select,
     // 仅在服务运行时轮询
     refetchInterval: (query) => (query.state.data?.running ? 2000 : false),
     // 保持之前的数据，避免闪烁
     placeholderData: (previousData) => previousData,
   });
+}
+
+// 只展示启停状态的组件不必随运行时长和请求数刷新。
+const selectRunning = ({ running }: ProxyStatus) => ({ running });
+
+export function useProxyRunningQuery() {
+  return useProxyStatusQuery(selectRunning);
 }
 
 /**
