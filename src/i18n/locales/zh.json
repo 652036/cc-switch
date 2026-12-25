@@ -2756,6 +2756,7 @@
     "activateProviderDescription": "将其写入应用的实时配置，或设为当前供应商。不勾选则仅保存到 CC Switch。",
     "warning": "请确认以上信息准确无误后再导入。导入后可在供应商列表中编辑或删除。",
     "controlCharBlocked": "检测到非法换行或控制字符（{{fields}}），已阻止导入。",
+    "unsafeEnvBlocked": "检测到不允许或不安全的环境变量（{{keys}}），已阻止导入。",
     "parseError": "深链接解析失败",
     "importSuccess": "导入成功",
     "importSuccessDescription": "供应商 \"{{name}}\" 已成功导入",

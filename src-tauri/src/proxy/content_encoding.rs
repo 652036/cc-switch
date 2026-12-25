@@ -7,6 +7,12 @@
 use axum::http::header::HeaderMap;
 use std::io::Read;
 
+/// 请求体最大字节数（压缩前与解压后共用上限，与 Axum DefaultBodyLimit 保持一致）
+pub(crate) const MAX_REQUEST_BODY_BYTES: usize = 200 * 1024 * 1024;
+
+/// Content-Encoding 最大允许堆叠层数（防止多层嵌套编码放大 CPU/内存开销）
+pub(crate) const MAX_CONTENT_ENCODING_LAYERS: usize = 3;
+
 /// 把 content-encoding 值拆成有序 coding 列表（去掉 identity 与空值）。
 ///
 /// HTTP 允许堆叠编码（如 `gzip, zstd`），各 coding 以逗号分隔；亦允许重复
@@ -35,6 +41,8 @@ pub(crate) enum DecompressError {
     Io(std::io::Error),
     /// 解压输出超过 `limit` 字节即中止；此时真实输出大小未知，只会大于 limit。
     TooLarge { limit: usize },
+    /// 堆叠的 content-encoding 层数超过上限。
+    TooManyCodings { count: usize, max: usize },
 }
 
 impl std::fmt::Display for DecompressError {
@@ -42,6 +50,9 @@ impl std::fmt::Display for DecompressError {
         match self {
             Self::Io(e) => write!(f, "{e}"),
             Self::TooLarge { limit } => write!(f, "解压输出超过上限 {limit} 字节"),
+            Self::TooManyCodings { count, max } => {
+                write!(f, "content-encoding 堆叠层数过多 ({count} > {max})")
+            }
         }
     }
 }
@@ -61,6 +72,10 @@ impl From<DecompressError> for std::io::Error {
             DecompressError::TooLarge { limit } => {
                 std::io::Error::other(format!("decompressed body exceeds {limit} bytes"))
             }
+            DecompressError::TooManyCodings { count, max } => std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("too many content-encoding layers ({count} > {max})"),
+            ),
         }
     }
 }
@@ -101,9 +116,8 @@ fn decompress_single(
             let zlib = flate2::read::ZlibDecoder::new(body);
             match read_with_output_limit(zlib, max_output_bytes) {
                 Ok(decompressed) => Ok(Some(decompressed)),
+                Err(err @ DecompressError::TooLarge { .. }) => Err(err),
                 Err(zlib_err) => {
-                    // TooLarge 也要回退：raw 流被误判为 zlib 时可能在预算处截停，
-                    // 回退后若真是炸弹，raw 解码同样会触发 TooLarge。
                     log::debug!("deflate 按 zlib 解压失败（{zlib_err}），回退 raw deflate");
                     let raw = flate2::read::DeflateDecoder::new(body);
                     Ok(Some(read_with_output_limit(raw, max_output_bytes)?))
@@ -139,6 +153,12 @@ pub(crate) fn decompress_body_with_limit(
     if codings.is_empty() {
         return Ok(None);
     }
+    if codings.len() > MAX_CONTENT_ENCODING_LAYERS {
+        return Err(DecompressError::TooManyCodings {
+            count: codings.len(),
+            max: MAX_CONTENT_ENCODING_LAYERS,
+        });
+    }
     // 任一 coding 不支持就整体放弃解压、保头透传，避免半解码的脏数据。
     if !codings.iter().all(|c| is_single_supported(c)) {
         log::warn!("不支持的 content-encoding: {content_encoding}，跳过解压");
@@ -158,27 +178,20 @@ pub(crate) fn decompress_body_with_limit(
     Ok(data)
 }
 
-/// 无输出上限的 [`decompress_body_with_limit`] 版本，供请求侧等已有自身
-/// 体积约束的调用方使用。
-pub(crate) fn decompress_body(
-    content_encoding: &str,
-    body: &[u8],
-) -> Result<Option<Vec<u8>>, std::io::Error> {
-    decompress_body_with_limit(content_encoding, body, usize::MAX).map_err(Into::into)
-}
-
-/// 该 content-encoding（含堆叠，如 `gzip, zstd`）是否全部可被解压。
+/// 该 content-encoding（含堆叠，如 `gzip, zstd`）是否全部可被解压且未超出堆叠层数上限。
 ///
 /// 请求侧用它做闸门：无法解压的压缩体不能透传给 JSON 解析，需直接拒绝。
 pub(crate) fn is_supported_content_encoding(content_encoding: &str) -> bool {
     let codings = split_codings(content_encoding);
-    !codings.is_empty() && codings.iter().all(|c| is_single_supported(c))
+    !codings.is_empty()
+        && codings.len() <= MAX_CONTENT_ENCODING_LAYERS
+        && codings.iter().all(|c| is_single_supported(c))
 }
 
 /// 从 header 提取 content-encoding（合并重复头，忽略 identity 与空值）。
 ///
 /// HTTP 允许重复 content-encoding 头，语义等同逗号拼接，故用 `get_all` 合并；
-/// 返回值可能含多个逗号分隔的 coding，交由 [`decompress_body`] 反向解码。
+/// 返回值可能含多个逗号分隔的 coding，交由 [`decompress_body_with_limit`] 反向解码。
 pub(crate) fn get_content_encoding(headers: &HeaderMap) -> Option<String> {
     let combined = headers
         .get_all("content-encoding")
@@ -200,6 +213,8 @@ mod tests {
     use super::*;
     use axum::http::HeaderValue;
 
+    const TEST_DECOMPRESS_LIMIT: usize = 1024 * 1024;
+
     #[test]
     fn decompress_body_deflate_handles_zlib_wrapped_per_rfc9110() {
         // RFC 9110 规范的 deflate = zlib 包裹格式（合规来源发的就是这个）
@@ -209,7 +224,10 @@ mod tests {
         std::io::Write::write_all(&mut encoder, payload).unwrap();
         let compressed = encoder.finish().unwrap();
 
-        let decompressed = decompress_body("deflate", &compressed).unwrap().unwrap();
+        let decompressed =
+            decompress_body_with_limit("deflate", &compressed, TEST_DECOMPRESS_LIMIT)
+                .unwrap()
+                .unwrap();
         assert_eq!(decompressed, payload);
     }
 
@@ -222,7 +240,10 @@ mod tests {
         std::io::Write::write_all(&mut encoder, payload).unwrap();
         let compressed = encoder.finish().unwrap();
 
-        let decompressed = decompress_body("deflate", &compressed).unwrap().unwrap();
+        let decompressed =
+            decompress_body_with_limit("deflate", &compressed, TEST_DECOMPRESS_LIMIT)
+                .unwrap()
+                .unwrap();
         assert_eq!(decompressed, payload);
     }
 
@@ -231,7 +252,9 @@ mod tests {
         // Codex 登录态发的就是 zstd 压缩请求体
         let payload = br#"{"hello":"world","n":42}"#;
         let compressed = zstd::stream::encode_all(std::io::Cursor::new(&payload[..]), 0).unwrap();
-        let decompressed = decompress_body("zstd", &compressed).unwrap().unwrap();
+        let decompressed = decompress_body_with_limit("zstd", &compressed, TEST_DECOMPRESS_LIMIT)
+            .unwrap()
+            .unwrap();
         assert_eq!(decompressed, payload);
     }
 
@@ -244,14 +267,19 @@ mod tests {
         let gzipped = gz.finish().unwrap();
         let stacked = zstd::stream::encode_all(std::io::Cursor::new(&gzipped[..]), 0).unwrap();
 
-        let decompressed = decompress_body("gzip, zstd", &stacked).unwrap().unwrap();
+        let decompressed =
+            decompress_body_with_limit("gzip, zstd", &stacked, TEST_DECOMPRESS_LIMIT)
+                .unwrap()
+                .unwrap();
         assert_eq!(decompressed, payload);
     }
 
     #[test]
     fn decompress_body_stacked_with_unsupported_returns_none() {
         // 堆叠里只要有一个不支持，就整体保头透传
-        let result = decompress_body("snappy, zstd", b"\x00\x01\x02\x03").unwrap();
+        let result =
+            decompress_body_with_limit("snappy, zstd", b"\x00\x01\x02\x03", TEST_DECOMPRESS_LIMIT)
+                .unwrap();
         assert!(result.is_none());
     }
 
@@ -259,8 +287,34 @@ mod tests {
     fn decompress_body_unknown_encoding_returns_none_to_keep_headers() {
         // 未知编码必须返回 None（而非伪装成"已解码"），否则 content-encoding
         // 头被剥掉，下游诊断会把压缩字节误报成明文
-        let result = decompress_body("snappy", b"\x00\x01\x02\x03").unwrap();
+        let result =
+            decompress_body_with_limit("snappy", b"\x00\x01\x02\x03", TEST_DECOMPRESS_LIMIT)
+                .unwrap();
         assert!(result.is_none());
+    }
+
+    #[test]
+    fn decompress_body_with_limit_rejects_excessive_stacked_codings() {
+        let payload = br#"{"ok":true}"#;
+        let compressed = gzip_compress(payload);
+
+        let result = decompress_body_with_limit(
+            "gzip, gzip, gzip, gzip",
+            &compressed,
+            TEST_DECOMPRESS_LIMIT,
+        );
+        assert!(
+            matches!(
+                result,
+                Err(DecompressError::TooManyCodings {
+                    count: 4,
+                    max: MAX_CONTENT_ENCODING_LAYERS
+                })
+            ),
+            "expected TooManyCodings, got {result:?}"
+        );
+        assert!(!is_supported_content_encoding("gzip, gzip, gzip, gzip"));
+        assert!(is_supported_content_encoding("gzip, deflate, zstd"));
     }
 
     /// 生成确定性伪随机字节（LCG），避免测试引入 rand 依赖。

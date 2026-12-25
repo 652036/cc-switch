@@ -2756,6 +2756,7 @@
     "activateProviderDescription": "アプリのライブ設定へ書き込むか、現在のプロバイダーに設定します。未選択の場合は CC Switch にのみ保存します。",
     "warning": "インポート前に内容を確認してください。後から一覧で編集・削除できます。",
     "controlCharBlocked": "不正な改行または制御文字が検出されたため（{{fields}}）、インポートをブロックしました。",
+    "unsafeEnvBlocked": "許可されていない、または危険な環境変数が検出されたため（{{keys}}）、インポートをブロックしました。",
     "parseError": "ディープリンクの解析に失敗しました",
     "importSuccess": "インポート成功",
     "importSuccessDescription": "プロバイダー「{{name}}」をインポートしました",

@@ -44,3 +44,4 @@ pub use opencode::{
     import_from_opencode, project_servers_to_opencode, remove_server_from_opencode,
     sync_single_server_to_opencode,
 };
+pub use validation::validate_server_spec;
