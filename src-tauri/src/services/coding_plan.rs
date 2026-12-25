@@ -27,6 +27,21 @@ enum CodingPlanProvider {
     OpencodeGo,
 }
 
+const ZENMUX_ALLOWED_HOSTS: &[&str] =
+    &["zenmux.ai", "api.zenmux.ai", "zenmux.com", "api.zenmux.com"];
+
+fn validate_zenmux_url(base_url: &str) -> Result<url::Url, String> {
+    let parsed = url::Url::parse(base_url).map_err(|_| {
+        "Invalid ZenMux URL: HTTPS on an official ZenMux host (port 443) is required".to_string()
+    })?;
+    crate::proxy::http_client::validate_https_allowlist_url(&parsed, ZENMUX_ALLOWED_HOSTS)
+        .map_err(|_| {
+            "Invalid ZenMux URL: HTTPS on an official ZenMux host (port 443) is required"
+                .to_string()
+        })?;
+    Ok(parsed)
+}
+
 fn detect_provider(base_url: &str) -> Option<CodingPlanProvider> {
     let url = base_url.to_lowercase();
     if url.contains("api.kimi.com/coding") {
@@ -39,7 +54,7 @@ fn detect_provider(base_url: &str) -> Option<CodingPlanProvider> {
         Some(CodingPlanProvider::MiniMaxCn)
     } else if url.contains("api.minimax.io") {
         Some(CodingPlanProvider::MiniMaxEn)
-    } else if url.contains("zenmux") {
+    } else if validate_zenmux_url(base_url).is_ok() {
         Some(CodingPlanProvider::ZenMux)
     } else if url.contains("opencode.ai/zen/go") {
         // 同时覆盖 /zen/go 与 /zen/go/v1 两档 base；Zen 按量版（/zen/v1）
@@ -506,8 +521,26 @@ async fn query_minimax(api_key: &str, is_cn: bool) -> Result<SubscriptionQuota, 
 // ── ZenMux ──────────────────────────────────────────────────
 
 async fn query_zenmux(base_url: &str, api_key: &str) -> Result<SubscriptionQuota, String> {
-    let client = crate::proxy::http_client::get();
+    let parsed = match validate_zenmux_url(base_url) {
+        Ok(url) => url,
+        Err(msg) => return Ok(make_error(msg)),
+    };
+    let client = crate::proxy::http_client::build_client_with_https_allowlist(ZENMUX_ALLOWED_HOSTS)
+        .map_err(|e| format!("Failed to build HTTP client: {e}"))?;
+    query_zenmux_with_client(&client, parsed.as_str(), api_key).await
+}
 
+#[cfg(test)]
+async fn query_zenmux_at(base_url: &str, api_key: &str) -> Result<SubscriptionQuota, String> {
+    let client = crate::proxy::http_client::get();
+    query_zenmux_with_client(&client, base_url, api_key).await
+}
+
+async fn query_zenmux_with_client(
+    client: &reqwest::Client,
+    base_url: &str,
+    api_key: &str,
+) -> Result<SubscriptionQuota, String> {
     let resp = client
         .get(base_url)
         .header("Authorization", format!("Bearer {api_key}"))
@@ -536,8 +569,7 @@ async fn query_zenmux(base_url: &str, api_key: &str) -> Result<SubscriptionQuota
     }
 
     if !status.is_success() {
-        let body = resp.text().await.unwrap_or_default();
-        return Ok(make_error(format!("API error (HTTP {status}): {body}")));
+        return Ok(make_error(format!("API error (HTTP {status})")));
     }
 
     // 先 bytes() 再解析：读体失败（超时/连接中断）是瞬时 → Err；拿到完整响应体
@@ -2173,7 +2205,7 @@ mod tests {
     // balance / subscription 服务与本文件共用同一折叠模式，这里的用例同时充当
     // 三个服务的语义回归锚。
 
-    use super::get_coding_plan_quota;
+    use super::{get_coding_plan_quota, query_zenmux, query_zenmux_at};
     use crate::services::subscription::CredentialStatus;
     use std::io::{Read, Write};
 
@@ -2220,16 +2252,7 @@ mod tests {
         let port = listener.local_addr().expect("local addr").port();
         drop(listener);
 
-        let result = get_coding_plan_quota(
-            &format!("http://127.0.0.1:{port}/zenmux"),
-            "k",
-            None,
-            None,
-            None,
-            None,
-            None,
-        )
-        .await;
+        let result = query_zenmux_at(&format!("http://127.0.0.1:{port}/zenmux"), "k").await;
         let err = result.expect_err("send 失败必须走 Err 通道（瞬时，前端 reject 后重试）");
         assert!(err.contains("Network error"), "err={err}");
     }
@@ -2239,7 +2262,7 @@ mod tests {
         ensure_no_proxy_for_loopback();
         let (base_url, handle) = spawn_once_server(None);
 
-        let result = get_coding_plan_quota(&base_url, "k", None, None, None, None, None).await;
+        let result = query_zenmux_at(&base_url, "k").await;
         let err = result.expect_err("响应前连接中断必须走 Err 通道（瞬时）");
         assert!(err.contains("Network error"), "err={err}");
         handle.join().expect("server thread");
@@ -2256,7 +2279,7 @@ mod tests {
                 .to_string(),
         ));
 
-        let result = get_coding_plan_quota(&base_url, "k", None, None, None, None, None).await;
+        let result = query_zenmux_at(&base_url, "k").await;
         let err = result.expect_err("读体中断必须走 Err 通道（瞬时，前端 reject 后重试）");
         assert!(err.contains("Failed to read response"), "err={err}");
         handle.join().expect("server thread");
@@ -2267,7 +2290,7 @@ mod tests {
         ensure_no_proxy_for_loopback();
         let (base_url, handle) = spawn_once_server(Some(http_response("401 Unauthorized", "{}")));
 
-        let quota = get_coding_plan_quota(&base_url, "k", None, None, None, None, None)
+        let quota = query_zenmux_at(&base_url, "k")
             .await
             .expect("鉴权失败是确定性失败，必须保持 Ok(success:false) 展示文案");
         assert!(!quota.success);
@@ -2280,10 +2303,12 @@ mod tests {
     #[tokio::test]
     async fn deterministic_http_429_stays_ok_with_status_in_error() {
         ensure_no_proxy_for_loopback();
-        let (base_url, handle) =
-            spawn_once_server(Some(http_response("429 Too Many Requests", "slow down")));
+        let (base_url, handle) = spawn_once_server(Some(http_response(
+            "429 Too Many Requests",
+            "secret-backend-body-must-not-reflect",
+        )));
 
-        let quota = get_coding_plan_quota(&base_url, "k", None, None, None, None, None)
+        let quota = query_zenmux_at(&base_url, "k")
             .await
             .expect("非 2xx 保持 Ok(success:false)，状态码留在文案里交前端分类");
         assert!(!quota.success);
@@ -2291,6 +2316,10 @@ mod tests {
         // 文案格式是跨层契约，勿改。
         let err = quota.error.expect("应有错误文案");
         assert!(err.contains("HTTP 429"), "err={err}");
+        assert!(
+            !err.contains("secret-backend-body-must-not-reflect"),
+            "non-2xx raw response body must not be reflected: err={err}"
+        );
         handle.join().expect("server thread");
     }
 
@@ -2300,13 +2329,52 @@ mod tests {
         // 完整读到响应体但不是 JSON → is_decode → 确定性解析失败
         let (base_url, handle) = spawn_once_server(Some(http_response("200 OK", "not-json")));
 
-        let quota = get_coding_plan_quota(&base_url, "k", None, None, None, None, None)
+        let quota = query_zenmux_at(&base_url, "k")
             .await
             .expect("完整但非法的响应体是确定性失败，必须保持 Ok(success:false)");
         assert!(!quota.success);
         let err = quota.error.expect("应有错误文案");
         assert!(err.contains("Failed to parse response"), "err={err}");
         handle.join().expect("server thread");
+    }
+
+    #[tokio::test]
+    async fn zenmux_ssrf_and_spoofed_urls_are_rejected_without_connecting() {
+        for bad_url in [
+            "http://127.0.0.1/zenmux",
+            "http://169.254.169.254/?zenmux",
+            "https://evil.example/zenmux",
+            "https://zenmux.ai.evil.com/v1",
+            "http://api.zenmux.ai/v1",
+            "https://api.zenmux.ai:8443/v1",
+        ] {
+            assert!(
+                detect_provider(bad_url).is_none(),
+                "detect_provider must reject {bad_url}"
+            );
+
+            let quota = get_coding_plan_quota(bad_url, "secret-key", None, None, None, None, None)
+                .await
+                .expect("rejected URL should return deterministic Ok(success:false)");
+            assert!(!quota.success, "should fail for {bad_url}");
+
+            let direct = query_zenmux(bad_url, "secret-key")
+                .await
+                .expect("query_zenmux should reject invalid URL without network error");
+            assert!(!direct.success, "query_zenmux should fail for {bad_url}");
+        }
+
+        for good_url in [
+            "https://zenmux.ai/v1",
+            "https://api.zenmux.ai/v1/usage",
+            "https://zenmux.com/v1",
+            "https://api.zenmux.com/v1/usage",
+        ] {
+            assert!(
+                matches!(detect_provider(good_url), Some(CodingPlanProvider::ZenMux)),
+                "detect_provider should accept {good_url}"
+            );
+        }
     }
 
     // ── 智谱团队套餐（Team Plan）──

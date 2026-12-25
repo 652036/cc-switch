@@ -9,7 +9,10 @@
 
 use super::usage::metadata::UsageMetadata;
 use super::{
-    content_encoding::{decompress_body, get_content_encoding, is_supported_content_encoding},
+    content_encoding::{
+        decompress_body_with_limit, get_content_encoding, is_supported_content_encoding,
+        DecompressError, MAX_REQUEST_BODY_BYTES,
+    },
     error_mapper::{get_error_message, map_proxy_error_to_status},
     forwarder::ActiveConnectionGuard,
     handler_config::{
@@ -742,6 +745,14 @@ fn decode_codex_request_body(
     headers: &mut axum::http::HeaderMap,
     body_bytes: Bytes,
 ) -> Result<Bytes, ProxyError> {
+    decode_codex_request_body_with_limit(headers, body_bytes, MAX_REQUEST_BODY_BYTES)
+}
+
+fn decode_codex_request_body_with_limit(
+    headers: &mut axum::http::HeaderMap,
+    body_bytes: Bytes,
+    max_bytes: usize,
+) -> Result<Bytes, ProxyError> {
     let Some(encoding) = get_content_encoding(headers) else {
         return Ok(body_bytes);
     };
@@ -753,7 +764,7 @@ fn decode_codex_request_body(
     }
 
     log::debug!("[Codex] 解压请求体: content-encoding={encoding}");
-    let decompressed = match decompress_body(&encoding, &body_bytes) {
+    let decompressed = match decompress_body_with_limit(&encoding, &body_bytes, max_bytes) {
         Ok(Some(decompressed)) => decompressed,
         // is_supported_content_encoding 已确保编码受支持，正常不会返回 None；
         // 防御性兜底：宁可报错，也不能把压缩字节当 JSON 透传下去。
@@ -762,7 +773,17 @@ fn decode_codex_request_body(
                 "Unsupported request content-encoding: {encoding}"
             )));
         }
-        Err(e) => {
+        Err(DecompressError::TooLarge { limit }) => {
+            log::warn!("[Codex] 请求体解压后超过大小上限 ({encoding}, limit={limit})");
+            return Err(ProxyError::RequestBodyTooLarge(limit));
+        }
+        Err(DecompressError::TooManyCodings { count, max }) => {
+            log::warn!("[Codex] 请求体 content-encoding 堆叠层数过多 ({count} > {max})");
+            return Err(ProxyError::InvalidRequest(format!(
+                "Too many request content-encoding layers ({count} > {max})"
+            )));
+        }
+        Err(DecompressError::Io(e)) => {
             log::warn!("[Codex] 请求体解压失败 ({encoding}): {e}");
             return Err(ProxyError::InvalidRequest(format!(
                 "Failed to decompress request body ({encoding}): {e}"
@@ -2060,6 +2081,7 @@ fn codex_proxy_error_code(error: &ProxyError) -> &'static str {
         | ProxyError::BindFailed(_)
         | ProxyError::StopTimeout
         | ProxyError::StopFailed(_)
+        | ProxyError::RequestBodyTooLarge(_)
         | ProxyError::ResponseBodyTooLarge(_) => "cc_switch_proxy_error",
     }
 }
@@ -3795,5 +3817,94 @@ data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"message\"}}\n
             &duplicate
         )
         .is_err());
+    }
+
+    #[test]
+    fn decode_codex_request_body_rejects_oversized_compressed_payloads_with_413() {
+        use axum::response::IntoResponse;
+
+        const TEST_LIMIT: usize = 64 * 1024;
+        let oversized = vec![b'a'; 512 * 1024];
+
+        // zstd
+        let zstd_bytes =
+            zstd::stream::encode_all(std::io::Cursor::new(&oversized[..]), 0).expect("zstd");
+        assert!(zstd_bytes.len() < TEST_LIMIT);
+
+        // gzip
+        let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        std::io::Write::write_all(&mut gz, &oversized).expect("gzip write");
+        let gzip_bytes = gz.finish().expect("gzip finish");
+        assert!(gzip_bytes.len() < TEST_LIMIT);
+
+        // deflate (zlib)
+        let mut zlib = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        std::io::Write::write_all(&mut zlib, &oversized).expect("zlib write");
+        let deflate_bytes = zlib.finish().expect("zlib finish");
+        assert!(deflate_bytes.len() < TEST_LIMIT);
+
+        // brotli
+        let mut br_bytes = Vec::new();
+        {
+            let mut writer = brotli::CompressorWriter::new(&mut br_bytes, 4096, 5, 22);
+            std::io::Write::write_all(&mut writer, &oversized).expect("br write");
+        }
+        assert!(br_bytes.len() < TEST_LIMIT);
+
+        // stacked gzip, zstd
+        let stacked_bytes =
+            zstd::stream::encode_all(std::io::Cursor::new(&gzip_bytes[..]), 0).expect("stacked");
+
+        for (encoding, payload) in [
+            ("zstd", zstd_bytes),
+            ("gzip", gzip_bytes),
+            ("deflate", deflate_bytes),
+            ("br", br_bytes),
+            ("gzip, zstd", stacked_bytes),
+        ] {
+            let mut headers = axum::http::HeaderMap::new();
+            headers.insert(
+                axum::http::header::CONTENT_ENCODING,
+                encoding.parse().expect("header"),
+            );
+            let err = super::decode_codex_request_body_with_limit(
+                &mut headers,
+                Bytes::from(payload),
+                TEST_LIMIT,
+            )
+            .expect_err(&format!("expected 413 error for {encoding}"));
+            assert!(
+                matches!(err, ProxyError::RequestBodyTooLarge(TEST_LIMIT)),
+                "expected RequestBodyTooLarge({TEST_LIMIT}) for {encoding}, got {err:?}"
+            );
+            let response = err.into_response();
+            assert_eq!(
+                response.status(),
+                axum::http::StatusCode::PAYLOAD_TOO_LARGE,
+                "expected HTTP 413 for {encoding}"
+            );
+        }
+    }
+
+    #[test]
+    fn decode_codex_request_body_rejects_excessive_coding_depth_with_400() {
+        use axum::response::IntoResponse;
+
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(
+            axum::http::header::CONTENT_ENCODING,
+            "gzip, gzip, gzip, gzip".parse().expect("header"),
+        );
+        let err = super::decode_codex_request_body_with_limit(
+            &mut headers,
+            Bytes::from_static(b"ignored"),
+            64 * 1024,
+        )
+        .expect_err("excessive coding depth must be rejected");
+        assert!(matches!(err, ProxyError::InvalidRequest(_)));
+        assert_eq!(
+            err.into_response().status(),
+            axum::http::StatusCode::BAD_REQUEST
+        );
     }
 }
