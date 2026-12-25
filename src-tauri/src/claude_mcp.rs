@@ -198,6 +198,7 @@ pub fn upsert_mcp_server(id: &str, spec: Value) -> Result<bool, AppError> {
     if id.trim().is_empty() {
         return Err(AppError::InvalidInput("MCP 服务器 ID 不能为空".into()));
     }
+    crate::mcp::validate_server_spec(&spec)?;
     // 基础字段校验（尽量宽松）
     if !spec.is_object() {
         return Err(AppError::McpValidation(
