@@ -75,12 +75,35 @@ export const CODING_PLAN_PROVIDERS: readonly CodingPlanProviderEntry[] = [
   },
 ] as const;
 
+const ZENMUX_ALLOWED_HOSTS = new Set([
+  "zenmux.ai",
+  "api.zenmux.ai",
+  "zenmux.com",
+  "api.zenmux.com",
+]);
+
+function isAllowedZenMuxUrl(baseUrl: string): boolean {
+  try {
+    const parsed = new URL(baseUrl);
+    if (parsed.protocol !== "https:") return false;
+    if (parsed.port !== "" && parsed.port !== "443") return false;
+    const host = parsed.hostname.toLowerCase();
+    return ZENMUX_ALLOWED_HOSTS.has(host);
+  } catch {
+    return false;
+  }
+}
+
 /** 根据 Base URL 自动检测 Coding Plan 供应商；未命中返回 null */
 export function detectCodingPlanProvider(
   baseUrl: string | undefined | null,
 ): CodingPlanProviderEntry["id"] | null {
   if (!baseUrl) return null;
   for (const cp of CODING_PLAN_PROVIDERS) {
+    if (cp.id === "zenmux") {
+      if (isAllowedZenMuxUrl(baseUrl)) return cp.id;
+      continue;
+    }
     if (cp.pattern.test(baseUrl)) return cp.id;
   }
   return null;

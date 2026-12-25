@@ -402,13 +402,7 @@ async fn send_http_request(
     })?;
 
     let status = resp.status();
-    let text = resp.text().await.map_err(|e| {
-        AppError::localized(
-            "usage_script.read_response_failed",
-            format!("读取响应失败: {e}"),
-            format!("Failed to read response: {e}"),
-        )
-    })?;
+    let text = read_response_text_with_limit(resp, MAX_USAGE_RESPONSE_BYTES).await?;
 
     if !status.is_success() {
         let preview = if text.len() > 200 {
@@ -428,6 +422,43 @@ async fn send_http_request(
     }
 
     Ok(text)
+}
+
+const MAX_USAGE_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+
+fn response_too_large_error(max_bytes: usize) -> AppError {
+    AppError::localized(
+        "usage_script.response_too_large",
+        format!("响应体超过大小限制（最大 {max_bytes} 字节）"),
+        format!("Response body exceeds size limit (max {max_bytes} bytes)"),
+    )
+}
+
+async fn read_response_text_with_limit(
+    mut resp: reqwest::Response,
+    max_bytes: usize,
+) -> Result<String, AppError> {
+    if let Some(content_length) = resp.content_length() {
+        if content_length > max_bytes as u64 {
+            return Err(response_too_large_error(max_bytes));
+        }
+    }
+
+    let mut body = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(|e| {
+        AppError::localized(
+            "usage_script.read_response_failed",
+            format!("读取响应失败: {e}"),
+            format!("Failed to read response: {e}"),
+        )
+    })? {
+        if body.len().saturating_add(chunk.len()) > max_bytes {
+            return Err(response_too_large_error(max_bytes));
+        }
+        body.extend_from_slice(&chunk);
+    }
+
+    Ok(String::from_utf8_lossy(&body).into_owned())
 }
 
 fn is_same_redirect_origin(initial: Option<&Url>, destination: &Url) -> bool {
@@ -1642,5 +1673,171 @@ line2-{{baseUrl}}"#;
 
         proxy_handle.abort();
         local_handle.abort();
+    }
+
+    #[tokio::test]
+    async fn read_response_text_with_limit_enforces_exact_content_length_chunked_and_non_2xx() {
+        use axum::{
+            body::Body,
+            http::{header, StatusCode},
+            response::Response,
+            routing::get,
+            Router,
+        };
+        use futures::stream;
+
+        const TEST_LIMIT: usize = 64;
+
+        let app = Router::new()
+            .route("/exact", get(|| async { "a".repeat(TEST_LIMIT) }))
+            .route(
+                "/too-large-cl",
+                get(|| async { "b".repeat(TEST_LIMIT + 1) }),
+            )
+            .route(
+                "/too-large-chunked",
+                get(|| async {
+                    let chunks: Vec<Result<bytes::Bytes, std::io::Error>> = vec![
+                        Ok(bytes::Bytes::from(vec![b'c'; 40])),
+                        Ok(bytes::Bytes::from(vec![b'c'; 40])),
+                    ];
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .body(Body::from_stream(stream::iter(chunks)))
+                        .unwrap()
+                }),
+            )
+            .route(
+                "/too-large-500",
+                get(|| async {
+                    Response::builder()
+                        .status(StatusCode::INTERNAL_SERVER_ERROR)
+                        .header(header::CONTENT_TYPE, "text/plain")
+                        .body(Body::from("e".repeat(TEST_LIMIT + 10)))
+                        .unwrap()
+                }),
+            );
+
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("bind test server");
+        let addr = listener.local_addr().expect("local addr");
+        let server_handle = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .expect("client");
+        let base = format!("http://{addr}");
+
+        // 1. Exact limit succeeds
+        let resp = client.get(format!("{base}/exact")).send().await.unwrap();
+        let text = read_response_text_with_limit(resp, TEST_LIMIT)
+            .await
+            .expect("exact limit should succeed");
+        assert_eq!(text.len(), TEST_LIMIT);
+
+        // 2. Rejected up front via Content-Length
+        let resp = client
+            .get(format!("{base}/too-large-cl"))
+            .send()
+            .await
+            .unwrap();
+        let err = read_response_text_with_limit(resp, TEST_LIMIT)
+            .await
+            .expect_err("Content-Length over limit must fail");
+        assert!(
+            matches!(
+                err,
+                AppError::Localized {
+                    key: "usage_script.response_too_large",
+                    ..
+                }
+            ),
+            "expected usage_script.response_too_large, got {err:?}"
+        );
+
+        // 3. Chunked response without Content-Length exceeding limit
+        let resp = client
+            .get(format!("{base}/too-large-chunked"))
+            .send()
+            .await
+            .unwrap();
+        assert!(resp.content_length().is_none());
+        let err = read_response_text_with_limit(resp, TEST_LIMIT)
+            .await
+            .expect_err("chunked overflow must fail");
+        assert!(
+            matches!(
+                err,
+                AppError::Localized {
+                    key: "usage_script.response_too_large",
+                    ..
+                }
+            ),
+            "expected usage_script.response_too_large, got {err:?}"
+        );
+
+        // 4. Oversized non-2xx response is also bounded
+        let resp = client
+            .get(format!("{base}/too-large-500"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let err = read_response_text_with_limit(resp, TEST_LIMIT)
+            .await
+            .expect_err("oversized non-2xx must fail");
+        assert!(
+            matches!(
+                err,
+                AppError::Localized {
+                    key: "usage_script.response_too_large",
+                    ..
+                }
+            ),
+            "expected usage_script.response_too_large, got {err:?}"
+        );
+
+        server_handle.abort();
+    }
+
+    #[tokio::test]
+    async fn execute_and_format_folds_response_too_large_as_non_retriable() {
+        use axum::{routing::get, Router};
+
+        let oversized_body = "x".repeat(MAX_USAGE_RESPONSE_BYTES + 1);
+        let app = Router::new().route(
+            "/huge",
+            get(move || {
+                let body = oversized_body.clone();
+                async move { body }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let server_handle = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+
+        let base_url = format!("http://{addr}");
+        let script = r#"({
+            request: { url: "{{baseUrl}}/huge", method: "GET" },
+            extractor: function(response) { return { isValid: true }; }
+        })"#;
+
+        let result = crate::services::provider::usage::execute_and_format_usage_result(
+            script, "sk-test", &base_url, 5, None, None, None, true,
+        )
+        .await
+        .expect("response_too_large must fold into Ok(UsageResult { success: false })");
+        assert!(!result.success);
+        assert!(result.error.is_some());
+
+        server_handle.abort();
     }
 }
