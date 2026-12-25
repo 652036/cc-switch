@@ -80,8 +80,19 @@ struct GrokUsageEvent {
     per_model: Vec<(String, GrokCounters)>,
 }
 
+const GROK_INSERT_BATCH_SIZE: usize = 1000;
+
 /// 同步 Grok Build 使用数据（从 updates.jsonl 会话日志）
+#[allow(dead_code)]
 pub fn sync_grokbuild_usage(db: &Database) -> Result<SessionSyncResult, AppError> {
+    let cursors = crate::services::session_usage::load_sync_cursors(db)?;
+    sync_grokbuild_usage_with_cursors(db, &cursors)
+}
+
+pub(crate) fn sync_grokbuild_usage_with_cursors(
+    db: &Database,
+    cursors: &std::collections::HashMap<String, crate::services::session_usage::SyncCursor>,
+) -> Result<SessionSyncResult, AppError> {
     let files = collect_grok_updates_files();
 
     let mut result = SessionSyncResult {
@@ -89,10 +100,13 @@ pub fn sync_grokbuild_usage(db: &Database) -> Result<SessionSyncResult, AppError
         ..Default::default()
     };
 
-    let cursors = crate::services::session_usage::load_sync_cursors(db)?;
+    let mut pricing_cache: std::collections::HashMap<
+        String,
+        Option<crate::proxy::usage::calculator::ModelPricing>,
+    > = std::collections::HashMap::new();
 
     for file_path in &files {
-        match sync_single_grok_file(db, file_path, &cursors) {
+        match sync_single_grok_file_with_pricing(db, file_path, cursors, &mut pricing_cache) {
             Ok(file_result) => result.merge(file_result),
             Err(e) => {
                 let msg = format!("Grok Build 会话文件解析失败 {}: {e}", file_path.display());
@@ -164,10 +178,24 @@ fn collect_files_named(root: &Path, name: &str, files: &mut Vec<PathBuf>, depth:
 }
 
 /// 同步单个 updates.jsonl 文件。游标来自调用方批量预取。
+#[cfg(test)]
 fn sync_single_grok_file(
     db: &Database,
     file_path: &Path,
     cursors: &std::collections::HashMap<String, crate::services::session_usage::SyncCursor>,
+) -> Result<SessionSyncResult, AppError> {
+    let mut pricing_cache = std::collections::HashMap::new();
+    sync_single_grok_file_with_pricing(db, file_path, cursors, &mut pricing_cache)
+}
+
+fn sync_single_grok_file_with_pricing(
+    db: &Database,
+    file_path: &Path,
+    cursors: &std::collections::HashMap<String, crate::services::session_usage::SyncCursor>,
+    pricing_cache: &mut std::collections::HashMap<
+        String,
+        Option<crate::proxy::usage::calculator::ModelPricing>,
+    >,
 ) -> Result<SessionSyncResult, AppError> {
     let file_path_str = file_path.to_string_lossy().to_string();
 
@@ -222,6 +250,98 @@ fn sync_single_grok_file(
         0
     };
     let mut complete = true;
+    let mut pending_events: Vec<(usize, GrokUsageEvent)> = Vec::new();
+    let mut pending_turns: usize = 0;
+
+    let flush_batch = |events_batch: &mut Vec<(usize, GrokUsageEvent)>,
+                       turns_count: &mut usize,
+                       commit_cursor: Option<(&str, i64, i64, i64, i64)>,
+                       complete_flag: &mut bool,
+                       result_acc: &mut SessionSyncResult,
+                       pricing_cache: &mut std::collections::HashMap<
+        String,
+        Option<crate::proxy::usage::calculator::ModelPricing>,
+    >|
+     -> Result<(), AppError> {
+        let conn = lock_conn!(db.conn);
+        let tx = conn
+            .unchecked_transaction()
+            .map_err(|e| AppError::Database(format!("开启 Grok 会话写入事务失败: {e}")))?;
+
+        let mut batch_imported = 0u32;
+        let mut batch_skipped = 0u32;
+        let mut deferred_warns: Vec<String> = Vec::new();
+
+        for (idx, event) in events_batch.iter() {
+            // 接管守卫按事件时刻判定一次，整条事件的所有模型行同进退；
+            // 被守卫跳过的 token 已由代理行记账，跳过即终态（同步状态照常
+            // 推进）。已知局限：守卫无 session 维度，见 usage_stats.rs 注释。
+            let takeover_active = has_recent_grokbuild_proxy_activity(&tx, event.created_at)?;
+
+            for (model, turn) in &event.per_model {
+                if turn.is_zero() {
+                    continue;
+                }
+                if takeover_active {
+                    batch_skipped += 1;
+                    continue;
+                }
+
+                let turn_key = if event.prompt_id.is_empty() {
+                    format!("idx{idx}")
+                } else {
+                    event.prompt_id.clone()
+                };
+                let request_id = format!("grok_session:{session_id}:{turn_key}:{model}");
+                match insert_grok_session_entry_on_conn(
+                    &tx,
+                    &request_id,
+                    turn,
+                    event.cost_is_partial || turn.cost_partial,
+                    model,
+                    &session_id,
+                    event.created_at,
+                    pricing_cache,
+                ) {
+                    Ok((true, warn_msg)) => {
+                        batch_imported += 1;
+                        if let Some(msg) = warn_msg {
+                            deferred_warns.push(msg);
+                        }
+                    }
+                    Ok((false, _)) => batch_skipped += 1,
+                    Err(e) => {
+                        log::warn!("[GROK-SYNC] 插入失败 ({request_id}): {e}");
+                        batch_skipped += 1;
+                        *complete_flag = false;
+                    }
+                }
+            }
+        }
+
+        if let Some((path_str, modified, count, byte_offset, tail_fp)) = commit_cursor {
+            if *complete_flag {
+                update_sync_state_on_conn(&tx, path_str, modified, count)?;
+                tx.execute(
+                    "UPDATE session_log_sync SET last_byte_offset=?2, last_tail_fingerprint=?3 WHERE file_path=?1",
+                    rusqlite::params![path_str, byte_offset, tail_fp],
+                )?;
+            }
+        }
+
+        tx.commit()
+            .map_err(|e| AppError::Database(format!("提交 Grok 会话写入事务失败: {e}")))?;
+
+        for msg in deferred_warns {
+            log::warn!("[GROK-SYNC] {msg}");
+        }
+        result_acc.imported += batch_imported;
+        result_acc.skipped += batch_skipped;
+        events_batch.clear();
+        *turns_count = 0;
+        Ok(())
+    };
+
     while let Some((line, terminated)) = read_grok_line(&mut reader)
         .map_err(|e| AppError::Config(format!("读取 Grok 日志失败: {e}")))?
     {
@@ -243,10 +363,11 @@ fn sync_single_grok_file(
         if !line.contains("\"usage\"") {
             continue;
         }
-        let events = parse_grok_usage_events(line);
-        let Some(event) = events.first() else {
+        let mut events = parse_grok_usage_events(line);
+        if events.is_empty() {
             continue;
-        };
+        }
+        let event = events.remove(0);
         let idx = event_count;
         event_count += 1;
         // Initialize the size cursor of a legacy file without recreating
@@ -259,71 +380,54 @@ fn sync_single_grok_file(
             continue;
         }
 
-        // 接管守卫按事件时刻判定一次，整条事件的所有模型行同进退；
-        // 被守卫跳过的 token 已由代理行记账，跳过即终态（同步状态照常
-        // 推进）。已知局限：守卫无 session 维度，见 usage_stats.rs 注释。
-        let takeover_active = {
-            let conn = lock_conn!(db.conn);
-            has_recent_grokbuild_proxy_activity(&conn, event.created_at)?
-        };
-
-        for (model, turn) in &event.per_model {
-            if turn.is_zero() {
-                continue;
-            }
-            if takeover_active {
-                // 计入 skipped（对齐 gemini 指纹去重跳过的语义：未入账，代理
-                // 行权威）。勿改用 suspected_duplicates——codex 对它的语义相反
-                // （已入账待查），而 merge() 会把两义直接求和。
-                result.skipped += 1;
-                continue;
-            }
-
-            // 幂等键锚定上游稳定 ID（prompt_id 是每轮唯一的 UUID），不含文件
-            // 内序号：updates.jsonl 前缀被改写（如 rewind 截断）导致事件序号
-            // 前移时，幸存轮次仍命中原行不会双算；被移除轮次的行保留——
-            // rewind 不退还已消耗的 token，留存即正确记账。若上游对同一
-            // prompt_id 写多条 turn_completed（未观测到），UPSERT 取后者，
-            // 方向是少记不双算。prompt_id 缺失时回退 "idx{N}"（UUID 形态的
-            // prompt_id 不可能与之撞名）。
-            let turn_key = if event.prompt_id.is_empty() {
-                format!("idx{idx}")
-            } else {
-                event.prompt_id.clone()
-            };
-            let request_id = format!("grok_session:{session_id}:{turn_key}:{model}");
-            match insert_grok_session_entry(
-                db,
-                &request_id,
-                turn,
-                event.cost_is_partial || turn.cost_partial,
-                model,
-                &session_id,
-                event.created_at,
-            ) {
-                Ok(true) => result.imported += 1,
-                Ok(false) => result.skipped += 1,
-                Err(e) => {
-                    log::warn!("[GROK-SYNC] 插入失败 ({request_id}): {e}");
-                    result.skipped += 1;
-                    complete = false;
-                }
-            }
+        let non_zero_turns = event
+            .per_model
+            .iter()
+            .filter(|(_, turn)| !turn.is_zero())
+            .count();
+        if non_zero_turns == 0 {
+            continue;
         }
+        pending_turns += non_zero_turns;
+        pending_events.push((idx, event));
+
+        if pending_turns >= GROK_INSERT_BATCH_SIZE {
+            flush_batch(
+                &mut pending_events,
+                &mut pending_turns,
+                None,
+                &mut complete,
+                &mut result,
+                pricing_cache,
+            )?;
+        }
+    }
+
+    if !pending_events.is_empty() || complete {
+        let cursor_commit = if complete {
+            Some((
+                file_path_str.as_str(),
+                file_modified,
+                event_count as i64,
+                metadata.len() as i64,
+                fingerprint,
+            ))
+        } else {
+            None
+        };
+        flush_batch(
+            &mut pending_events,
+            &mut pending_turns,
+            cursor_commit,
+            &mut complete,
+            &mut result,
+            pricing_cache,
+        )?;
     }
 
     if !complete {
         // Retry an incomplete final line or failed insert from the previous cursor.
         result.deferred_files += 1;
-    } else {
-        let conn = lock_conn!(db.conn);
-        let tx = conn.unchecked_transaction()?;
-        update_sync_state_on_conn(&tx, &file_path_str, file_modified, event_count as i64)?;
-        tx.execute(
-            "UPDATE session_log_sync SET last_byte_offset=?2, last_tail_fingerprint=?3 WHERE file_path=?1",
-            rusqlite::params![file_path_str, metadata.len() as i64, fingerprint],
-        )?;
-        tx.commit()?;
     }
 
     Ok(result)
@@ -473,18 +577,21 @@ fn parse_event_timestamp(value: Option<&serde_json::Value>) -> Option<i64> {
         .map(|dt| dt.timestamp())
 }
 
-/// 插入单条 Grok 会话记录到 proxy_request_logs
-fn insert_grok_session_entry(
-    db: &Database,
+/// 在调用方持有的连接/事务上插入单条 Grok 会话记录到 proxy_request_logs
+#[allow(clippy::too_many_arguments)]
+fn insert_grok_session_entry_on_conn(
+    conn: &rusqlite::Connection,
     request_id: &str,
     turn: &GrokCounters,
     cost_is_partial: bool,
     model: &str,
     session_id: &str,
     created_at: i64,
-) -> Result<bool, AppError> {
-    let conn = lock_conn!(db.conn);
-
+    pricing_cache: &mut std::collections::HashMap<
+        String,
+        Option<crate::proxy::usage::calculator::ModelPricing>,
+    >,
+) -> Result<(bool, Option<String>), AppError> {
     let clamp = |v: u64| v.min(u32::MAX as u64) as u32;
     let usage = TokenUsage {
         input_tokens: clamp(turn.input),
@@ -495,28 +602,21 @@ fn insert_grok_session_entry(
         message_id: None,
     };
 
-    let pricing = find_model_pricing(&conn, model);
+    let pricing = pricing_cache
+        .entry(model.to_string())
+        .or_insert_with(|| find_model_pricing(conn, model))
+        .clone();
     let multiplier = Decimal::from(1);
     let reported = turn.reported_cost_usd();
     // 插入成功（changed）后才发，避免重扫时重复刷日志
     let mut deferred_warn: Option<String> = None;
 
-    // total_cost 取值优先级（🔴 回填机制只补 total<=0 的行、从不修正已有正值，
-    // 见 backfill_missing_usage_costs；本导入器 UPSERT 也不因 cost 单独变化而
-    // 更新——所以入账时就必须写对，事后没有修复路径）：
-    // 1. 有自报且完整 → 以自报为准（上游 ground truth，定价漂移窗口内也准确；
-    //    本地定价负责分项与漂移告警，漂移时分项与 total 允许暂不自洽）；
-    // 2. 自报不完整（costIsPartial）→ 有本地价用本地全额复算（token 数完整），
-    //    并抑制此时无意义的漂移告警；无价则仍用自报下界（好过记 0）；
-    // 3. 无自报 → 本地复算；彻底无价才整单记 0。
     let (input_cost, output_cost, cache_read_cost, cache_creation_cost, total_cost) = match pricing
     {
         Some(p) => {
             let cost = CostCalculator::calculate_for_app("grokbuild", &usage, &p, multiplier);
             let total = match reported {
                 Some(reported) if !cost_is_partial => {
-                    // 偏差超 1%（微额下限 1e-6）即本地定价漂移——xAI 调价时
-                    // 最早的可观测信号，提醒更新 seed/repair。
                     let tolerance = (reported * Decimal::new(1, 2)).max(Decimal::new(1, 6));
                     if (cost.total_cost - reported).abs() > tolerance {
                         deferred_warn = Some(format!(
@@ -537,9 +637,6 @@ fn insert_grok_session_entry(
             )
         }
         None => {
-            // 未 seed 的新别名：token 照常入账；有自报成本时直接采用（分项
-            // 记 0），彻底无价才整单记 0。xAI 内部别名会周期性变动
-            // （grok-4.5-build 即先例），两种情况都要留下可排查的痕迹。
             let total = match reported {
                 Some(reported) => {
                     if model != "unknown" {
@@ -573,14 +670,9 @@ fn insert_grok_session_entry(
         }
     };
 
-    // UPSERT：重扫幂等；解析口径修正后重扫时更新既有行（token/成本/
-    // latency；created_at 保持首插值不动，避免行在 rollup 边界间漂移）。
-    // WHERE 的 data_source 守卫是纵深防御：request_id 前缀命名空间已隔离，
-    // 万一撞上非本导入器的行也绝不改写它。
-    // input_token_semantics 显式写 TOTAL——xAI 口径 inputTokens 含 cache read，
-    // 与代理路径的 grokbuild 行（logger）保持同一语义，勿依赖列默认值。
-    conn.execute(
-        "INSERT INTO proxy_request_logs (
+    let mut stmt = conn
+        .prepare_cached(
+            "INSERT INTO proxy_request_logs (
             request_id, provider_id, app_type, model, request_model,
             input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens,
             input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_creation_cost_usd, total_cost_usd,
@@ -605,44 +697,40 @@ fn insert_grok_session_entry(
            OR cache_read_tokens != excluded.cache_read_tokens
            OR latency_ms != excluded.latency_ms
            OR model != excluded.model)",
-        rusqlite::params![
-            request_id,
-            "_grok_session",     // provider_id
-            "grokbuild",         // app_type
-            model,
-            model,               // request_model = model
-            usage.input_tokens,
-            usage.output_tokens,
-            usage.cache_read_tokens,
-            0i64,                // cache_creation_tokens
-            input_cost,
-            output_cost,
-            cache_read_cost,
-            cache_creation_cost,
-            total_cost,
-            0i64,                // latency_ms: 会话日志无可靠延迟数据，对齐 Claude/Codex
-            Option::<i64>::None, // first_token_ms
-            200i64,              // status_code
-            Option::<String>::None, // error_message
-            session_id,
-            Some("grok_session"), // provider_type
-            1i64,                // is_streaming
-            "1.0",               // cost_multiplier
-            created_at,
-            "grok_session",      // data_source
-            INPUT_TOKEN_SEMANTICS_TOTAL,
-        ],
-    )
+        )
+        .map_err(|e| AppError::Database(format!("准备 Grok Build 会话日志语句失败: {e}")))?;
+    stmt.execute(rusqlite::params![
+        request_id,
+        "_grok_session", // provider_id
+        "grokbuild",     // app_type
+        model,
+        model, // request_model = model
+        usage.input_tokens,
+        usage.output_tokens,
+        usage.cache_read_tokens,
+        0i64, // cache_creation_tokens
+        input_cost,
+        output_cost,
+        cache_read_cost,
+        cache_creation_cost,
+        total_cost,
+        0i64,                   // latency_ms: 会话日志无可靠延迟数据，对齐 Claude/Codex
+        Option::<i64>::None,    // first_token_ms
+        200i64,                 // status_code
+        Option::<String>::None, // error_message
+        session_id,
+        Some("grok_session"), // provider_type
+        1i64,                 // is_streaming
+        "1.0",                // cost_multiplier
+        created_at,
+        "grok_session", // data_source
+        INPUT_TOKEN_SEMANTICS_TOTAL,
+    ])
     .map_err(|e| AppError::Database(format!("插入 Grok Build 会话日志失败: {e}")))?;
 
     // changes() > 0 表示新插入或已更新，== 0 表示值完全相同（无实际变更）
     let changed = conn.changes() > 0;
-    if changed {
-        if let Some(msg) = deferred_warn {
-            log::warn!("[GROK-SYNC] {msg}");
-        }
-    }
-    Ok(changed)
+    Ok((changed, if changed { deferred_warn } else { None }))
 }
 
 #[cfg(test)]

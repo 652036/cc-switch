@@ -206,6 +206,26 @@ pub fn remove_server_from_opencode(id: &str) -> Result<(), AppError> {
     opencode_config::remove_mcp_server(id)
 }
 
+/// Batch project managed MCP servers to OpenCode live config in a single read-modify-write
+pub fn project_servers_to_opencode(
+    servers: &indexmap::IndexMap<String, crate::app_config::McpServer>,
+) -> Result<(), AppError> {
+    if !should_sync_opencode_mcp() {
+        return Ok(());
+    }
+    let mut upserts: Vec<(String, Value)> = Vec::new();
+    let mut removes: Vec<&str> = Vec::new();
+    for server in servers.values() {
+        if server.apps.opencode {
+            let opencode_spec = convert_to_opencode_format(&server.server)?;
+            upserts.push((server.id.clone(), opencode_spec));
+        } else {
+            removes.push(server.id.as_str());
+        }
+    }
+    opencode_config::patch_mcp_servers(&upserts, &removes).map(|_| ())
+}
+
 /// Import MCP servers from OpenCode config to unified structure
 ///
 /// Existing servers will have OpenCode app enabled without overwriting other fields.

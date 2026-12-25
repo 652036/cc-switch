@@ -1382,4 +1382,116 @@ mod tests {
         assert!(manager.access_tokens.read().await.is_empty());
         assert!(!data_dir.path().join("xai_oauth_auth.json").exists());
     }
+
+    #[tokio::test]
+    async fn mutation_lock_serializes_save_remove_and_clear_disk_writes() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let manager = Arc::new(XaiOAuthManager::new(data_dir.path().to_path_buf()));
+
+        manager
+            .add_account_internal(
+                "account-one".to_string(),
+                Some("one@example.com".to_string()),
+                "refresh-one".to_string(),
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        assert!(manager.storage_path.exists());
+
+        // Hold mutation_lock and spawn concurrent save, default-switch, remove, and clear
+        // mutations; every disk-writing path must wait on mutation_lock before touching disk.
+        let guard = manager.mutation_lock.lock().await;
+
+        let m_add = Arc::clone(&manager);
+        let add_task = tokio::spawn(async move {
+            m_add
+                .add_account_internal(
+                    "account-two".to_string(),
+                    Some("two@example.com".to_string()),
+                    "refresh-two".to_string(),
+                    None,
+                    None,
+                )
+                .await
+                .map(|_| ())
+        });
+
+        let m_default = Arc::clone(&manager);
+        let default_task =
+            tokio::spawn(async move { m_default.set_default_account("account-one").await });
+
+        let m_remove = Arc::clone(&manager);
+        let remove_task = tokio::spawn(async move { m_remove.remove_account("account-one").await });
+
+        let m_clear = Arc::clone(&manager);
+        let clear_task = tokio::spawn(async move { m_clear.clear_auth().await });
+
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        assert!(
+            !add_task.is_finished(),
+            "add_account_internal must wait on mutation_lock"
+        );
+        assert!(
+            !default_task.is_finished(),
+            "set_default_account must wait on mutation_lock"
+        );
+        assert!(
+            !remove_task.is_finished(),
+            "remove_account must wait on mutation_lock"
+        );
+        assert!(
+            !clear_task.is_finished(),
+            "clear_auth must wait on mutation_lock"
+        );
+
+        drop(guard);
+
+        let (add_res, default_res, remove_res, clear_res) =
+            tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                tokio::join!(add_task, default_task, remove_task, clear_task)
+            })
+            .await
+            .expect("concurrent xAI auth mutations timed out");
+
+        for result in [
+            add_res.expect("add join"),
+            default_res.expect("default join"),
+            remove_res.expect("remove join"),
+            clear_res.expect("clear join"),
+        ] {
+            assert!(
+                !matches!(
+                    result,
+                    Err(XaiOAuthError::IoError(_) | XaiOAuthError::ParseError(_))
+                ),
+                "serialized disk mutations must not hit IO/parse races: {result:?}"
+            );
+        }
+
+        // Disk state must remain consistent with in-memory state and leave no temp files behind.
+        let reloaded = XaiOAuthManager::new(data_dir.path().to_path_buf());
+        let live_status = manager.get_status().await;
+        let disk_status = reloaded.get_status().await;
+        assert_eq!(disk_status.accounts.len(), live_status.accounts.len());
+        assert_eq!(
+            disk_status.default_account_id,
+            live_status.default_account_id
+        );
+        let leftover_tmps: Vec<_> = fs::read_dir(data_dir.path())
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".tmp."))
+            .collect();
+        assert!(
+            leftover_tmps.is_empty(),
+            "unexpected leftover temp files: {leftover_tmps:?}"
+        );
+
+        // Final clear_auth leaves no file on disk and no accounts in memory.
+        manager.clear_auth().await.unwrap();
+        assert!(!manager.storage_path.exists());
+        assert!(manager.list_accounts().await.is_empty());
+    }
 }

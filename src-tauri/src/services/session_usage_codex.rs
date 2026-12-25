@@ -27,9 +27,10 @@ use crate::services::usage_stats::{
 };
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::fs;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 #[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 #[cfg(windows)]
@@ -201,11 +202,36 @@ struct ParsedTokenEvent {
     timestamp: Option<String>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 enum ParentResolution {
     None,
     Parent(String),
     Deferred(String),
+}
+
+const CODEX_TAIL_FINGERPRINT_WINDOW: u64 = 4096;
+const MAX_CODEX_INCREMENTAL_CHECKPOINTS: usize = 256;
+
+#[derive(Debug, Clone)]
+struct CodexIncrementalCheckpoint {
+    byte_offset: u64,
+    tail_fingerprint: [u8; 32],
+    root_thread_id: Option<String>,
+    meta_thread_id: Option<String>,
+    root_meta_seen: bool,
+    root_timestamp: Option<DateTime<Utc>>,
+    parent: ParentResolution,
+    current_model: String,
+    current_metadata: UsageMetadata,
+    total_high_water: Option<CumulativeTokens>,
+    last_signature_by_source: HashMap<Option<String>, TokenUsageSignature>,
+    previous_token_signature: Option<TokenUsageSignature>,
+    event_index: u32,
+    line_offset: i64,
+    has_billable_tokens: bool,
+    token_event_count: usize,
+    resolved_replay_prefix: Option<usize>,
+    last_used_seq: u64,
 }
 
 #[derive(Debug)]
@@ -218,8 +244,11 @@ struct ParsedCodexFile {
     root_timestamp: Option<DateTime<Utc>>,
     parent: ParentResolution,
     token_events: Vec<ParsedTokenEvent>,
+    token_event_base: usize,
+    resolved_replay_prefix: Option<usize>,
     line_offset: i64,
     has_billable_tokens: bool,
+    checkpoint_candidate: Option<CodexIncrementalCheckpoint>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -241,6 +270,28 @@ struct CodexReplayCaches {
     parent_timelines: HashMap<PathBuf, CachedParentTimeline>,
     replay_prefixes: HashMap<PathBuf, CachedReplayPrefix>,
     pending: HashMap<PathBuf, PendingEntry>,
+    incremental_checkpoints: HashMap<PathBuf, CodexIncrementalCheckpoint>,
+    checkpoint_seq: u64,
+}
+
+impl CodexReplayCaches {
+    fn store_checkpoint(&mut self, path: PathBuf, mut checkpoint: CodexIncrementalCheckpoint) {
+        self.checkpoint_seq = self.checkpoint_seq.wrapping_add(1);
+        checkpoint.last_used_seq = self.checkpoint_seq;
+        if self.incremental_checkpoints.len() >= MAX_CODEX_INCREMENTAL_CHECKPOINTS
+            && !self.incremental_checkpoints.contains_key(&path)
+        {
+            if let Some(evict_key) = self
+                .incremental_checkpoints
+                .iter()
+                .min_by_key(|(_, entry)| entry.last_used_seq)
+                .map(|(key, _)| key.clone())
+            {
+                self.incremental_checkpoints.remove(&evict_key);
+            }
+        }
+        self.incremental_checkpoints.insert(path, checkpoint);
+    }
 }
 
 static CODEX_REPLAY_CACHES: OnceLock<Mutex<CodexReplayCaches>> = OnceLock::new();
@@ -501,37 +552,28 @@ struct CodexSyncPass {
 }
 
 impl CodexSyncPass {
-    fn load(db: &Database) -> Result<Self, AppError> {
-        let conn = lock_conn!(db.conn);
-        let mut stmt = conn
-            .prepare("SELECT file_path, last_modified, last_line_offset, last_byte_offset, codex_metadata_version FROM session_log_sync")
-            .map_err(|e| AppError::Database(format!("预载同步游标失败: {e}")))?;
-        let rows = stmt
-            .query_map([], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    (row.get::<_, i64>(1)?, row.get::<_, i64>(2)?),
-                    row.get::<_, Option<i64>>(3)?,
-                    row.get::<_, i64>(4)?,
-                ))
-            })
-            .and_then(|rows| rows.collect::<Result<Vec<_>, _>>())
-            .map_err(|e| AppError::Database(format!("预载同步游标失败: {e}")))?;
-        Ok(Self {
-            cursors: rows
+    fn from_cursors(cursors: &HashMap<String, crate::services::session_usage::SyncCursor>) -> Self {
+        Self {
+            cursors: cursors
                 .iter()
-                .map(|(path, cursor, _, _)| (path.clone(), *cursor))
+                .map(|(path, c)| (path.clone(), (c.last_modified, c.last_line_offset)))
                 .collect(),
-            metadata_versions: rows
+            file_sizes: cursors
                 .iter()
-                .map(|(path, _, _, version)| (path.clone(), *version))
+                .map(|(path, c)| (path.clone(), c.last_byte_offset))
                 .collect(),
-            file_sizes: rows
-                .into_iter()
-                .map(|(path, _, size, _)| (path, size))
+            metadata_versions: cursors
+                .iter()
+                .map(|(path, c)| (path.clone(), c.codex_metadata_version))
                 .collect(),
             pricing: HashMap::new(),
-        })
+        }
+    }
+
+    #[allow(dead_code)]
+    fn load(db: &Database) -> Result<Self, AppError> {
+        let cursors = crate::services::session_usage::load_sync_cursors(db)?;
+        Ok(Self::from_cursors(&cursors))
     }
 }
 
@@ -690,10 +732,18 @@ struct CodexFileSyncResult {
 
 /// 同步 Codex 使用数据（从 JSONL 会话日志）
 pub fn sync_codex_usage(db: &Database) -> Result<SessionSyncResult, AppError> {
+    let cursors = crate::services::session_usage::load_sync_cursors(db)?;
+    sync_codex_usage_with_cursors(db, &cursors)
+}
+
+pub(crate) fn sync_codex_usage_with_cursors(
+    db: &Database,
+    cursors: &HashMap<String, crate::services::session_usage::SyncCursor>,
+) -> Result<SessionSyncResult, AppError> {
     let codex_dir = get_codex_config_dir();
     let files = collect_codex_session_files(&codex_dir);
     let rollout_index = build_rollout_index(&files);
-    let mut pass = CodexSyncPass::load(db)?;
+    let mut pass = CodexSyncPass::from_cursors(cursors);
 
     let mut result = SessionSyncResult {
         imported: 0,
@@ -802,39 +852,131 @@ fn collect_jsonl_recursive(dir: &Path, files: &mut Vec<PathBuf>, depth: u32, max
     }
 }
 
+fn compute_tail_fingerprint(file: &mut fs::File, byte_offset: u64) -> Result<[u8; 32], AppError> {
+    let window = byte_offset.min(CODEX_TAIL_FINGERPRINT_WINDOW);
+    let start = byte_offset - window;
+    file.seek(SeekFrom::Start(start))
+        .map_err(|e| AppError::Config(format!("定位文件指纹位置失败: {e}")))?;
+    let mut buf = vec![0u8; window as usize];
+    file.read_exact(&mut buf)
+        .map_err(|e| AppError::Config(format!("读取文件指纹失败: {e}")))?;
+    Ok(Sha256::digest(&buf).into())
+}
+
+#[allow(dead_code)]
 fn parse_codex_file(
     file_path: &Path,
     root_thread_id: Option<String>,
 ) -> Result<ParsedCodexFile, AppError> {
-    let file =
-        fs::File::open(file_path).map_err(|e| AppError::Config(format!("无法打开文件: {e}")))?;
-    let reader = BufReader::new(file);
-    let mut root_meta_seen = false;
-    let mut root_timestamp = None;
-    let mut meta_thread_id = None;
-    let mut parent = ParentResolution::None;
-    let mut current_model = "unknown".to_string();
-    let mut current_metadata = UsageMetadata::default();
-    // `total_token_usage` is session-cumulative, including across model and
-    // rate-limit bucket changes. Divergent snapshots are handled by preferring
-    // exact `last_token_usage`, not by splitting the cumulative baseline.
-    let mut total_high_water = None;
-    // Rate-limit refreshes can re-emit unchanged token info under another
-    // `limit_id`. Same-source repeats are identified by that source's latest
-    // full snapshot; cross-source repeats must match the immediately preceding
-    // token event. Do not compare against other sources' older snapshots:
-    // those stale signatures can legitimately recur after a counter reset.
-    let mut last_signature_by_source: HashMap<Option<String>, TokenUsageSignature> = HashMap::new();
-    let mut previous_token_signature = None;
-    let mut event_index = 0u32;
-    let mut token_events = Vec::new();
-    let mut line_offset = 0i64;
-    let mut has_billable_tokens = false;
+    parse_codex_file_with_checkpoint(file_path, root_thread_id, None)
+}
 
-    for line_result in reader.lines() {
+fn parse_codex_file_with_checkpoint(
+    file_path: &Path,
+    root_thread_id: Option<String>,
+    checkpoint: Option<&CodexIncrementalCheckpoint>,
+) -> Result<ParsedCodexFile, AppError> {
+    let mut file =
+        fs::File::open(file_path).map_err(|e| AppError::Config(format!("无法打开文件: {e}")))?;
+    let file_len = file
+        .metadata()
+        .map_err(|e| AppError::Config(format!("无法读取文件元数据: {e}")))?
+        .len();
+
+    let validated_checkpoint = if let Some(cp) = checkpoint {
+        if cp.byte_offset <= file_len
+            && cp.resolved_replay_prefix.is_some()
+            && cp.root_thread_id == root_thread_id
+            && compute_tail_fingerprint(&mut file, cp.byte_offset)? == cp.tail_fingerprint
+        {
+            Some(cp)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    let (
+        start_byte_offset,
+        mut root_meta_seen,
+        mut root_timestamp,
+        mut meta_thread_id,
+        mut parent,
+        mut current_model,
+        mut current_metadata,
+        mut total_high_water,
+        mut last_signature_by_source,
+        mut previous_token_signature,
+        mut event_index,
+        mut line_offset,
+        mut has_billable_tokens,
+        token_event_base,
+        resolved_replay_prefix,
+    ) = if let Some(cp) = validated_checkpoint {
+        file.seek(SeekFrom::Start(cp.byte_offset))
+            .map_err(|e| AppError::Config(format!("定位增量断点失败: {e}")))?;
+        (
+            cp.byte_offset,
+            cp.root_meta_seen,
+            cp.root_timestamp,
+            cp.meta_thread_id.clone(),
+            cp.parent.clone(),
+            cp.current_model.clone(),
+            cp.current_metadata.clone(),
+            cp.total_high_water.clone(),
+            cp.last_signature_by_source.clone(),
+            cp.previous_token_signature.clone(),
+            cp.event_index,
+            cp.line_offset,
+            cp.has_billable_tokens,
+            cp.token_event_count,
+            cp.resolved_replay_prefix,
+        )
+    } else {
+        file.seek(SeekFrom::Start(0))
+            .map_err(|e| AppError::Config(format!("重置文件偏移失败: {e}")))?;
+        (
+            0u64,
+            false,
+            None,
+            None,
+            ParentResolution::None,
+            "unknown".to_string(),
+            UsageMetadata::default(),
+            None,
+            HashMap::new(),
+            None,
+            0u32,
+            0i64,
+            false,
+            0usize,
+            None,
+        )
+    };
+
+    let mut reader = BufReader::new(file);
+    let mut token_events = Vec::new();
+    let mut bytes_read_total = start_byte_offset;
+    let mut last_line_ended_with_newline = true;
+    let mut raw_line = Vec::new();
+
+    loop {
+        raw_line.clear();
+        let bytes_read = match reader.read_until(b'\n', &mut raw_line) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(_) => {
+                last_line_ended_with_newline = false;
+                break;
+            }
+        };
+        bytes_read_total = bytes_read_total.saturating_add(bytes_read as u64);
+        last_line_ended_with_newline = raw_line.ends_with(b"\n");
         line_offset += 1;
-        let line = match line_result {
-            Ok(line) => line,
+
+        let line = match std::str::from_utf8(&raw_line) {
+            Ok(text) => text.trim_end_matches(['\r', '\n']),
             Err(_) => continue,
         };
         if line.trim().is_empty() {
@@ -854,7 +996,7 @@ fn parse_codex_file(
             continue;
         }
 
-        let value: serde_json::Value = match serde_json::from_str(&line) {
+        let value: serde_json::Value = match serde_json::from_str(line) {
             Ok(value) => value,
             Err(_) => continue,
         };
@@ -1038,6 +1180,34 @@ fn parse_codex_file(
         }
     }
 
+    let checkpoint_candidate = if last_line_ended_with_newline && bytes_read_total > 0 {
+        let mut inner_file = reader.into_inner();
+        compute_tail_fingerprint(&mut inner_file, bytes_read_total)
+            .ok()
+            .map(|tail_fingerprint| CodexIncrementalCheckpoint {
+                byte_offset: bytes_read_total,
+                tail_fingerprint,
+                root_thread_id: root_thread_id.clone(),
+                meta_thread_id: meta_thread_id.clone(),
+                root_meta_seen,
+                root_timestamp,
+                parent: parent.clone(),
+                current_model,
+                current_metadata,
+                total_high_water,
+                last_signature_by_source,
+                previous_token_signature,
+                event_index,
+                line_offset,
+                has_billable_tokens,
+                token_event_count: token_event_base + token_events.len(),
+                resolved_replay_prefix,
+                last_used_seq: 0,
+            })
+    } else {
+        None
+    };
+
     Ok(ParsedCodexFile {
         root_thread_id,
         meta_thread_id,
@@ -1045,8 +1215,11 @@ fn parse_codex_file(
         root_timestamp,
         parent,
         token_events,
+        token_event_base,
+        resolved_replay_prefix,
         line_offset,
         has_billable_tokens,
+        checkpoint_candidate,
     })
 }
 
@@ -1175,16 +1348,25 @@ fn resolve_parent_signatures(
 }
 
 fn matching_replay_prefix(child: &[ParsedTokenEvent], parent: &[TokenUsageSignature]) -> usize {
+    if child.is_empty() || parent.is_empty() {
+        return 0;
+    }
+    let mut positions_by_sig: HashMap<&TokenUsageSignature, Vec<usize>> = HashMap::new();
+    for (idx, signature) in parent.iter().enumerate() {
+        positions_by_sig.entry(signature).or_default().push(idx);
+    }
+
     let mut parent_offset = 0usize;
     let mut matched = 0usize;
     for event in child {
-        let Some(relative_match) = parent[parent_offset..]
-            .iter()
-            .position(|signature| signature == &event.signature)
-        else {
+        let Some(positions) = positions_by_sig.get(&event.signature) else {
             break;
         };
-        parent_offset += relative_match + 1;
+        let next_pos_idx = positions.partition_point(|&pos| pos < parent_offset);
+        let Some(&matched_pos) = positions.get(next_pos_idx) else {
+            break;
+        };
+        parent_offset = matched_pos + 1;
         matched += 1;
     }
     matched
@@ -1289,7 +1471,20 @@ fn sync_single_codex_file(
         }
     }
 
-    let parsed = parse_codex_file(file_path, thread_id_from_filename(file_path))?;
+    let cached_checkpoint = if !backfill_metadata {
+        replay_caches()
+            .lock()
+            .ok()
+            .and_then(|caches| caches.incremental_checkpoints.get(file_path).cloned())
+    } else {
+        None
+    };
+
+    let parsed = parse_codex_file_with_checkpoint(
+        file_path,
+        thread_id_from_filename(file_path),
+        cached_checkpoint.as_ref(),
+    )?;
     if !parsed.has_billable_tokens {
         let conn = lock_conn!(db.conn);
         update_codex_sync_state(
@@ -1299,6 +1494,14 @@ fn sync_single_codex_file(
             parsed.line_offset,
             file_size,
         )?;
+        if let Some(mut checkpoint) = parsed.checkpoint_candidate {
+            if matches!(parsed.parent, ParentResolution::None) {
+                checkpoint.resolved_replay_prefix = Some(0);
+                if let Ok(mut caches) = replay_caches().lock() {
+                    caches.store_checkpoint(file_path.to_path_buf(), checkpoint);
+                }
+            }
+        }
         return Ok(CodexFileSyncResult::default());
     }
     let Some(root_thread_id) = parsed.root_thread_id.as_deref() else {
@@ -1318,71 +1521,79 @@ fn sync_single_codex_file(
         ));
     }
 
-    let replay_prefix = match &parsed.parent {
-        ParentResolution::None => 0,
-        ParentResolution::Deferred(reason) => {
-            return Ok(mark_deferred(
-                file_path,
-                file_modified,
-                file_size,
-                PendingReason::Stable(reason.clone()),
-            ));
-        }
-        ParentResolution::Parent(parent_id) => {
-            let Some(cutoff) = parsed.root_timestamp else {
+    let replay_prefix = if let Some(prefix) = parsed.resolved_replay_prefix {
+        prefix
+    } else {
+        match &parsed.parent {
+            ParentResolution::None => 0,
+            ParentResolution::Deferred(reason) => {
                 return Ok(mark_deferred(
                     file_path,
                     file_modified,
                     file_size,
-                    PendingReason::Stable(
-                        "parented rollout 的 root meta 缺少有效 timestamp".to_string(),
-                    ),
+                    PendingReason::Stable(reason.clone()),
                 ));
-            };
-            if let Ok(caches) = replay_caches().lock() {
-                if let Some(prefix) = caches
-                    .replay_prefixes
-                    .get(file_path)
-                    .filter(|cached| cached.modified == file_modified && cached.size == file_size)
-                    .map(|cached| cached.prefix)
-                {
-                    prefix
-                } else {
-                    drop(caches);
-                    let parent_signatures =
-                        match resolve_parent_signatures(parent_id, cutoff, rollout_index) {
-                            Ok(signatures) => signatures,
-                            Err(reason) => {
-                                let pending_reason = if rollout_index.contains_key(parent_id) {
-                                    PendingReason::Retryable(reason)
-                                } else {
-                                    PendingReason::MissingParent(parent_id.clone())
-                                };
-                                return Ok(mark_deferred(
-                                    file_path,
-                                    file_modified,
-                                    file_size,
-                                    pending_reason,
-                                ));
-                            }
-                        };
-                    let prefix = matching_replay_prefix(&parsed.token_events, &parent_signatures);
-                    if let Ok(mut caches) = replay_caches().lock() {
-                        caches.replay_prefixes.insert(
-                            file_path.to_path_buf(),
-                            CachedReplayPrefix {
-                                modified: file_modified,
-                                size: file_size,
-                                prefix,
-                            },
-                        );
+            }
+            ParentResolution::Parent(parent_id) => {
+                let Some(cutoff) = parsed.root_timestamp else {
+                    return Ok(mark_deferred(
+                        file_path,
+                        file_modified,
+                        file_size,
+                        PendingReason::Stable(
+                            "parented rollout 的 root meta 缺少有效 timestamp".to_string(),
+                        ),
+                    ));
+                };
+                if let Ok(caches) = replay_caches().lock() {
+                    if let Some(prefix) = caches
+                        .replay_prefixes
+                        .get(file_path)
+                        .filter(|cached| {
+                            cached.modified == file_modified && cached.size == file_size
+                        })
+                        .map(|cached| cached.prefix)
+                    {
+                        prefix
+                    } else {
+                        drop(caches);
+                        let parent_signatures =
+                            match resolve_parent_signatures(parent_id, cutoff, rollout_index) {
+                                Ok(signatures) => signatures,
+                                Err(reason) => {
+                                    let pending_reason = if rollout_index.contains_key(parent_id) {
+                                        PendingReason::Retryable(reason)
+                                    } else {
+                                        PendingReason::MissingParent(parent_id.clone())
+                                    };
+                                    return Ok(mark_deferred(
+                                        file_path,
+                                        file_modified,
+                                        file_size,
+                                        pending_reason,
+                                    ));
+                                }
+                            };
+                        let prefix =
+                            matching_replay_prefix(&parsed.token_events, &parent_signatures);
+                        if let Ok(mut caches) = replay_caches().lock() {
+                            caches.replay_prefixes.insert(
+                                file_path.to_path_buf(),
+                                CachedReplayPrefix {
+                                    modified: file_modified,
+                                    size: file_size,
+                                    prefix,
+                                },
+                            );
+                        }
+                        prefix
                     }
-                    prefix
+                } else {
+                    let parent_signatures =
+                        resolve_parent_signatures(parent_id, cutoff, rollout_index)
+                            .map_err(AppError::Config)?;
+                    matching_replay_prefix(&parsed.token_events, &parent_signatures)
                 }
-            } else {
-                let parent_signatures = resolve_parent_signatures(parent_id, cutoff, rollout_index)
-                    .map_err(AppError::Config)?;
-                matching_replay_prefix(&parsed.token_events, &parent_signatures)
             }
         }
     };
@@ -1393,7 +1604,8 @@ fn sync_single_codex_file(
 
     let mut result = CodexFileSyncResult::default();
     let mut to_insert: Vec<(&ParsedTokenEvent, u32)> = Vec::new();
-    for (token_offset, event) in parsed.token_events.iter().enumerate() {
+    for (idx, event) in parsed.token_events.iter().enumerate() {
+        let token_offset = parsed.token_event_base + idx;
         let Some(event_index) = event.event_index else {
             continue;
         };
@@ -1488,6 +1700,24 @@ fn sync_single_codex_file(
             file_size,
         )?;
     }
+
+    let total_token_events = parsed.token_event_base + parsed.token_events.len();
+    let finalized_replay_prefix = match &parsed.parent {
+        ParentResolution::None => Some(0),
+        ParentResolution::Parent(_) if replay_prefix < total_token_events => Some(replay_prefix),
+        _ => None,
+    };
+    if let (Some(mut checkpoint), Some(prefix)) =
+        (parsed.checkpoint_candidate, finalized_replay_prefix)
+    {
+        checkpoint.resolved_replay_prefix = Some(prefix);
+        if let Ok(mut caches) = replay_caches().lock() {
+            caches.store_checkpoint(file_path.to_path_buf(), checkpoint);
+        }
+    } else if let Ok(mut caches) = replay_caches().lock() {
+        caches.incremental_checkpoints.remove(file_path);
+    }
+
     Ok(result)
 }
 

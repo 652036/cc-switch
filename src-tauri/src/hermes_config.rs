@@ -969,12 +969,16 @@ where
 {
     let _guard = hermes_write_lock().lock()?;
     let config = read_hermes_config()?;
-    let mut servers = config
+    let original = config
         .get("mcp_servers")
         .and_then(|v| v.as_mapping())
         .cloned()
         .unwrap_or_default();
+    let mut servers = original.clone();
     updater(&mut servers)?;
+    if servers == original {
+        return Ok(());
+    }
     let value = serde_yaml::Value::Mapping(servers);
     write_yaml_section_to_config_locked("mcp_servers", &value)?;
     Ok(())

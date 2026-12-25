@@ -1,8 +1,14 @@
+use std::collections::HashSet;
+use std::fmt;
+use std::fs::File;
+use std::io::BufReader;
 use std::path::Path;
 
+use serde::de::{self, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use serde::Deserialize;
 use serde_json::Value;
 
-use crate::session_manager::{SessionMessage, SessionMeta};
+use crate::session_manager::{cache, SessionMessage, SessionMeta};
 
 use super::utils::{parse_timestamp_to_ms, truncate_summary};
 
@@ -12,10 +18,12 @@ pub fn scan_sessions() -> Vec<SessionMeta> {
     let gemini_dir = crate::gemini_config::get_gemini_dir();
     let tmp_dir = gemini_dir.join("tmp");
     if !tmp_dir.exists() {
+        cache::prune_provider_files(PROVIDER_ID, &HashSet::new());
         return Vec::new();
     }
 
     let mut sessions = Vec::new();
+    let mut seen_paths = HashSet::new();
 
     // Iterate over project directories: tmp/<project_name>/chats/session-*.json
     let project_dirs = match std::fs::read_dir(&tmp_dir) {
@@ -42,7 +50,20 @@ pub fn scan_sessions() -> Vec<SessionMeta> {
             if path.extension().and_then(|e| e.to_str()) != Some("json") {
                 continue;
             }
-            if let Some(meta) = parse_session(&path) {
+            seen_paths.insert(path.clone());
+            let fp = cache::file_fingerprint(&path);
+            let meta = if let Some(fp) = fp {
+                if let Some(cached) = cache::get_file_meta(PROVIDER_ID, &path, fp) {
+                    cached
+                } else {
+                    let parsed = parse_session(&path);
+                    cache::put_file_meta(PROVIDER_ID, path, fp, parsed.clone());
+                    parsed
+                }
+            } else {
+                parse_session(&path)
+            };
+            if let Some(meta) = meta {
                 sessions.push(SessionMeta {
                     project_dir: project_dir.clone(),
                     ..meta
@@ -51,6 +72,7 @@ pub fn scan_sessions() -> Vec<SessionMeta> {
         }
     }
 
+    cache::prune_provider_files(PROVIDER_ID, &seen_paths);
     sessions
 }
 
@@ -137,27 +159,395 @@ pub fn delete_session(_root: &Path, path: &Path, session_id: &str) -> Result<boo
     Ok(true)
 }
 
+struct OptionalString(Option<String>);
+
+impl<'de> Deserialize<'de> for OptionalString {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        struct OptionalStringVisitor;
+        impl<'de> Visitor<'de> for OptionalStringVisitor {
+            type Value = OptionalString;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+                formatter.write_str("any JSON value")
+            }
+
+            fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(OptionalString(Some(v.to_string())))
+            }
+
+            fn visit_string<E>(self, v: String) -> Result<Self::Value, E> {
+                Ok(OptionalString(Some(v)))
+            }
+
+            fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+                Ok(OptionalString(None))
+            }
+
+            fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+                Ok(OptionalString(None))
+            }
+
+            fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> {
+                Ok(OptionalString(None))
+            }
+
+            fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+                Ok(OptionalString(None))
+            }
+
+            fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                Ok(OptionalString(None))
+            }
+
+            fn visit_none<E>(self) -> Result<Self::Value, E> {
+                Ok(OptionalString(None))
+            }
+
+            fn visit_some<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
+            where
+                D: Deserializer<'de>,
+            {
+                OptionalString::deserialize(deserializer)
+            }
+
+            fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+            where
+                A: SeqAccess<'de>,
+            {
+                while seq.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(OptionalString(None))
+            }
+
+            fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+            where
+                A: MapAccess<'de>,
+            {
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(OptionalString(None))
+            }
+        }
+        deserializer.deserialize_any(OptionalStringVisitor)
+    }
+}
+
+struct OptionalTimestampMs(Option<i64>);
+
+impl<'de> Deserialize<'de> for OptionalTimestampMs {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        struct TimestampVisitor;
+        impl<'de> Visitor<'de> for TimestampVisitor {
+            type Value = OptionalTimestampMs;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+                formatter.write_str("a timestamp string or number")
+            }
+
+            fn visit_i64<E>(self, n: i64) -> Result<Self::Value, E> {
+                Ok(OptionalTimestampMs(Some(if n > 1_000_000_000_000 {
+                    n
+                } else {
+                    n * 1000
+                })))
+            }
+
+            fn visit_u64<E>(self, n: u64) -> Result<Self::Value, E> {
+                let n = n as i64;
+                Ok(OptionalTimestampMs(Some(if n > 1_000_000_000_000 {
+                    n
+                } else {
+                    n * 1000
+                })))
+            }
+
+            fn visit_f64<E>(self, n: f64) -> Result<Self::Value, E> {
+                let n = n as i64;
+                Ok(OptionalTimestampMs(Some(if n > 1_000_000_000_000 {
+                    n
+                } else {
+                    n * 1000
+                })))
+            }
+
+            fn visit_str<E>(self, raw: &str) -> Result<Self::Value, E> {
+                let ts = chrono::DateTime::parse_from_rfc3339(raw)
+                    .ok()
+                    .map(|dt| dt.timestamp_millis());
+                Ok(OptionalTimestampMs(ts))
+            }
+
+            fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+                Ok(OptionalTimestampMs(None))
+            }
+
+            fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                Ok(OptionalTimestampMs(None))
+            }
+
+            fn visit_none<E>(self) -> Result<Self::Value, E> {
+                Ok(OptionalTimestampMs(None))
+            }
+
+            fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+            where
+                A: SeqAccess<'de>,
+            {
+                while seq.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(OptionalTimestampMs(None))
+            }
+
+            fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+            where
+                A: MapAccess<'de>,
+            {
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(OptionalTimestampMs(None))
+            }
+        }
+        deserializer.deserialize_any(TimestampVisitor)
+    }
+}
+
+struct MessageProbe {
+    msg_type: Option<String>,
+    content: Option<String>,
+}
+
+impl<'de> Deserialize<'de> for MessageProbe {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        struct MessageProbeVisitor;
+        impl<'de> Visitor<'de> for MessageProbeVisitor {
+            type Value = MessageProbe;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+                formatter.write_str("a Gemini message object")
+            }
+
+            fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+            where
+                A: MapAccess<'de>,
+            {
+                let mut msg_type = None;
+                let mut content = None;
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "type" => msg_type = map.next_value::<OptionalString>()?.0,
+                        "content" => content = map.next_value::<OptionalString>()?.0,
+                        _ => {
+                            let _ = map.next_value::<IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(MessageProbe { msg_type, content })
+            }
+
+            fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+                Ok(MessageProbe {
+                    msg_type: None,
+                    content: None,
+                })
+            }
+
+            fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+                Ok(MessageProbe {
+                    msg_type: None,
+                    content: None,
+                })
+            }
+
+            fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> {
+                Ok(MessageProbe {
+                    msg_type: None,
+                    content: None,
+                })
+            }
+
+            fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+                Ok(MessageProbe {
+                    msg_type: None,
+                    content: None,
+                })
+            }
+
+            fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> {
+                Ok(MessageProbe {
+                    msg_type: None,
+                    content: None,
+                })
+            }
+
+            fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                Ok(MessageProbe {
+                    msg_type: None,
+                    content: None,
+                })
+            }
+
+            fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+            where
+                A: SeqAccess<'de>,
+            {
+                while seq.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(MessageProbe {
+                    msg_type: None,
+                    content: None,
+                })
+            }
+        }
+        deserializer.deserialize_any(MessageProbeVisitor)
+    }
+}
+
+struct FirstUserMessageTitle(Option<String>);
+
+impl<'de> Deserialize<'de> for FirstUserMessageTitle {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        struct MessagesVisitor;
+        impl<'de> Visitor<'de> for MessagesVisitor {
+            type Value = FirstUserMessageTitle;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+                formatter.write_str("a messages array")
+            }
+
+            fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+            where
+                A: SeqAccess<'de>,
+            {
+                let mut title = None;
+                let mut found_first_user = false;
+                while let Some(found) = if found_first_user {
+                    seq.next_element::<IgnoredAny>()?.map(|_| None)
+                } else {
+                    seq.next_element::<MessageProbe>()?.map(Some)
+                } {
+                    if let Some(probe) = found {
+                        if probe.msg_type.as_deref() == Some("user") {
+                            found_first_user = true;
+                            title = probe
+                                .content
+                                .as_deref()
+                                .filter(|s| !s.trim().is_empty())
+                                .map(|s| truncate_summary(s, 160));
+                        }
+                    }
+                }
+                Ok(FirstUserMessageTitle(title))
+            }
+
+            fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+                Ok(FirstUserMessageTitle(None))
+            }
+
+            fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+                Ok(FirstUserMessageTitle(None))
+            }
+
+            fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> {
+                Ok(FirstUserMessageTitle(None))
+            }
+
+            fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+                Ok(FirstUserMessageTitle(None))
+            }
+
+            fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> {
+                Ok(FirstUserMessageTitle(None))
+            }
+
+            fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                Ok(FirstUserMessageTitle(None))
+            }
+
+            fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+            where
+                A: MapAccess<'de>,
+            {
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(FirstUserMessageTitle(None))
+            }
+        }
+        deserializer.deserialize_any(MessagesVisitor)
+    }
+}
+
+struct StreamingGeminiMeta {
+    session_id: Option<String>,
+    created_at: Option<i64>,
+    last_active_at: Option<i64>,
+    title: Option<String>,
+}
+
+impl<'de> Deserialize<'de> for StreamingGeminiMeta {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        struct GeminiRootVisitor;
+        impl<'de> Visitor<'de> for GeminiRootVisitor {
+            type Value = StreamingGeminiMeta;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+                formatter.write_str("a Gemini session JSON object")
+            }
+
+            fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+            where
+                A: MapAccess<'de>,
+            {
+                let mut session_id = None;
+                let mut created_at = None;
+                let mut last_active_at = None;
+                let mut title = None;
+
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "sessionId" => session_id = map.next_value::<OptionalString>()?.0,
+                        "startTime" => created_at = map.next_value::<OptionalTimestampMs>()?.0,
+                        "lastUpdated" => {
+                            last_active_at = map.next_value::<OptionalTimestampMs>()?.0;
+                        }
+                        "messages" => title = map.next_value::<FirstUserMessageTitle>()?.0,
+                        _ => {
+                            let _ = map.next_value::<IgnoredAny>()?;
+                        }
+                    }
+                }
+
+                Ok(StreamingGeminiMeta {
+                    session_id,
+                    created_at,
+                    last_active_at,
+                    title,
+                })
+            }
+        }
+        deserializer
+            .deserialize_map(GeminiRootVisitor)
+            .map_err(de::Error::custom)
+    }
+}
+
 fn parse_session(path: &Path) -> Option<SessionMeta> {
-    let data = std::fs::read_to_string(path).ok()?;
-    let value: Value = serde_json::from_str(&data).ok()?;
+    let file = File::open(path).ok()?;
+    let reader = BufReader::new(file);
+    let parsed: StreamingGeminiMeta = serde_json::from_reader(reader).ok()?;
 
-    let session_id = value.get("sessionId").and_then(Value::as_str)?.to_string();
-
-    let created_at = value.get("startTime").and_then(parse_timestamp_to_ms);
-    let last_active_at = value.get("lastUpdated").and_then(parse_timestamp_to_ms);
-
-    // Derive title from first user message
-    let title = value
-        .get("messages")
-        .and_then(Value::as_array)
-        .and_then(|msgs| {
-            msgs.iter()
-                .find(|m| m.get("type").and_then(Value::as_str) == Some("user"))
-                .and_then(|m| m.get("content").and_then(Value::as_str))
-                .filter(|s| !s.trim().is_empty())
-                .map(|s| truncate_summary(s, 160))
-        });
-
+    let session_id = parsed.session_id?;
+    let created_at = parsed.created_at;
+    let last_active_at = parsed.last_active_at;
+    let title = parsed.title;
     let source_path = path.to_string_lossy().to_string();
 
     Some(SessionMeta {
@@ -258,6 +648,72 @@ mod tests {
         assert_eq!(msgs[1].role, "assistant");
         assert!(msgs[1].content.contains("Here are the results."));
         assert!(msgs[1].content.contains("[Tool: web_fetch]"));
+    }
+
+    #[test]
+    fn streaming_parse_session_matches_full_value_parse() {
+        let temp = tempdir().expect("tempdir");
+        let path = temp.path().join("large-session.json");
+        let big_payload = "a".repeat(4096);
+        let mut msgs = Vec::new();
+        msgs.push(serde_json::json!({
+            "id": "0",
+            "timestamp": "2026-03-10T08:00:00Z",
+            "type": "info",
+            "content": "system banner"
+        }));
+        msgs.push(serde_json::json!({
+            "id": "1",
+            "timestamp": "2026-03-10T08:00:01Z",
+            "type": "user",
+            "content": "Explain streaming serde visitors in Rust"
+        }));
+        for i in 2..200 {
+            msgs.push(serde_json::json!({
+                "id": i.to_string(),
+                "timestamp": "2026-03-10T08:01:00Z",
+                "type": if i % 2 == 0 { "gemini" } else { "user" },
+                "content": format!("msg {i}: {big_payload}"),
+                "toolCalls": [{"id": "c1", "name": "read_file", "args": {"blob": big_payload}}]
+            }));
+        }
+        let doc = serde_json::json!({
+            "sessionId": "gemini-stream-parity-1",
+            "startTime": "2026-03-10T08:00:00.000Z",
+            "lastUpdated": "2026-03-10T08:30:00.000Z",
+            "extraNested": {"ignored": [1, 2, 3]},
+            "messages": msgs,
+        });
+        std::fs::write(&path, serde_json::to_string(&doc).unwrap()).expect("write");
+
+        let streamed = parse_session(&path).expect("streamed parse");
+
+        // Reference full-Value parse
+        let data = std::fs::read_to_string(&path).unwrap();
+        let value: Value = serde_json::from_str(&data).unwrap();
+        let ref_session_id = value.get("sessionId").and_then(Value::as_str).unwrap();
+        let ref_created = value.get("startTime").and_then(parse_timestamp_to_ms);
+        let ref_updated = value.get("lastUpdated").and_then(parse_timestamp_to_ms);
+        let ref_title = value
+            .get("messages")
+            .and_then(Value::as_array)
+            .and_then(|arr| {
+                arr.iter()
+                    .find(|m| m.get("type").and_then(Value::as_str) == Some("user"))
+                    .and_then(|m| m.get("content").and_then(Value::as_str))
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|s| truncate_summary(s, 160))
+            });
+
+        assert_eq!(streamed.session_id, ref_session_id);
+        assert_eq!(streamed.created_at, ref_created);
+        assert_eq!(streamed.last_active_at, ref_updated.or(ref_created));
+        assert_eq!(streamed.title, ref_title);
+        assert_eq!(streamed.summary, ref_title);
+        assert_eq!(
+            streamed.resume_command.as_deref(),
+            Some("gemini --resume gemini-stream-parity-1")
+        );
     }
 
     #[test]

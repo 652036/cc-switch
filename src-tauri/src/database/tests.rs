@@ -1309,3 +1309,210 @@ async fn wal_read_pool_serves_proxy_reads_while_write_conn_is_locked() {
 
     writer.join().expect("writer thread join");
 }
+
+#[test]
+fn legacy_endpoints_are_indexed_after_startup_migration() {
+    let conn = Connection::open_in_memory().expect("open memory db");
+    conn.execute_batch(
+        "CREATE TABLE provider_endpoints (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            provider_id TEXT NOT NULL,
+            app_type TEXT NOT NULL,
+            url TEXT NOT NULL
+        );
+        INSERT INTO provider_endpoints (provider_id, app_type, url)
+        VALUES ('p1', 'claude', 'https://example.org');",
+    )
+    .expect("seed endpoints without added_at");
+
+    Database::create_tables_on_conn(&conn).expect("initialize before migration");
+    Database::apply_schema_migrations_on_conn(&conn).expect("migrate legacy endpoints");
+
+    let url: String = conn
+        .query_row(
+            "SELECT url FROM provider_endpoints INDEXED BY idx_provider_endpoints_app_provider
+             WHERE app_type = 'claude' AND provider_id = 'p1' AND added_at IS NULL",
+            [],
+            |row| row.get(0),
+        )
+        .expect("read legacy row through the new index");
+    assert_eq!(url, "https://example.org");
+}
+
+#[test]
+fn test_migrate_v20_to_v21_creates_provider_endpoints_index() {
+    let conn = Connection::open_in_memory().expect("open memory conn");
+    Database::create_tables_on_conn(&conn).expect("create tables");
+    conn.execute(
+        "DROP INDEX IF EXISTS idx_provider_endpoints_app_provider",
+        [],
+    )
+    .expect("drop index");
+    Database::set_user_version(&conn, 20).expect("set v20");
+
+    Database::apply_schema_migrations_on_conn(&conn).expect("migrate v20 -> v21");
+    assert_eq!(Database::get_user_version(&conn).expect("version"), 21);
+
+    let index_exists: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_provider_endpoints_app_provider'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("query sqlite_master");
+    assert_eq!(index_exists, 1);
+}
+
+#[test]
+fn test_get_all_providers_covering_index_and_equivalence() {
+    let db = Database::memory().expect("create memory db");
+
+    // Verify EXPLAIN QUERY PLAN uses covering index without temp b-tree or table scan
+    {
+        let conn = db.conn.lock().expect("lock conn");
+        let mut stmt = conn
+            .prepare(
+                "EXPLAIN QUERY PLAN SELECT provider_id, url, added_at FROM provider_endpoints WHERE app_type = ?1 ORDER BY provider_id ASC, added_at ASC, url ASC",
+            )
+            .expect("prepare explain");
+        let plan_lines: Vec<String> = stmt
+            .query_map(params!["claude"], |row| row.get::<_, String>(3))
+            .expect("query explain")
+            .map(|r| r.expect("plan row"))
+            .collect();
+        let joined = plan_lines.join(" | ");
+        assert!(
+            joined.contains("COVERING INDEX idx_provider_endpoints_app_provider"),
+            "expected covering index in plan, got: {joined}"
+        );
+        assert!(
+            !joined.contains("SCAN provider_endpoints"),
+            "unexpected table scan in plan: {joined}"
+        );
+        assert!(
+            !joined.contains("USE TEMP B-TREE FOR ORDER BY"),
+            "unexpected temp b-tree sort in plan: {joined}"
+        );
+    }
+
+    // Populate providers: zero endpoints, multiple endpoints, null added_at, duplicate URLs
+    for idx in 0..3 {
+        let mut p = Provider::with_id(
+            format!("p{idx}"),
+            format!("Provider {idx}"),
+            json!({ "idx": idx }),
+            None,
+        );
+        p.sort_index = Some(idx);
+        db.save_provider("claude", &p).expect("save provider");
+    }
+
+    {
+        let conn = db.conn.lock().expect("lock conn");
+        // p0: zero endpoints
+        // p1: multiple endpoints + null added_at + duplicate URL (later added_at wins)
+        conn.execute(
+            "INSERT INTO provider_endpoints (provider_id, app_type, url, added_at) VALUES (?1, 'claude', ?2, ?3)",
+            params!["p1", "https://dup.example.com", 100i64],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO provider_endpoints (provider_id, app_type, url, added_at) VALUES (?1, 'claude', ?2, ?3)",
+            params!["p1", "https://dup.example.com", 250i64],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO provider_endpoints (provider_id, app_type, url, added_at) VALUES (?1, 'claude', ?2, NULL)",
+            params!["p1", "https://null-ts.example.com"],
+        )
+        .unwrap();
+        // p2: single endpoint
+        conn.execute(
+            "INSERT INTO provider_endpoints (provider_id, app_type, url, added_at) VALUES (?1, 'claude', ?2, ?3)",
+            params!["p2", "https://only.example.com", 42i64],
+        )
+        .unwrap();
+        // Other app_type row must not leak into claude
+        let other = Provider::with_id("p1".to_string(), "Codex P1".to_string(), json!({}), None);
+        drop(conn);
+        db.save_provider("codex", &other).expect("save codex");
+        let conn = db.conn.lock().expect("lock conn");
+        conn.execute(
+            "INSERT INTO provider_endpoints (provider_id, app_type, url, added_at) VALUES (?1, 'codex', ?2, ?3)",
+            params!["p1", "https://codex.example.com", 999i64],
+        )
+        .unwrap();
+    }
+
+    let providers = db.get_all_providers("claude").expect("get_all_providers");
+    let keys: Vec<&String> = providers.keys().collect();
+    assert_eq!(keys, vec!["p0", "p1", "p2"]);
+
+    let p0_eps = &providers["p0"].meta.as_ref().unwrap().custom_endpoints;
+    assert!(p0_eps.is_empty());
+
+    let p1_eps = &providers["p1"].meta.as_ref().unwrap().custom_endpoints;
+    assert_eq!(p1_eps.len(), 2);
+    assert_eq!(p1_eps["https://dup.example.com"].added_at, 250);
+    assert_eq!(
+        p1_eps["https://dup.example.com"].url,
+        "https://dup.example.com"
+    );
+    assert_eq!(p1_eps["https://dup.example.com"].last_used, None);
+    assert_eq!(p1_eps["https://null-ts.example.com"].added_at, 0);
+
+    let p2_eps = &providers["p2"].meta.as_ref().unwrap().custom_endpoints;
+    assert_eq!(p2_eps.len(), 1);
+    assert_eq!(p2_eps["https://only.example.com"].added_at, 42);
+}
+
+#[test]
+fn test_get_all_providers_batch_benchmark_100x20() {
+    let db = Database::memory().expect("create memory db");
+    for i in 0..100 {
+        let mut p = Provider::with_id(
+            format!("bench-{i:03}"),
+            format!("Bench {i}"),
+            json!({ "i": i }),
+            None,
+        );
+        p.sort_index = Some(i);
+        db.save_provider("claude", &p).expect("save provider");
+    }
+    {
+        let mut conn = db.conn.lock().expect("lock conn");
+        let tx = conn.transaction().expect("tx");
+        {
+            let mut stmt = tx
+                .prepare("INSERT INTO provider_endpoints (provider_id, app_type, url, added_at) VALUES (?1, 'claude', ?2, ?3)")
+                .unwrap();
+            for i in 0..100 {
+                let pid = format!("bench-{i:03}");
+                for j in 0..20 {
+                    stmt.execute(params![
+                        pid,
+                        format!("https://ep-{i}-{j}.example.com"),
+                        (j + 1) as i64
+                    ])
+                    .unwrap();
+                }
+            }
+        }
+        tx.commit().unwrap();
+    }
+
+    let start = std::time::Instant::now();
+    let providers = db.get_all_providers("claude").expect("get_all_providers");
+    let elapsed = start.elapsed();
+    assert_eq!(providers.len(), 100);
+    assert_eq!(
+        providers["bench-099"]
+            .meta
+            .as_ref()
+            .unwrap()
+            .custom_endpoints
+            .len(),
+        20
+    );
+    eprintln!("[bench] get_all_providers (100 providers x 20 endpoints): {elapsed:?}");
+}

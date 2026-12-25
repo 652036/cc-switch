@@ -1419,7 +1419,7 @@ impl RequestForwarder {
         if is_copilot && !is_full_url {
             if let Some(app_handle) = &self.app_handle {
                 let copilot_state = app_handle.state::<CopilotAuthState>();
-                let copilot_auth = copilot_state.0.read().await;
+                let copilot_auth = &copilot_state.0;
 
                 // 从 provider.meta 获取关联的 GitHub 账号 ID
                 let account_id = provider
@@ -1745,8 +1745,7 @@ impl RequestForwarder {
             if auth.strategy == AuthStrategy::GitHubCopilot {
                 if let Some(app_handle) = &self.app_handle {
                     let copilot_state = app_handle.state::<CopilotAuthState>();
-                    let copilot_auth: tokio::sync::RwLockReadGuard<'_, CopilotAuthManager> =
-                        copilot_state.0.read().await;
+                    let copilot_auth: &CopilotAuthManager = &copilot_state.0;
 
                     // 从 provider.meta 获取关联的 GitHub 账号 ID（多账号支持）
                     let account_id = provider
@@ -1865,8 +1864,7 @@ impl RequestForwarder {
             if auth.strategy == AuthStrategy::XaiOAuth {
                 if let Some(app_handle) = &self.app_handle {
                     let xai_state = app_handle.state::<XaiOAuthState>();
-                    let xai_auth: tokio::sync::RwLockReadGuard<'_, XaiOAuthManager> =
-                        xai_state.0.read().await;
+                    let xai_auth: &XaiOAuthManager = &xai_state.0;
                     let account_id = provider
                         .meta
                         .as_ref()
@@ -2398,7 +2396,7 @@ impl RequestForwarder {
                 method.clone(),
                 ordered_headers,
                 extensions.clone(),
-                body_bytes,
+                bytes::Bytes::from(body_bytes),
                 timeout,
                 upstream_proxy_url.as_deref(),
             )
@@ -2712,7 +2710,7 @@ impl RequestForwarder {
             return;
         };
         let copilot_state = app_handle.state::<CopilotAuthState>();
-        let copilot_auth = copilot_state.0.read().await;
+        let copilot_auth = &copilot_state.0;
         let account_id = provider
             .meta
             .as_ref()
@@ -2746,7 +2744,7 @@ impl RequestForwarder {
         };
 
         let copilot_state = app_handle.state::<CopilotAuthState>();
-        let copilot_auth = copilot_state.0.read().await;
+        let copilot_auth = &copilot_state.0;
         let account_id = provider
             .meta
             .as_ref()

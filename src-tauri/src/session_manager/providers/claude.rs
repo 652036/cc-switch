@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -5,7 +6,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use crate::config::get_claude_config_dir;
-use crate::session_manager::{SessionMessage, SessionMeta};
+use crate::session_manager::{cache, SessionMessage, SessionMeta};
 
 use super::utils::{
     extract_text, parse_timestamp_to_ms, path_basename, read_head_tail_lines, truncate_summary,
@@ -19,13 +20,28 @@ pub fn scan_sessions() -> Vec<SessionMeta> {
     let mut files = Vec::new();
     collect_jsonl_files(&root, &mut files);
 
+    let mut seen_paths = HashSet::with_capacity(files.len());
     let mut sessions = Vec::new();
     for path in files {
-        if let Some(meta) = parse_session(&path) {
+        seen_paths.insert(path.clone());
+        let fp = cache::file_fingerprint(&path);
+        let meta = if let Some(fp) = fp {
+            if let Some(cached) = cache::get_file_meta(PROVIDER_ID, &path, fp) {
+                cached
+            } else {
+                let parsed = parse_session(&path);
+                cache::put_file_meta(PROVIDER_ID, path, fp, parsed.clone());
+                parsed
+            }
+        } else {
+            parse_session(&path)
+        };
+        if let Some(meta) = meta {
             sessions.push(meta);
         }
     }
 
+    cache::prune_provider_files(PROVIDER_ID, &seen_paths);
     sessions
 }
 

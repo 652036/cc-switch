@@ -116,6 +116,11 @@ const VALID_TOOLS: [&str; 8] = [
     "claude", "codex", "gemini", "grok", "opencode", "openclaw", "hermes", "pi",
 ];
 
+const MAX_CONCURRENT_TOOL_PROBES: usize = 4;
+
+static LOCAL_TOOL_PROBE_SEMAPHORE: Lazy<std::sync::Arc<tokio::sync::Semaphore>> =
+    Lazy::new(|| std::sync::Arc::new(tokio::sync::Semaphore::new(MAX_CONCURRENT_TOOL_PROBES)));
+
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WslShellPreferenceInput {
@@ -155,7 +160,9 @@ pub async fn get_tool_versions(
     tools: Option<Vec<String>>,
     wsl_shell_by_tool: Option<HashMap<String, WslShellPreferenceInput>>,
 ) -> Result<Vec<ToolVersion>, String> {
-    let requested: Vec<&str> = if let Some(tools) = tools.as_ref() {
+    use futures::stream::{self, StreamExt};
+
+    let requested: Vec<&'static str> = if let Some(tools) = tools.as_ref() {
         let set: std::collections::HashSet<&str> = tools.iter().map(|s| s.as_str()).collect();
         VALID_TOOLS
             .iter()
@@ -165,17 +172,37 @@ pub async fn get_tool_versions(
     } else {
         VALID_TOOLS.to_vec()
     };
-    let mut results = Vec::new();
 
-    for tool in requested {
-        let pref = wsl_shell_by_tool.as_ref().and_then(|m| m.get(tool));
-        let tool_wsl_shell = pref.and_then(|p| p.wsl_shell.as_deref());
-        let tool_wsl_shell_flag = pref.and_then(|p| p.wsl_shell_flag.as_deref());
+    let tasks: Vec<(String, Option<String>, Option<String>)> = requested
+        .into_iter()
+        .map(|tool| {
+            let pref = wsl_shell_by_tool.as_ref().and_then(|m| m.get(tool));
+            (
+                tool.to_string(),
+                pref.and_then(|p| p.wsl_shell.clone()),
+                pref.and_then(|p| p.wsl_shell_flag.clone()),
+            )
+        })
+        .collect();
 
-        results.push(get_single_tool_version_impl(tool, tool_wsl_shell, tool_wsl_shell_flag).await);
-    }
+    let results = stream::iter(tasks)
+        .map(get_single_tool_version_owned)
+        .buffered(MAX_CONCURRENT_TOOL_PROBES)
+        .collect::<Vec<_>>()
+        .await;
 
     Ok(results)
+}
+
+async fn get_single_tool_version_owned(
+    (tool, tool_wsl_shell, tool_wsl_shell_flag): (String, Option<String>, Option<String>),
+) -> ToolVersion {
+    get_single_tool_version_impl(
+        &tool,
+        tool_wsl_shell.as_deref(),
+        tool_wsl_shell_flag.as_deref(),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -746,6 +773,162 @@ fn windows_cmd_double_quote_arg(value: &str) -> String {
     win_double_quote(value)
 }
 
+fn probe_local_tool_version(
+    tool: &str,
+    wsl_distro: Option<&str>,
+    wsl_shell: Option<&str>,
+    wsl_shell_flag: Option<&str>,
+) -> ShellProbe {
+    if let Some(distro) = wsl_distro {
+        try_get_version_wsl(tool, distro, wsl_shell, wsl_shell_flag)
+    } else {
+        #[cfg(target_os = "windows")]
+        {
+            match probe_path_default_version(tool) {
+                ShellProbe::NotFound(_) => scan_cli_version(tool),
+                found => found,
+            }
+        }
+
+        #[cfg(not(target_os = "windows"))]
+        {
+            match try_get_version(tool) {
+                ShellProbe::NotFound(_) => scan_cli_version(tool),
+                found => found,
+            }
+        }
+    }
+}
+
+async fn probe_local_tool_version_offloaded(
+    tool: String,
+    wsl_shell: Option<String>,
+    wsl_shell_flag: Option<String>,
+) -> (String, Option<String>, ShellProbe) {
+    let permit = LOCAL_TOOL_PROBE_SEMAPHORE
+        .clone()
+        .acquire_owned()
+        .await
+        .ok();
+    let fallback_tool = tool.clone();
+    match tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        let (env_type, wsl_distro) = tool_env_type_and_wsl_distro(&tool);
+        let probe = probe_local_tool_version(
+            &tool,
+            wsl_distro.as_deref(),
+            wsl_shell.as_deref(),
+            wsl_shell_flag.as_deref(),
+        );
+        (env_type, wsl_distro, probe)
+    })
+    .await
+    {
+        Ok(res) => res,
+        Err(e) => {
+            let (env_type, wsl_distro) = tool_env_type_and_wsl_distro(&fallback_tool);
+            (
+                env_type,
+                wsl_distro,
+                ShellProbe::NotFound(format!("local version probe task failed: {e}")),
+            )
+        }
+    }
+}
+
+enum RemoteLatestProbe {
+    NpmDistTags(Option<serde_json::Map<String, serde_json::Value>>),
+    OpenCode {
+        npm_dist_tags: Option<serde_json::Map<String, serde_json::Value>>,
+        github_fallback: Option<String>,
+    },
+    Hermes {
+        github: Option<String>,
+        pypi_fallback: Option<String>,
+    },
+    None,
+}
+
+async fn fetch_remote_latest_probe(client: &reqwest::Client, tool: &str) -> RemoteLatestProbe {
+    match tool {
+        "claude" => RemoteLatestProbe::NpmDistTags(
+            fetch_npm_dist_tags(client, "@anthropic-ai/claude-code").await,
+        ),
+        "codex" => {
+            RemoteLatestProbe::NpmDistTags(fetch_npm_dist_tags(client, "@openai/codex").await)
+        }
+        "gemini" => {
+            RemoteLatestProbe::NpmDistTags(fetch_npm_dist_tags(client, "@google/gemini-cli").await)
+        }
+        "grok" => {
+            RemoteLatestProbe::NpmDistTags(fetch_npm_dist_tags(client, "@xai-official/grok").await)
+        }
+        "opencode" => {
+            let npm_dist_tags = fetch_npm_dist_tags(client, "opencode-ai").await;
+            let has_npm_latest = npm_dist_tags
+                .as_ref()
+                .and_then(|tags| tags.get("latest"))
+                .and_then(|v| v.as_str())
+                .is_some();
+            let github_fallback = if has_npm_latest {
+                None
+            } else {
+                fetch_github_latest_version(client, "anomalyco/opencode").await
+            };
+            RemoteLatestProbe::OpenCode {
+                npm_dist_tags,
+                github_fallback,
+            }
+        }
+        "openclaw" => RemoteLatestProbe::NpmDistTags(fetch_npm_dist_tags(client, "openclaw").await),
+        "hermes" => {
+            if let Some(github) =
+                fetch_github_latest_version(client, "NousResearch/hermes-agent").await
+            {
+                RemoteLatestProbe::Hermes {
+                    github: Some(github),
+                    pypi_fallback: None,
+                }
+            } else {
+                let pypi_fallback = fetch_pypi_latest_version(client, "hermes-agent").await;
+                RemoteLatestProbe::Hermes {
+                    github: None,
+                    pypi_fallback,
+                }
+            }
+        }
+        "pi" => RemoteLatestProbe::NpmDistTags(
+            fetch_npm_dist_tags(client, "@earendil-works/pi-coding-agent").await,
+        ),
+        _ => RemoteLatestProbe::None,
+    }
+}
+
+fn resolve_remote_latest(
+    tool: &str,
+    probe: RemoteLatestProbe,
+    local_version: Option<&str>,
+) -> Option<String> {
+    match probe {
+        RemoteLatestProbe::NpmDistTags(Some(dist_tags)) => {
+            pick_latest_version(&dist_tags, npm_prerelease_tags(tool), local_version)
+        }
+        RemoteLatestProbe::NpmDistTags(None) => None,
+        RemoteLatestProbe::OpenCode {
+            npm_dist_tags,
+            github_fallback,
+        } => npm_dist_tags
+            .as_ref()
+            .and_then(|tags| pick_latest_version(tags, npm_prerelease_tags(tool), local_version))
+            .or(github_fallback),
+        RemoteLatestProbe::Hermes {
+            github,
+            pypi_fallback,
+        } => github.or_else(|| drop_latest_behind_local(pypi_fallback, local_version)),
+        RemoteLatestProbe::None => None,
+    }
+}
+
 /// 获取单个工具的版本信息（内部实现）
 async fn get_single_tool_version_impl(
     tool: &str,
@@ -757,77 +940,26 @@ async fn get_single_tool_version_impl(
         "unexpected tool name in get_single_tool_version_impl: {tool}"
     );
 
-    // 判断该工具的运行环境 & WSL distro（如有）
-    let (env_type, wsl_distro) = tool_env_type_and_wsl_distro(tool);
-
     // 使用全局 HTTP 客户端（已包含代理配置）
     let client = crate::proxy::http_client::get();
 
-    // 1. 获取本地版本
-    let probe = if let Some(distro) = wsl_distro.as_deref() {
-        try_get_version_wsl(tool, distro, wsl_shell, wsl_shell_flag)
-    } else {
-        #[cfg(target_os = "windows")]
-        {
-            // Probe the PATH-default entry (what `tool` resolves to in a
-            // terminal) first, and only fall back to the directory scan when it
-            // is genuinely absent (NotFound). Two goals:
-            // 1. Keep the displayed "current version" aligned with the version
-            //    the user actually runs — a stale shim in a hardcoded fallback
-            //    dir (e.g. an old `%APPDATA%\npm`) must not override a newer
-            //    PATH install (#4701: "updated but still shows the old version").
-            // 2. Mirror the non-Windows structure (`try_get_version` →
-            //    `scan_cli_version`).
-            // `probe_path_default_version` executes only the real executable
-            //    resolved by `where` (App Execution Aliases filtered out), so
-            //    it never `cmd /C tool` into a protocol handler.
-            match probe_path_default_version(tool) {
-                ShellProbe::NotFound(_) => scan_cli_version(tool),
-                found => found,
-            }
-        }
+    // 1 & 2. 本地 CLI 探测（offload 到受信号量保护的 blocking 线程池）与远程版本 HTTP 查询并发执行
+    let ((env_type, wsl_distro, probe), remote_probe) = tokio::join!(
+        probe_local_tool_version_offloaded(
+            tool.to_string(),
+            wsl_shell.map(str::to_string),
+            wsl_shell_flag.map(str::to_string),
+        ),
+        fetch_remote_latest_probe(&client, tool),
+    );
 
-        #[cfg(not(target_os = "windows"))]
-        {
-            // PATH 第一个命令优先；只有它确实没装(NotFound)才去常见目录兜底扫描。
-            match try_get_version(tool) {
-                ShellProbe::NotFound(_) => scan_cli_version(tool),
-                found => found,
-            }
-        }
-    };
     let (local_version, local_error, installed_but_broken) = match probe {
         ShellProbe::Found(v) => (Some(v), None, false),
         ShellProbe::FoundButFailed(e) => (None, Some(e), true),
         ShellProbe::NotFound(e) => (None, Some(e), false),
     };
 
-    // 2. 获取远程最新版本（npm 工具在本地领先 latest 时会按预发布通道补查，见
-    //    fetch_npm_latest_for_tool / npm_prerelease_tags）
-    let local = local_version.as_deref();
-    let latest_version = match tool {
-        "claude" => {
-            fetch_npm_latest_for_tool(&client, "@anthropic-ai/claude-code", tool, local).await
-        }
-        "codex" => fetch_npm_latest_for_tool(&client, "@openai/codex", tool, local).await,
-        "gemini" => fetch_npm_latest_for_tool(&client, "@google/gemini-cli", tool, local).await,
-        "grok" => fetch_npm_latest_for_tool(&client, "@xai-official/grok", tool, local).await,
-        "opencode" => {
-            if let Some(version) =
-                fetch_npm_latest_for_tool(&client, "opencode-ai", tool, local).await
-            {
-                Some(version)
-            } else {
-                fetch_github_latest_version(&client, "anomalyco/opencode").await
-            }
-        }
-        "openclaw" => fetch_npm_latest_for_tool(&client, "openclaw", tool, local).await,
-        "hermes" => fetch_hermes_latest_version(&client, local).await,
-        "pi" => {
-            fetch_npm_latest_for_tool(&client, "@earendil-works/pi-coding-agent", tool, local).await
-        }
-        _ => None,
-    };
+    let latest_version = resolve_remote_latest(tool, remote_probe, local_version.as_deref());
 
     ToolVersion {
         name: tool.to_string(),
@@ -957,18 +1089,6 @@ async fn fetch_npm_dist_tags(
     json.get("dist-tags")?.as_object().cloned()
 }
 
-/// 查询某 npm 工具要展示的"最新版本":取 `latest`,并在本地版本领先时按工具的
-/// 预发布通道(见 `npm_prerelease_tags`)补查 —— 复用同一次 registry 响应,无额外请求。
-async fn fetch_npm_latest_for_tool(
-    client: &reqwest::Client,
-    package: &str,
-    tool: &str,
-    local_version: Option<&str>,
-) -> Option<String> {
-    let dist_tags = fetch_npm_dist_tags(client, package).await?;
-    pick_latest_version(&dist_tags, npm_prerelease_tags(tool), local_version)
-}
-
 /// 版本探测请求的请求级超时。全局客户端是给代理转发用的（总超时 600s / 连接 30s），
 /// 探测 latest 若沿用它，api.github.com / pypi.org 被阻断或握手后挂起时，Hermes 卡片
 /// 与「刷新 / 全部升级」按钮会一直等；探测拿不到就退到下一来源或显示未知即可。
@@ -1026,24 +1146,6 @@ fn drop_latest_behind_local(latest: Option<String>, local_version: Option<&str>)
         .and_then(|local| compare_semver(local, &latest))
         .is_some_and(|ord| ord == std::cmp::Ordering::Greater);
     (!local_leads).then_some(latest)
-}
-
-/// Hermes 的「最新版本」：GitHub Releases 为主，PyPI 兜底。
-///
-/// cc-switch 安装/升级 Hermes 走的是官方 install.sh（`git clone` main 分支）与
-/// `hermes update`（`git pull`），整条链路与 PyPI 无关；而 PyPI 的 `hermes-agent`
-/// 自 0.19.0（2026-07-20）起停更，上游只在 GitHub Releases 发版
-/// （#6475 / #6618 / #7033：「最新版本」长期停在 0.19.0、比当前还旧、升级按钮不出现）。
-/// 仅当 GitHub 不可达或被限流时才退到 PyPI，且该值已被本地超过时不展示，宁可显示未知。
-async fn fetch_hermes_latest_version(
-    client: &reqwest::Client,
-    local_version: Option<&str>,
-) -> Option<String> {
-    if let Some(version) = fetch_github_latest_version(client, "NousResearch/hermes-agent").await {
-        return Some(version);
-    }
-    let pypi = fetch_pypi_latest_version(client, "hermes-agent").await;
-    drop_latest_behind_local(pypi, local_version)
 }
 
 /// Helper function to fetch latest version from PyPI

@@ -55,7 +55,7 @@ use std::sync::{Arc, Mutex, RwLock, TryLockError};
 
 /// 当前 Schema 版本号
 /// 每次修改表结构时递增，并在 schema.rs 中添加相应的迁移逻辑
-pub(crate) const SCHEMA_VERSION: i32 = 20;
+pub(crate) const SCHEMA_VERSION: i32 = 21;
 
 /// Bounded read-only SQLite connection pool size for file-backed databases.
 const READ_POOL_SIZE: usize = 4;

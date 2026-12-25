@@ -1,3 +1,4 @@
+pub(crate) mod cache;
 pub mod providers;
 pub mod terminal;
 
@@ -202,7 +203,7 @@ fn delete_session_with_roots(
     let (validated_root, validated_source) =
         resolve_session_path_with_roots(provider_id, source_path, roots)?;
 
-    match provider_id {
+    let deleted = match provider_id {
         "codex" => codex::delete_session(&validated_root, &validated_source, session_id),
         "claude" => claude::delete_session(&validated_root, &validated_source, session_id),
         "opencode" => opencode::delete_session(&validated_root, &validated_source, session_id),
@@ -212,7 +213,16 @@ fn delete_session_with_roots(
         "hermes" => hermes::delete_session(&validated_root, &validated_source, session_id),
         "pi" => pi::delete_session(&validated_root, &validated_source, session_id),
         _ => Err(format!("Unsupported provider: {provider_id}")),
+    }?;
+    if deleted {
+        cache::evict_deleted_session(
+            provider_id,
+            session_id,
+            &source_path.to_string_lossy(),
+            Some(&validated_source),
+        );
     }
+    Ok(deleted)
 }
 
 fn provider_roots(provider_id: &str) -> Result<Vec<PathBuf>, String> {
@@ -415,5 +425,153 @@ mod tests {
                 .expect_err("symlink escaping root must be rejected");
             assert!(err.contains("outside provider roots"));
         }
+    }
+
+    // The cold-scan benchmark clears the same process-wide cache.
+    static CACHE_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn cache_evicts_deleted_session_immediately() {
+        let _cache_guard = CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let root = tempdir().expect("root");
+        let source = root.path().join("evict-test.jsonl");
+        write_codex_session(&source, "evict-session-1");
+
+        let fp = cache::file_fingerprint(&source).expect("fp");
+        cache::put_titled_file_meta(
+            "codex",
+            source.clone(),
+            fp,
+            Some(SessionMeta {
+                provider_id: "codex".to_string(),
+                session_id: "evict-session-1".to_string(),
+                title: Some("hello".to_string()),
+                summary: None,
+                project_dir: Some("/tmp/project".to_string()),
+                created_at: Some(1),
+                last_active_at: Some(2),
+                source_path: Some(source.to_string_lossy().to_string()),
+                resume_command: None,
+            }),
+            Some("hello".to_string()),
+        );
+        assert!(cache::get_titled_file_meta("codex", &source, fp).is_some());
+
+        // An out-of-scope request must leave both disk and cache unchanged.
+        let other = tempdir().expect("other root");
+        let denied = delete_session_with_roots(
+            "codex",
+            "evict-session-1",
+            &source,
+            &[other.path().to_path_buf()],
+        )
+        .expect_err("reject deletion outside the configured roots");
+        assert!(denied.contains("outside provider roots"));
+        assert!(source.exists());
+        assert!(cache::get_titled_file_meta("codex", &source, fp).is_some());
+
+        let deleted = delete_session_with_roots(
+            "codex",
+            "evict-session-1",
+            &source,
+            &[root.path().to_path_buf()],
+        )
+        .expect("delete");
+        assert!(deleted);
+        assert!(cache::get_titled_file_meta("codex", &source, fp).is_none());
+    }
+
+    #[test]
+    fn sqlite_fingerprint_detects_wal_and_shm_changes() {
+        let dir = tempdir().expect("dir");
+        let db = dir.path().join("state.db");
+        std::fs::write(&db, b"sqlite-main").expect("write main");
+        let fp1 = cache::sqlite_fingerprint(&db);
+
+        // Appending WAL file invalidates fingerprint even though main DB is unchanged
+        let wal = dir.path().join("state.db-wal");
+        std::fs::write(&wal, b"wal-frame-1").expect("write wal");
+        let fp2 = cache::sqlite_fingerprint(&db);
+        assert_ne!(fp1, fp2);
+
+        // Updating WAL size invalidates again
+        std::fs::write(&wal, b"wal-frame-1-and-2").expect("update wal");
+        let fp3 = cache::sqlite_fingerprint(&db);
+        assert_ne!(fp2, fp3);
+    }
+
+    #[test]
+    fn benchmark_500_sessions_warm_refresh_faster_than_cold_scan() {
+        use std::time::Instant;
+
+        let _cache_guard = CACHE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        cache::clear_all();
+        let root = tempdir().expect("root");
+        let sessions_dir = root.path().join("sessions");
+        std::fs::create_dir_all(&sessions_dir).expect("mkdir");
+
+        // Create 500 synthetic Codex JSONL sessions (>20KB each to exercise seeking + JSON parsing)
+        let pad = "x".repeat(250);
+        let mut body = String::new();
+        for line_i in 0..80 {
+            body.push_str(&format!(
+                "{{\"timestamp\":\"2026-03-06T21:50:{:02}Z\",\"type\":\"response_item\",\"payload\":{{\"type\":\"message\",\"role\":\"assistant\",\"content\":\"reply {line_i} {pad}\"}}}}\n",
+                line_i % 60
+            ));
+        }
+        for i in 0..500 {
+            let sid = format!("bench-session-{i:04}");
+            let path = sessions_dir.join(format!("{sid}.jsonl"));
+            let content = format!(
+                "{{\"timestamp\":\"2026-03-06T21:50:12Z\",\"type\":\"session_meta\",\"payload\":{{\"id\":\"{sid}\",\"cwd\":\"/tmp/project\"}}}}\n\
+                 {{\"timestamp\":\"2026-03-06T21:50:13Z\",\"type\":\"response_item\",\"payload\":{{\"type\":\"message\",\"role\":\"user\",\"content\":\"Prompt {i}\"}}}}\n\
+                 {body}"
+            );
+            std::fs::write(&path, content).expect("write session");
+        }
+
+        // Cold scan (cache empty)
+        let t_cold = Instant::now();
+        let cold =
+            codex::scan_sessions_in_roots_for_bench(&[sessions_dir.clone()], &Default::default());
+        let cold_elapsed = t_cold.elapsed();
+        assert_eq!(cold.len(), 500);
+
+        // Warm refresh (zero file changes -> zero full-file parses)
+        let t_warm = Instant::now();
+        let warm =
+            codex::scan_sessions_in_roots_for_bench(&[sessions_dir.clone()], &Default::default());
+        let warm_elapsed = t_warm.elapsed();
+        assert_eq!(warm.len(), 500);
+
+        // Byte-for-byte JSON parity between cold and warm
+        assert_eq!(
+            serde_json::to_string(&cold).unwrap(),
+            serde_json::to_string(&warm).unwrap()
+        );
+
+        // Updating thread titles updates cached SessionMeta in memory without rereading JSONL
+        let mut updated_titles = std::collections::HashMap::new();
+        updated_titles.insert(
+            "bench-session-0000".to_string(),
+            "Renamed Thread".to_string(),
+        );
+        let renamed = codex::scan_sessions_in_roots_for_bench(&[sessions_dir], &updated_titles);
+        let found = renamed
+            .iter()
+            .find(|s| s.session_id == "bench-session-0000")
+            .expect("session 0");
+        assert_eq!(found.title.as_deref(), Some("Renamed Thread"));
+
+        eprintln!(
+            "Session Manager 500-session benchmark: cold={:?}, warm={:?} (speedup={:.1}x)",
+            cold_elapsed,
+            warm_elapsed,
+            cold_elapsed.as_secs_f64() / warm_elapsed.as_secs_f64().max(1e-9)
+        );
+        assert!(
+            warm_elapsed < cold_elapsed,
+            "expected warm refresh ({warm_elapsed:?}) to be faster than cold scan ({cold_elapsed:?})"
+        );
     }
 }
