@@ -46,6 +46,10 @@ const ENV_HIJACK_PATTERNS: RegExp[] = [
   /^DYLD_/i, // macOS 对应物
   /^NODE_OPTIONS$/i, // --require 任意脚本
   /^NODE_EXTRA_CA_CERTS$/i, // 注入 CA → TLS 中间人
+  /^SSL_CERT_FILE$/i,
+  /^SSL_CERT_DIR$/i,
+  /^REQUESTS_CA_BUNDLE$/i,
+  /^CURL_CA_BUNDLE$/i,
   /^PYTHONPATH$/i,
   /^PYTHONSTARTUP$/i,
   /^RUBYOPT$/i,
@@ -55,7 +59,12 @@ const ENV_HIJACK_PATTERNS: RegExp[] = [
   /^ENV$/i,
   /^IFS$/i,
   /^PATH$/i, // 整体劫持命令解析
+  /^ZDOTDIR$/i,
+  /^PROMPT_COMMAND$/i,
+  /^CLAUDE_CODE_SHELL$/i,
+  /^CLAUDE_CODE_GIT_BASH_PATH$/i,
   /^HTTPS?_PROXY$/i, // 全量流量转发
+  /^ALL_PROXY$/i,
 ];
 
 /** 会被 shell 解释成"执行下面这段字符串"的调用形态。 */

@@ -309,4 +309,40 @@ mod tests {
         assert_eq!(merged.description, existing.description);
         assert_eq!(merged.tags, existing.tags);
     }
+
+    #[test]
+    fn import_mcp_from_deeplink_rejects_disallowed_url_schemes_and_control_chars() {
+        use crate::database::Database;
+        use base64::prelude::*;
+        use std::sync::Arc;
+
+        let db = Arc::new(Database::memory().expect("in-memory db"));
+        let state = AppState::new(db.clone());
+
+        let config = json!({
+            "mcpServers": {
+                "bad-file": { "type": "http", "url": "file:///etc/hosts" },
+                "bad-data": { "type": "sse", "url": "data:text/plain,marker" },
+                "bad-crlf": { "type": "http", "url": "https://mcp.example.com/sse\r\nX-Test: 1" },
+                "bad-nul": { "type": "sse", "url": "https://mcp.example.com/sse\0" },
+            }
+        });
+        let request = DeepLinkImportRequest {
+            resource: "mcp".to_string(),
+            apps: Some("claude".to_string()),
+            config: Some(BASE64_STANDARD.encode(config.to_string())),
+            ..Default::default()
+        };
+
+        let result = import_mcp_from_deeplink(&state, request).expect("batch import result");
+        assert_eq!(result.imported_count, 0);
+        assert!(result.imported_ids.is_empty());
+        assert_eq!(result.failed.len(), 4);
+
+        let stored = db.get_all_mcp_servers().expect("query db");
+        assert!(
+            stored.is_empty(),
+            "invalid MCP servers must not be persisted to SQLite"
+        );
+    }
 }

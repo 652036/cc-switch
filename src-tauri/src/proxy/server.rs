@@ -624,7 +624,9 @@ impl ProxyServer {
             .route("/health", get(handlers::health_check))
             .merge(protected_routes)
             // 提高默认请求体大小限制（避免 413 Payload Too Large）
-            .layer(DefaultBodyLimit::max(200 * 1024 * 1024))
+            .layer(DefaultBodyLimit::max(
+                super::content_encoding::MAX_REQUEST_BODY_BYTES,
+            ))
             .with_state(self.state.clone())
     }
 
