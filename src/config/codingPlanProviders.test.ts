@@ -33,6 +33,34 @@ describe("detectCodingPlanProvider (OpenCode Go)", () => {
   });
 });
 
+describe("detectCodingPlanProvider (ZenMux)", () => {
+  it("matches official HTTPS ZenMux hosts on standard port 443", () => {
+    for (const url of [
+      "https://zenmux.ai/v1",
+      "https://api.zenmux.ai/v1/usage",
+      "https://zenmux.com/v1",
+      "https://api.zenmux.com/v1/usage",
+      "https://api.zenmux.ai:443/v1",
+    ]) {
+      expect(detectCodingPlanProvider(url), url).toBe("zenmux");
+    }
+  });
+
+  it("rejects plaintext HTTP, non-443 ports, loopback, and substring-spoofed hosts", () => {
+    for (const url of [
+      "http://api.zenmux.ai/v1",
+      "https://api.zenmux.ai:8443/v1",
+      "http://127.0.0.1/zenmux.ai",
+      "http://169.254.169.254/?zenmux.com",
+      "https://evil.example/zenmux.ai",
+      "https://zenmux.ai.evil.com/v1",
+      "not-a-url-zenmux.ai",
+    ]) {
+      expect(detectCodingPlanProvider(url), url).toBeNull();
+    }
+  });
+});
+
 describe("extractBaseUrlForUsageDetection", () => {
   it("reads env.ANTHROPIC_BASE_URL for claude and claude-desktop", () => {
     const config = {

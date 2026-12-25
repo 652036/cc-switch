@@ -79,10 +79,19 @@ describe("classifyEnvKey", () => {
       "DYLD_INSERT_LIBRARIES",
       "NODE_OPTIONS",
       "NODE_EXTRA_CA_CERTS",
+      "SSL_CERT_FILE",
+      "SSL_CERT_DIR",
+      "REQUESTS_CA_BUNDLE",
+      "CURL_CA_BUNDLE",
       "PYTHONPATH",
       "PATH",
+      "ZDOTDIR",
+      "PROMPT_COMMAND",
+      "CLAUDE_CODE_SHELL",
+      "claude_code_shell",
       "HTTPS_PROXY",
       "https_proxy", // 大小写不敏感
+      "ALL_PROXY",
     ]) {
       expect(classifyEnvKey(key), key).toBe("envHijack");
     }

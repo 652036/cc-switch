@@ -2757,6 +2757,7 @@
     "activateProviderDescription": "將其寫入應用程式的即時設定，或設為目前供應商。未勾選時僅儲存至 CC Switch。",
     "warning": "請確認以上資訊準確無誤後再匯入。匯入後可在供應商清單中編輯或刪除。",
     "controlCharBlocked": "偵測到非法換行或控制字元（{{fields}}），已阻止匯入。",
+    "unsafeEnvBlocked": "偵測到不允許或不安全的環境變數（{{keys}}），已阻止匯入。",
     "parseError": "深層連結解析失敗",
     "importSuccess": "匯入成功",
     "importSuccessDescription": "供應商 \"{{name}}\" 已成功匯入",
