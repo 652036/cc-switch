@@ -1116,6 +1116,7 @@ function ProviderFormFull({
   const keyError =
     keyInvalid ||
     (!isProviderKeyLocked && additiveExistingProviderKeys.includes(fieldKey));
+  const keyErrorId = keyError ? `${appId}-key-error` : undefined;
 
   const [isCommonConfigModalOpen, setIsCommonConfigModalOpen] = useState(false);
 
@@ -2183,13 +2184,11 @@ function ProviderFormFull({
                       isProviderKeyLocked || isProviderKeyLockStateLoading
                     }
                     aria-invalid={keyError || undefined}
-                    aria-describedby={
-                      keyError ? "opencode-key-error" : undefined
-                    }
+                    aria-describedby={keyErrorId}
                     className={keyError ? "border-destructive" : ""}
                   />
                   {keyError ? (
-                    <FormErrorText id="opencode-key-error">
+                    <FormErrorText id={keyErrorId}>
                       {keyInvalid
                         ? t("opencode.providerKeyInvalid")
                         : t("opencode.providerKeyDuplicate")}
@@ -2221,13 +2220,11 @@ function ProviderFormFull({
                       isProviderKeyLocked || isProviderKeyLockStateLoading
                     }
                     aria-invalid={keyError || undefined}
-                    aria-describedby={
-                      keyError ? "openclaw-key-error" : undefined
-                    }
+                    aria-describedby={keyErrorId}
                     className={keyError ? "border-destructive" : ""}
                   />
                   {keyError ? (
-                    <FormErrorText id="openclaw-key-error">
+                    <FormErrorText id={keyErrorId}>
                       {keyInvalid
                         ? t("openclaw.providerKeyInvalid")
                         : t("openclaw.providerKeyDuplicate")}
@@ -2263,13 +2260,11 @@ function ProviderFormFull({
                       isProviderKeyLocked || isProviderKeyLockStateLoading
                     }
                     aria-invalid={keyError || undefined}
-                    aria-describedby={
-                      keyError ? "hermes-key-error" : undefined
-                    }
+                    aria-describedby={keyErrorId}
                     className={keyError ? "border-destructive" : ""}
                   />
                   {keyError ? (
-                    <FormErrorText id="hermes-key-error">
+                    <FormErrorText id={keyErrorId}>
                       {keyInvalid
                         ? t("hermes.form.providerKeyInvalid")
                         : t("hermes.form.providerKeyDuplicate")}
