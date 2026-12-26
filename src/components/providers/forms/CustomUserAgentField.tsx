@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { ChevronDown } from "lucide-react";
 import { FormLabel } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { FormErrorText } from "@/components/ui/accessible-field";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -49,6 +50,8 @@ export function CustomUserAgentField({
           onChange={(e) => onChange(e.target.value)}
           placeholder="Mozilla/5.0 ..."
           autoComplete="off"
+          aria-invalid={!valid || undefined}
+          aria-describedby={!valid ? `${id}-error` : undefined}
           className="flex-1"
         />
         <DropdownMenu>
@@ -84,12 +87,12 @@ export function CustomUserAgentField({
           })}
         </p>
       ) : (
-        <p className="text-xs text-destructive">
+        <FormErrorText id={`${id}-error`}>
           {t("providerForm.customUserAgentInvalid", {
             defaultValue:
               "User-Agent 不能包含控制字符（如换行符），否则将被忽略。",
           })}
-        </p>
+        </FormErrorText>
       )}
     </div>
   );

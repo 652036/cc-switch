@@ -237,7 +237,6 @@ export const SkillsPage = forwardRef<SkillsPageHandle, SkillsPageProps>(
         );
         toast.error(title, {
           description,
-          duration: 10000,
         });
         console.error("Install skill failed:", error);
       }

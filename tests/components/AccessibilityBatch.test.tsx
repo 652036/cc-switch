@@ -114,7 +114,7 @@ describe("Accessibility batch regressions", () => {
           <input aria-label="Settings name" />
           <Dialog>
             <DialogTrigger>Open confirmation</DialogTrigger>
-            <DialogContent aria-describedby={undefined}>
+            <DialogContent aria-describedby={undefined} showCloseButton={false}>
               <DialogTitle>Confirmation</DialogTitle>
               <button type="button">Confirm</button>
               <button type="button">Cancel</button>

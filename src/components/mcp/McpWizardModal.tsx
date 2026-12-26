@@ -144,15 +144,15 @@ const McpWizardModal: React.FC<McpWizardModalProps> = ({
 
   const handleApply = () => {
     if (!wizardTitle.trim()) {
-      toast.error(t("mcp.error.idRequired"), { duration: 3000 });
+      toast.error(t("mcp.error.idRequired"));
       return;
     }
     if (wizardType === "stdio" && !wizardCommand.trim()) {
-      toast.error(t("mcp.error.commandRequired"), { duration: 3000 });
+      toast.error(t("mcp.error.commandRequired"));
       return;
     }
     if ((wizardType === "http" || wizardType === "sse") && !wizardUrl.trim()) {
-      toast.error(t("mcp.wizard.urlRequired"), { duration: 3000 });
+      toast.error(t("mcp.wizard.urlRequired"));
       return;
     }
 

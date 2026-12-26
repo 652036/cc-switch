@@ -70,7 +70,7 @@ export function SkillCard({
       <CardHeader className="pb-3">
         <div className="flex items-start justify-between gap-2">
           <div className="flex-1 min-w-0">
-            <CardTitle className="text-base font-semibold truncate">
+            <CardTitle as="h2" className="text-base font-semibold truncate">
               {skill.name}
             </CardTitle>
             <div className="flex items-center gap-2 mt-1.5">
@@ -101,7 +101,7 @@ export function SkillCard({
           {skill.installed && (
             <Badge
               variant="default"
-              className="shrink-0 bg-green-600/90 hover:bg-green-600 dark:bg-green-700/90 dark:hover:bg-green-700 text-white border-0"
+              className="shrink-0 bg-status-success-surface text-status-success border border-status-success/30 hover:bg-status-success-surface"
             >
               {t("skills.installed")}
             </Badge>

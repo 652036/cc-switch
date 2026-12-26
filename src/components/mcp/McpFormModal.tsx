@@ -303,7 +303,7 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
 
     const trimmedId = formId.trim();
     if (!trimmedId) {
-      toast.error(t("mcp.error.idRequired"), { duration: 3000 });
+      toast.error(t("mcp.error.idRequired"));
       return;
     }
 
@@ -318,7 +318,7 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
       const tomlError = validateTomlConfig(formConfig);
       setConfigError(tomlError);
       if (tomlError) {
-        toast.error(t("mcp.error.tomlInvalid"), { duration: 3000 });
+        toast.error(t("mcp.error.tomlInvalid"));
         return;
       }
 
@@ -334,7 +334,7 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
         } catch (e: any) {
           const msg = e?.message || String(e);
           setConfigError(formatTomlError(msg));
-          toast.error(t("mcp.error.tomlInvalid"), { duration: 4000 });
+          toast.error(t("mcp.error.tomlInvalid"));
           return;
         }
       }
@@ -352,21 +352,21 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
         } catch (e: any) {
           const errorMessage = e?.message || String(e);
           setConfigError(t("mcp.error.jsonInvalid") + ": " + errorMessage);
-          toast.error(t("mcp.error.jsonInvalid"), { duration: 4000 });
+          toast.error(t("mcp.error.jsonInvalid"));
           return;
         }
       }
     }
 
     if (serverSpec?.type === "stdio" && !serverSpec?.command?.trim()) {
-      toast.error(t("mcp.error.commandRequired"), { duration: 3000 });
+      toast.error(t("mcp.error.commandRequired"));
       return;
     }
     if (
       (serverSpec?.type === "http" || serverSpec?.type === "sse") &&
       !serverSpec?.url?.trim()
     ) {
-      toast.error(t("mcp.wizard.urlRequired"), { duration: 3000 });
+      toast.error(t("mcp.wizard.urlRequired"));
       return;
     }
 
@@ -446,7 +446,6 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
             type="button"
             onClick={handleSubmit}
             disabled={saving || (!isEditing && !!idError)}
-            className="bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {isEditing ? <Save size={16} /> : <Plus size={16} />}
             {saving

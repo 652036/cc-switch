@@ -46,7 +46,12 @@ describe("Shared two-color focus primitives", () => {
           </SelectTrigger>
         </Select>
         <Switch aria-label="Toggle switch" />
-        <ComboboxTrigger aria-label="Combobox trigger">Pick</ComboboxTrigger>
+        <ComboboxTrigger
+          aria-label="Combobox trigger"
+          aria-controls="combobox-listbox"
+        >
+          Pick
+        </ComboboxTrigger>
       </div>,
     );
 

@@ -2,6 +2,7 @@ import { cloneElement, isValidElement } from "react";
 import { useTranslation } from "react-i18next";
 import { motion } from "framer-motion";
 import { Card, CardContent } from "@/components/ui/card";
+import { LoadingStatus } from "@/components/ui/status-region";
 import { useUsageSummaryByApp } from "@/lib/query/usage";
 import { cn } from "@/lib/utils";
 import { APP_ICON_MAP } from "@/config/appConfig";
@@ -12,7 +13,6 @@ import {
   ArrowUpFromLine,
   Database,
   Info,
-  Loader2,
   Sparkles,
   Zap,
 } from "lucide-react";
@@ -214,7 +214,7 @@ export function UsageHero({
     return (
       <Card className="border border-border/50 bg-card/40 backdrop-blur-sm">
         <CardContent className="flex items-center justify-center min-h-[200px]">
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground/50" />
+          <LoadingStatus iconClassName="h-6 w-6 text-muted-foreground" />
         </CardContent>
       </Card>
     );
@@ -286,7 +286,7 @@ export function UsageHero({
                   <span className="text-[10px] text-muted-foreground uppercase tracking-wider font-medium">
                     {t("usage.totalCost")}
                   </span>
-                  <span className="font-semibold text-green-500 text-sm tabular-nums">
+                  <span className="font-semibold text-status-success text-sm tabular-nums">
                     {totalCost == null ? "--" : fmtUsd(totalCost, 4)}
                   </span>
                 </div>
@@ -299,19 +299,19 @@ export function UsageHero({
                 icon={<ArrowDownToLine className="h-3.5 w-3.5" />}
                 label={t("usage.freshInput", "新增输入")}
                 value={formatTokensShort(input, lang)}
-                accent="text-blue-500"
+                accent="text-status-info"
               />
               <MiniStat
                 icon={<ArrowUpFromLine className="h-3.5 w-3.5" />}
                 label={t("usage.output")}
                 value={formatTokensShort(output, lang)}
-                accent="text-purple-500"
+                accent="text-role-tool"
               />
               <MiniStat
                 icon={<Database className="h-3.5 w-3.5" />}
                 label={t("usage.cacheWrite", "缓存写入")}
                 value={cacheWriteDisplay.value}
-                accent="text-amber-500"
+                accent="text-status-warning"
                 muted={cacheWriteDisplay.muted}
                 tooltip={cacheWriteDisplay.tooltip}
               />
@@ -319,7 +319,7 @@ export function UsageHero({
                 icon={<Sparkles className="h-3.5 w-3.5" />}
                 label={t("usage.cacheRead", "缓存命中")}
                 value={formatTokensShort(cacheRead, lang)}
-                accent="text-emerald-500"
+                accent="text-status-success"
               />
 
               <div className="col-span-2 lg:col-span-1 flex flex-col justify-center rounded-xl border border-border/40 bg-background/40 p-3 shadow-sm">
@@ -327,7 +327,7 @@ export function UsageHero({
                   <span className="text-muted-foreground font-medium">
                     {t("usage.cacheHitRate", "缓存命中率")}
                   </span>
-                  <span className="font-bold text-emerald-500 tabular-nums">
+                  <span className="font-bold text-status-success tabular-nums">
                     {hitPercentLabel}%
                   </span>
                 </div>

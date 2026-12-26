@@ -34,6 +34,7 @@ import type {
 import { useUpdate } from "@/contexts/UpdateContext";
 import { APP_UPDATES_ENABLED } from "@/lib/updater";
 import { Badge } from "@/components/ui/badge";
+import { LoadingStatus } from "@/components/ui/status-region";
 import { motion } from "framer-motion";
 import appIcon from "@/assets/icons/app-icon.png";
 import { APP_ICON_MAP } from "@/config/appConfig";
@@ -1110,7 +1111,10 @@ export function AboutSection({ isPortable }: AboutSectionProps) {
                     </div>
                   </div>
                   {isToolVersionLoading ? (
-                    <Loader2 className="mt-1 h-4 w-4 animate-spin text-muted-foreground" />
+                    <LoadingStatus
+                      className="mt-1 inline-flex"
+                      iconClassName="h-4 w-4 text-muted-foreground"
+                    />
                   ) : tool?.version ? (
                     isOutdated ? (
                       <Badge

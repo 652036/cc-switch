@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -144,6 +144,7 @@ function ModelCombobox({
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const listId = useId();
 
   const selectedLabel = options.find((o) => o.value === value)?.label;
 
@@ -160,6 +161,8 @@ function ModelCombobox({
         <PopoverTrigger asChild>
           <ComboboxTrigger
             aria-expanded={open}
+            aria-controls={listId}
+            aria-label={selectModelText}
             className={cn("flex-1 h-8 w-auto", value && "pr-8")}
           >
             <span className={cn("truncate", !value && "text-muted-foreground")}>
@@ -188,7 +191,7 @@ function ModelCombobox({
                 defaultValue: "Search model...",
               })}
             />
-            <CommandList>
+            <CommandList id={listId}>
               <CommandEmpty>
                 {t("omo.noEnabledModels", {
                   defaultValue: "No configured models",
@@ -1018,6 +1021,7 @@ export function OmoFormFields({
             value={item.key}
             onCommit={(value) => updateCustom({ key: value })}
             placeholder={keyPlaceholder}
+            aria-label={keyPlaceholder}
             className="w-32 shrink-0 h-8 text-sm text-primary"
           />
           {renderModelSelect(item.model, (value) =>

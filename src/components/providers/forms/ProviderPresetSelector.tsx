@@ -4,6 +4,7 @@ import { Label } from "@/components/ui/label";
 import { IconButton } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { StatusRegion } from "@/components/ui/status-region";
+import { ToggleOptionButton } from "@/components/ui/toggle-option-button";
 import { ClaudeIcon, CodexIcon, GeminiIcon } from "@/components/BrandIcons";
 import {
   ArrowUpAZ,
@@ -392,8 +393,8 @@ export function ProviderPresetSelector({
         </div>
       </div>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2">
-        <button
-          type="button"
+        <ToggleOptionButton
+          active={selectedPresetId === "custom"}
           onClick={() => onPresetChange("custom")}
           className={`inline-flex items-center justify-start gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-colors w-full ${
             selectedPresetId === "custom"
@@ -403,7 +404,7 @@ export function ProviderPresetSelector({
         >
           <span className="inline-block w-4 h-4 flex-shrink-0" aria-hidden />
           <span className="truncate">{t("providerPreset.custom")}</span>
-        </button>
+        </ToggleOptionButton>
 
         {visiblePresetEntries.length === 0 && (
           <StatusRegion className="col-span-full rounded-md border border-dashed border-border-default px-3 py-2 text-xs text-muted-foreground">
@@ -419,9 +420,9 @@ export function ProviderPresetSelector({
           const isPrimePartner = entry.preset.primePartner;
           const presetCategory = entry.preset.category ?? "others";
           return (
-            <button
+            <ToggleOptionButton
               key={entry.id}
-              type="button"
+              active={isSelected}
               onClick={() => onPresetChange(entry.id)}
               className={`${getPresetButtonClass(isSelected, entry.preset)} relative`}
               style={getPresetButtonStyle(isSelected, entry.preset)}
@@ -447,7 +448,7 @@ export function ProviderPresetSelector({
                   </span>
                 )
               )}
-            </button>
+            </ToggleOptionButton>
           );
         })}
       </div>

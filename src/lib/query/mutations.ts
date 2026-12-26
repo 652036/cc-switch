@@ -359,7 +359,6 @@ export const useSwitchProviderMutation = (appId: AppId) => {
             defaultValue: "切换失败：{{error}}",
             error: detail,
           }),
-          duration: 6000,
           action: {
             label: t("common.copy", { defaultValue: "复制" }),
             onClick: () => {

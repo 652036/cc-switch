@@ -6,6 +6,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { StatusRegion } from "@/components/ui/status-region";
 import { useRequestDetail } from "@/lib/query/usage";
 import { getFreshInputTokens, isUnpricedUsage } from "@/types/usage";
 
@@ -29,14 +30,26 @@ export function RequestDetailPanel({
           ? "ja-JP"
           : "en-US";
 
+  const handleOpenChange = (open: boolean) => {
+    if (!open) {
+      onClose();
+    }
+  };
+
   if (isLoading) {
     return (
-      <Dialog open onOpenChange={onClose}>
+      <Dialog open onOpenChange={handleOpenChange}>
         <DialogContent className="max-w-2xl">
-          <DialogTitle className="sr-only">
-            {t("usage.requestDetail", "请求详情")}
-          </DialogTitle>
-          <div className="h-[400px] animate-pulse rounded bg-gray-100" />
+          <DialogHeader>
+            <DialogTitle>{t("usage.requestDetail", "请求详情")}</DialogTitle>
+          </DialogHeader>
+          <StatusRegion busy className="p-6">
+            <span className="sr-only">{t("common.loading")}</span>
+            <div
+              className="h-[400px] animate-pulse rounded bg-muted"
+              aria-hidden="true"
+            />
+          </StatusRegion>
         </DialogContent>
       </Dialog>
     );
@@ -44,12 +57,12 @@ export function RequestDetailPanel({
 
   if (!request) {
     return (
-      <Dialog open onOpenChange={onClose}>
+      <Dialog open onOpenChange={handleOpenChange}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>{t("usage.requestDetail", "请求详情")}</DialogTitle>
           </DialogHeader>
-          <div className="text-center text-muted-foreground">
+          <div className="p-6 text-center text-muted-foreground">
             {t("usage.requestNotFound", "请求未找到")}
           </div>
         </DialogContent>
@@ -62,13 +75,13 @@ export function RequestDetailPanel({
   const unpriced = isUnpricedUsage(request);
 
   return (
-    <Dialog open onOpenChange={onClose}>
+    <Dialog open onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("usage.requestDetail", "请求详情")}</DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <div className="space-y-4 p-6">
           {/* 基本信息 */}
           <div className="rounded-lg border p-4">
             <h3 className="mb-3 font-semibold">

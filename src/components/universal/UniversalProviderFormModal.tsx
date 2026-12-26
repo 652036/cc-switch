@@ -491,9 +491,15 @@ requires_openai_auth = true`;
             <div className="flex items-center justify-between rounded-lg border p-3">
               <div className="flex items-center gap-2">
                 <ProviderIcon icon="claude" name="Claude" size={20} />
-                <span className="font-medium">Claude Code</span>
+                <Label
+                  htmlFor="universal-app-claude"
+                  className="font-medium cursor-pointer"
+                >
+                  Claude Code
+                </Label>
               </div>
               <Switch
+                id="universal-app-claude"
                 checked={claudeEnabled}
                 onCheckedChange={setClaudeEnabled}
               />
@@ -501,9 +507,15 @@ requires_openai_auth = true`;
             <div className="flex items-center justify-between rounded-lg border p-3">
               <div className="flex items-center gap-2">
                 <ProviderIcon icon="openai" name="Codex" size={20} />
-                <span className="font-medium">OpenAI Codex</span>
+                <Label
+                  htmlFor="universal-app-codex"
+                  className="font-medium cursor-pointer"
+                >
+                  OpenAI Codex
+                </Label>
               </div>
               <Switch
+                id="universal-app-codex"
                 checked={codexEnabled}
                 onCheckedChange={setCodexEnabled}
               />
@@ -511,9 +523,15 @@ requires_openai_auth = true`;
             <div className="flex items-center justify-between rounded-lg border p-3">
               <div className="flex items-center gap-2">
                 <ProviderIcon icon="gemini" name="Gemini" size={20} />
-                <span className="font-medium">Gemini CLI</span>
+                <Label
+                  htmlFor="universal-app-gemini"
+                  className="font-medium cursor-pointer"
+                >
+                  Gemini CLI
+                </Label>
               </div>
               <Switch
+                id="universal-app-gemini"
                 checked={geminiEnabled}
                 onCheckedChange={setGeminiEnabled}
               />

@@ -46,7 +46,6 @@ export function ClaudeDesktopRouteToggle({
             defaultValue:
               "其它应用正在使用代理接管。请先在设置中关闭对应应用接管，再停止本地路由。",
           }),
-          { duration: 5000 },
         );
         return;
       }
@@ -78,21 +77,26 @@ export function ClaudeDesktopRouteToggle({
       title={tooltipText}
     >
       {isBusy ? (
-        <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+        <Loader2
+          className="h-4 w-4 animate-spin text-muted-foreground"
+          aria-hidden="true"
+        />
       ) : (
         <Radio
           className={cn(
             "h-4 w-4 transition-colors",
             isRunning
-              ? "text-emerald-500 status-heartbeat"
+              ? "text-status-success status-heartbeat"
               : "text-muted-foreground",
           )}
+          aria-hidden="true"
         />
       )}
       <Switch
         checked={isRunning}
         onCheckedChange={handleToggle}
         disabled={isBusy}
+        aria-label={tooltipText}
       />
     </div>
   );

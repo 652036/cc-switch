@@ -30,15 +30,15 @@ export const AppCountBar: React.FC<AppCountBarProps> = ({
   const hasPendingBulkToggle = pendingApp !== undefined && pendingApp !== null;
 
   return (
-    <div className="mb-4 flex flex-shrink-0 items-center gap-4 rounded-xl border border-white/10 px-6 py-4 glass">
+    <div className="mb-4 flex flex-wrap flex-shrink-0 items-center justify-between gap-3 rounded-xl border border-white/10 px-4 sm:px-6 py-4 glass">
       <Badge
         variant="outline"
         className="h-7 shrink-0 whitespace-nowrap bg-background text-foreground px-3"
       >
         {totalLabel}
       </Badge>
-      <div className="min-w-0 flex-1 overflow-x-auto no-scrollbar">
-        <div className="ml-auto flex w-max min-w-full items-center justify-end gap-2">
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           {appIds.map((app) => {
             const count = counts[app] ?? 0;
             const allEnabled =

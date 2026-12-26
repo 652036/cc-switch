@@ -153,4 +153,38 @@ describe("WCAG 2.2 AA contrast tokens, semantic badges, and compact targets", ()
     expect(btn.className).toContain("min-h-6");
     expect(btn.className).toContain("min-w-6");
   });
+
+  it("ensures --ring meets >= 3:1 non-text contrast against light and dark surfaces and global focus-visible uses outline-ring", () => {
+    for (const surface of ["--background", "--card", "--muted"]) {
+      expect(
+        contrastRatio(lightVars["--ring"], lightVars[surface]),
+        `Light --ring on ${surface}`,
+      ).toBeGreaterThanOrEqual(3);
+      expect(
+        contrastRatio(darkVars["--ring"], darkVars[surface]),
+        `Dark --ring on ${surface}`,
+      ).toBeGreaterThanOrEqual(3);
+    }
+
+    expect(
+      contrastRatio(lightVars["--primary-foreground"], lightVars["--primary"]),
+      "Light --primary-foreground on --primary",
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrastRatio(darkVars["--primary-foreground"], darkVars["--primary"]),
+      "Dark --primary-foreground on --primary",
+    ).toBeGreaterThanOrEqual(4.5);
+
+    expect(css).toMatch(/\*:\s*focus-visible\s*\{[^}]*outline-ring/s);
+    expect(css).not.toMatch(/\*:\s*focus-visible\s*\{[^}]*outline-blue-500/s);
+  });
+
+  it("renders default Button variant with semantic primary tokens without dark:bg-blue-600 override", () => {
+    render(<Button>Primary Action</Button>);
+    const btn = screen.getByRole("button", { name: "Primary Action" });
+    expect(btn.className).toContain("bg-primary");
+    expect(btn.className).toContain("text-primary-foreground");
+    expect(btn.className).not.toContain("dark:bg-blue-600");
+    expect(btn.className).not.toContain("bg-blue-500");
+  });
 });

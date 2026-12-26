@@ -9,6 +9,7 @@ import {
 import { Button, IconButton } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { FormErrorText } from "@/components/ui/accessible-field";
 import {
   Popover,
   PopoverContent,
@@ -276,6 +277,8 @@ export function UsageDateRangePicker({
           <Input
             type="date"
             aria-label={`${label} ${t("usage.dateInput", { defaultValue: "Date" })}`}
+            aria-invalid={Boolean(error) || undefined}
+            aria-describedby={error ? "usage-date-range-error" : undefined}
             className={cn(
               "h-7 flex-1 rounded-sm border-0 bg-transparent px-1 py-0 text-sm shadow-none",
               isEndLive && "pointer-events-none",
@@ -298,6 +301,8 @@ export function UsageDateRangePicker({
             type="time"
             step={60}
             aria-label={`${label} ${t("usage.timeInput", { defaultValue: "Time" })}`}
+            aria-invalid={Boolean(error) || undefined}
+            aria-describedby={error ? "usage-date-range-error" : undefined}
             className={cn(
               "h-7 w-[90px] flex-none rounded-sm border-0 bg-transparent px-1 py-0 text-sm shadow-none",
               isEndLive && "pointer-events-none",
@@ -381,7 +386,9 @@ export function UsageDateRangePicker({
               </span>
             </label>
 
-            {error && <p className="text-xs text-destructive">{error}</p>}
+            {error && (
+              <FormErrorText id="usage-date-range-error">{error}</FormErrorText>
+            )}
 
             <div className="flex gap-2 pt-1">
               <Button
@@ -499,7 +506,7 @@ export function UsageDateRangePicker({
                     aria-pressed={isEndpoint}
                     className={cn(
                       "relative h-7 rounded text-xs transition-colors",
-                      !isCurrentMonth && "text-muted-foreground/30",
+                      !isCurrentMonth && "text-muted-foreground",
                       isCurrentMonth && !inRange && "hover:bg-muted",
                       inRange && !isEndpoint && "bg-primary/10 text-primary",
                       isEndpoint &&

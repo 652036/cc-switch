@@ -49,12 +49,15 @@ export function LogConfigPanel() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div className="space-y-0.5">
-          <Label>{t("settings.advanced.logConfig.enabled")}</Label>
+          <Label htmlFor="log-config-enabled-switch">
+            {t("settings.advanced.logConfig.enabled")}
+          </Label>
           <p className="text-xs text-muted-foreground">
             {t("settings.advanced.logConfig.enabledDescription")}
           </p>
         </div>
         <Switch
+          id="log-config-enabled-switch"
           checked={config.enabled}
           onCheckedChange={(checked) => handleChange({ enabled: checked })}
         />
@@ -96,23 +99,23 @@ export function LogConfigPanel() {
         </p>
         <div className="grid gap-1 text-muted-foreground">
           <p>
-            <span className="font-mono text-red-500">error</span> -{" "}
+            <span className="font-mono text-status-danger">error</span> -{" "}
             {t("settings.advanced.logConfig.levelDesc.error")}
           </p>
           <p>
-            <span className="font-mono text-orange-500">warn</span> -{" "}
+            <span className="font-mono text-status-warning">warn</span> -{" "}
             {t("settings.advanced.logConfig.levelDesc.warn")}
           </p>
           <p>
-            <span className="font-mono text-blue-500">info</span> -{" "}
+            <span className="font-mono text-status-info">info</span> -{" "}
             {t("settings.advanced.logConfig.levelDesc.info")}
           </p>
           <p>
-            <span className="font-mono text-green-500">debug</span> -{" "}
+            <span className="font-mono text-status-success">debug</span> -{" "}
             {t("settings.advanced.logConfig.levelDesc.debug")}
           </p>
           <p>
-            <span className="font-mono text-gray-500">trace</span> -{" "}
+            <span className="font-mono text-foreground">trace</span> -{" "}
             {t("settings.advanced.logConfig.levelDesc.trace")}
           </p>
         </div>

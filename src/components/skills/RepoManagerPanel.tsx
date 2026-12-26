@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Button, IconButton } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { FormErrorText } from "@/components/ui/accessible-field";
 import { Trash2, ExternalLink, Plus } from "lucide-react";
 import { settingsApi } from "@/lib/api";
 import { FullScreenPanel } from "@/components/common/FullScreenPanel";
@@ -104,6 +105,8 @@ export function RepoManagerPanel({
               placeholder={t("skills.repo.urlPlaceholder")}
               value={repoUrl}
               onChange={(e) => setRepoUrl(e.target.value)}
+              aria-invalid={Boolean(error) || undefined}
+              aria-describedby={error ? "repo-form-error" : undefined}
               className="mt-2"
             />
           </div>
@@ -120,13 +123,11 @@ export function RepoManagerPanel({
             />
           </div>
           {error && (
-            <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
+            <FormErrorText id="repo-form-error" className="text-sm">
+              {error}
+            </FormErrorText>
           )}
-          <Button
-            onClick={handleAdd}
-            className="bg-primary text-primary-foreground hover:bg-primary/90"
-            type="button"
-          >
+          <Button onClick={handleAdd} type="button">
             <Plus className="h-4 w-4 mr-2" />
             {t("skills.repo.add")}
           </Button>

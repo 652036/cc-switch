@@ -369,7 +369,6 @@ export function AddProviderDialog({
           type="submit"
           form="provider-form"
           disabled={isFormSubmitting || !isFormReady}
-          className="bg-primary text-primary-foreground hover:bg-primary/90"
         >
           {isFormSubmitting ? (
             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -388,10 +387,7 @@ export function AddProviderDialog({
         >
           {t("common.cancel")}
         </Button>
-        <Button
-          onClick={() => setUniversalFormOpen(true)}
-          className="bg-primary text-primary-foreground hover:bg-primary/90"
-        >
+        <Button onClick={() => setUniversalFormOpen(true)}>
           <Plus className="h-4 w-4 mr-2" />
           {t("universalProvider.add")}
         </Button>

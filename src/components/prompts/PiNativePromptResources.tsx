@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { FormErrorText } from "@/components/ui/accessible-field";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   promptsApi,
@@ -487,17 +488,23 @@ function PiPromptTemplateEditor({
                   normalizedSlug.length > 0 &&
                   (!slugIsValid || slugAlreadyExists)
                 }
+                aria-describedby={
+                  (normalizedSlug.length > 0 && !slugIsValid) ||
+                  slugAlreadyExists
+                    ? "pi-template-slug-error"
+                    : undefined
+                }
               />
             </div>
             {normalizedSlug.length > 0 && !slugIsValid && (
-              <p className="mt-1.5 text-xs text-destructive">
+              <FormErrorText id="pi-template-slug-error" className="mt-1.5">
                 {t("pi.prompts.templateSlugInvalid")}
-              </p>
+              </FormErrorText>
             )}
             {slugAlreadyExists && (
-              <p className="mt-1.5 text-xs text-destructive">
+              <FormErrorText id="pi-template-slug-error" className="mt-1.5">
                 {t("pi.prompts.templateSlugExists")}
-              </p>
+              </FormErrorText>
             )}
           </div>
 
@@ -687,9 +694,9 @@ export const PiPromptTemplates = forwardRef<PiPromptTemplatesHandle>(
                     aria-hidden="true"
                   />
                 </div>
-                <h4 className="text-sm font-medium">
+                <h2 className="text-sm font-medium">
                   {t("pi.prompts.noTemplates")}
-                </h4>
+                </h2>
                 <p className="mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
                   {t("pi.prompts.noTemplatesDescription")}
                 </p>

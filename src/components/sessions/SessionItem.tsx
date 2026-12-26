@@ -65,14 +65,14 @@ export function SessionItem({
           />
         </div>
       )}
-      <button
-        type="button"
-        onClick={() => onSelect(sessionKey)}
-        className="min-w-0 flex-1 text-left"
-      >
-        <div className="flex items-center gap-2 mb-1">
-          <Tooltip>
-            <TooltipTrigger asChild>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <button
+            type="button"
+            onClick={() => onSelect(sessionKey)}
+            className="min-w-0 flex-1 text-left focus-ring rounded-sm"
+          >
+            <div className="flex items-center gap-2 mb-1">
               <span className="shrink-0">
                 <ProviderIcon
                   icon={getProviderIconName(session.providerId)}
@@ -80,31 +80,32 @@ export function SessionItem({
                   size={18}
                 />
               </span>
-            </TooltipTrigger>
-            <TooltipContent>
-              {getProviderLabel(session.providerId, t)}
-            </TooltipContent>
-          </Tooltip>
-          <span className="text-sm font-medium line-clamp-2 flex-1">
-            {searchQuery ? highlightText(title, searchQuery) : title}
-          </span>
-          <ChevronRight
-            className={cn(
-              "size-4 text-muted-foreground/50 shrink-0 transition-transform",
-              isSelected && "text-primary rotate-90",
-            )}
-          />
-        </div>
+              <span className="text-sm font-medium line-clamp-2 flex-1">
+                {searchQuery ? highlightText(title, searchQuery) : title}
+              </span>
+              <ChevronRight
+                className={cn(
+                  "size-4 text-muted-foreground/50 shrink-0 transition-transform",
+                  isSelected && "text-primary rotate-90",
+                )}
+                aria-hidden="true"
+              />
+            </div>
 
-        <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
-          <Clock className="size-3" />
-          <span>
-            {lastActive
-              ? formatRelativeTime(lastActive, t)
-              : t("common.unknown")}
-          </span>
-        </div>
-      </button>
+            <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
+              <Clock className="size-3" aria-hidden="true" />
+              <span>
+                {lastActive
+                  ? formatRelativeTime(lastActive, t)
+                  : t("common.unknown")}
+              </span>
+            </div>
+          </button>
+        </TooltipTrigger>
+        <TooltipContent>
+          {getProviderLabel(session.providerId, t)}
+        </TooltipContent>
+      </Tooltip>
     </div>
   );
 }

@@ -287,7 +287,7 @@ export function ProviderActions({
         : t("common.delete");
 
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex flex-wrap items-center justify-end gap-1.5 max-w-full">
       {(appId === "openclaw" || appId === "hermes") &&
         isInConfig &&
         onSetAsDefault &&

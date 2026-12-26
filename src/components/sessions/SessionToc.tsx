@@ -92,6 +92,7 @@ export function SessionTocDialog({
       <DialogContent
         className="max-w-md max-h-[70vh] flex flex-col p-0 gap-0"
         zIndex="alert"
+        showCloseButton={false}
         onInteractOutside={() => onOpenChange(false)}
         onEscapeKeyDown={() => onOpenChange(false)}
       >

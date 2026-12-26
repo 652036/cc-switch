@@ -509,7 +509,7 @@ const EndpointSpeedTest: React.FC<EndpointSpeedTestProps> = ({
               onClick={runSpeedTest}
               disabled={isTesting || !hasEndpoints}
               size="sm"
-              className="h-7 w-24 gap-1.5 text-xs bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-60"
+              className="h-7 w-24 gap-1.5 text-xs disabled:opacity-60"
             >
               {isTesting ? (
                 <>

@@ -137,7 +137,7 @@ export const useApplyProfileMutation = () => {
             warningCount: warnings.length,
             details: warnings.join("\n"),
           }),
-          { closeButton: true, duration: 10000 },
+          { closeButton: true },
         );
       } else {
         toast.success(t("profiles.applySuccess"), { closeButton: true });

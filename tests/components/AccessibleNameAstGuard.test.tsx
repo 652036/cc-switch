@@ -113,10 +113,20 @@ describe("Accessible name AST regression guard & scoped table primitives", () =>
     const componentsRoot = path.resolve(process.cwd(), "src/components");
     const files = walkTsxFiles(componentsRoot);
 
-    it("has zero unlabeled Input/Textarea elements outside FormControl/FormFieldRow", () => {
+    it("has zero unlabeled Input/Textarea/Switch/ImeSafeInput/DeferredKeyInput/ComboboxTrigger/role=combobox elements", () => {
       const violations: string[] = [];
+      const guardedControlTags = new Set([
+        "Input",
+        "Textarea",
+        "Switch",
+        "ImeSafeInput",
+        "DeferredKeyInput",
+        "ComboboxTrigger",
+      ]);
 
       for (const file of files) {
+        const relPath = path.relative(process.cwd(), file).replace(/\\/g, "/");
+        const isUiPrimitive = relPath.startsWith("src/components/ui/");
         const source = fs.readFileSync(file, "utf8");
         const sf = ts.createSourceFile(
           file,
@@ -156,8 +166,15 @@ describe("Accessible name AST regression guard & scoped table primitives", () =>
             ts.isJsxOpeningElement(node)
           ) {
             const tag = getJsxTagName(node);
-            if (tag === "Input" || tag === "Textarea") {
-              const attrs = node.attributes;
+            const attrs = node.attributes;
+            const roleAttr = getJsxAttr(attrs, "role");
+            const isComboboxRole =
+              roleAttr?.initializer &&
+              ts.isStringLiteral(roleAttr.initializer) &&
+              roleAttr.initializer.text === "combobox";
+            const isCombobox = tag === "ComboboxTrigger" || isComboboxRole;
+
+            if (guardedControlTags.has(tag) || isComboboxRole) {
               const typeAttr = getJsxAttr(attrs, "type");
               if (
                 typeAttr?.initializer &&
@@ -187,17 +204,28 @@ describe("Accessible name AST regression guard & scoped table primitives", () =>
                 }
               }
 
-              // Allow spread props in thin reusable wrapper primitives (e.g. FormFieldRow / DeferredKeyInput / ui/*)
-              const hasSpread = attrs.properties.some((p) =>
-                ts.isJsxSpreadAttribute(p),
-              );
+              // Exempt spread props ONLY inside reusable src/components/ui/ primitives
+              const hasSpread =
+                isUiPrimitive &&
+                attrs.properties.some((p) => ts.isJsxSpreadAttribute(p));
 
               if (!hasAria && !insideWrapper && !idMatchesLabel && !hasSpread) {
                 const { line } = sf.getLineAndCharacterOfPosition(
                   node.getStart(sf),
                 );
+                violations.push(`${relPath}:${line + 1} <${tag}> missing accessible name`);
+              }
+
+              if (
+                isCombobox &&
+                !isUiPrimitive &&
+                !getJsxAttr(attrs, "aria-controls")
+              ) {
+                const { line } = sf.getLineAndCharacterOfPosition(
+                  node.getStart(sf),
+                );
                 violations.push(
-                  `${path.relative(process.cwd(), file)}:${line + 1} <${tag}>`,
+                  `${relPath}:${line + 1} <${tag}> missing aria-controls`,
                 );
               }
             }

@@ -73,9 +73,9 @@ export function RectifierConfigPanel() {
       />
 
       <div className="space-y-4">
-        <h4 className="text-sm font-medium text-muted-foreground">
+        <h3 className="text-sm font-medium text-muted-foreground">
           {t("settings.advanced.rectifier.requestGroup")}
-        </h4>
+        </h3>
         <LabeledSwitchRow
           label={t("settings.advanced.rectifier.thinkingSignature")}
           description={t(

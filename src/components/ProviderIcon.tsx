@@ -1,10 +1,11 @@
-import React, { useMemo } from "react";
+import React, { useId, useMemo } from "react";
 import {
   getIcon,
   hasIcon,
   getIconMetadata,
   getIconUrl,
   isUrlIcon,
+  scopeSvgIds,
 } from "@/icons/extracted";
 import { cn } from "@/lib/utils";
 
@@ -25,13 +26,19 @@ export const ProviderIcon: React.FC<ProviderIconProps> = ({
   className,
   showFallback = true,
 }) => {
-  // 获取内联 SVG 字符串
+  const rawInstanceId = useId();
+  const svgIdPrefix = useMemo(
+    () => `pi-${rawInstanceId.replace(/[^a-zA-Z0-9_-]/g, "")}`,
+    [rawInstanceId],
+  );
+
+  // 获取内联 SVG 字符串（为内部 id 添加实例唯一前缀，避免重复 DOM ID）
   const iconSvg = useMemo(() => {
     if (icon && !isUrlIcon(icon) && hasIcon(icon)) {
-      return getIcon(icon);
+      return scopeSvgIds(getIcon(icon), svgIdPrefix);
     }
     return "";
-  }, [icon]);
+  }, [icon, svgIdPrefix]);
 
   // 获取图标 URL（URL_ICONS 列表中的 SVG / 光栅图片）
   const iconUrl = useMemo(() => {

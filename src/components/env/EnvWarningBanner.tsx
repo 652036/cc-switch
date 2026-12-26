@@ -78,7 +78,6 @@ export function EnvWarningBanner({
         description: t("env.backup.location", {
           path: backupInfo.backupPath,
         }),
-        duration: 5000,
         closeButton: true,
       });
 

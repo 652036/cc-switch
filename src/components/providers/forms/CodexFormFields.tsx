@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Button, IconButton } from "@/components/ui/button";
 import { ComboboxTrigger } from "@/components/ui/combobox-trigger";
@@ -253,6 +260,7 @@ function ReasoningLevelsEditor({
     }
   };
 
+  const listId = useId();
   const triggerLabel =
     selected.length > 0
       ? selected.join(", ")
@@ -263,7 +271,14 @@ function ReasoningLevelsEditor({
   return (
     <Popover modal open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <ComboboxTrigger aria-expanded={open} className="gap-1">
+        <ComboboxTrigger
+          aria-expanded={open}
+          aria-controls={listId}
+          aria-label={t("codexConfig.reasoningLevels", {
+            defaultValue: "Reasoning levels",
+          })}
+          className="gap-1"
+        >
           <span
             className={cn(
               "truncate",
@@ -283,13 +298,17 @@ function ReasoningLevelsEditor({
         collisionPadding={8}
         className="z-[1000] w-[var(--radix-popover-trigger-width)] p-0 border-border-default"
       >
-        <Command>
+        <Command
+          label={t("codexConfig.reasoningLevelsSearch", {
+            defaultValue: "Search reasoning levels...",
+          })}
+        >
           <CommandInput
             placeholder={t("codexConfig.reasoningLevelsSearch", {
               defaultValue: "Search reasoning levels...",
             })}
           />
-          <CommandList>
+          <CommandList id={listId}>
             <CommandEmpty>
               {t("codexConfig.reasoningLevelsEmpty", {
                 defaultValue: "No levels",

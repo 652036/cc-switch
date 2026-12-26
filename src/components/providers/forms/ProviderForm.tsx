@@ -78,6 +78,7 @@ import { CommonConfigEditor } from "./CommonConfigEditor";
 import GeminiConfigEditor from "./GeminiConfigEditor";
 import JsonEditor from "@/components/JsonEditor";
 import { Label } from "@/components/ui/label";
+import { FormErrorText } from "@/components/ui/accessible-field";
 import { ProviderPresetSelector } from "./ProviderPresetSelector";
 import { BasicFormFields } from "./BasicFormFields";
 import { ClaudeFormFields } from "./ClaudeFormFields";
@@ -240,6 +241,7 @@ const normalizeCodexChatReasoningForSave = (
   };
 };
 
+const keyPattern = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const normalizeProviderKey = (value: string) =>
   value.toLowerCase().replace(/[^a-z0-9-]/g, "");
 
@@ -1106,6 +1108,16 @@ function ProviderFormFull({
     providerId,
   ]);
 
+  let fieldKey = "";
+  if (appId === "opencode") fieldKey = opencodeForm.opencodeProviderKey;
+  if (appId === "openclaw") fieldKey = openclawForm.openclawProviderKey;
+  if (appId === "hermes") fieldKey = hermesForm.hermesProviderKey;
+  const keyInvalid = fieldKey.trim() !== "" && !keyPattern.test(fieldKey);
+  const keyError =
+    keyInvalid ||
+    (!isProviderKeyLocked && additiveExistingProviderKeys.includes(fieldKey));
+  const keyErrorId = keyError ? `${appId}-key-error` : undefined;
+
   const [isCommonConfigModalOpen, setIsCommonConfigModalOpen] = useState(false);
 
   const shouldApplyLocalProxyRequestOverrides =
@@ -1169,8 +1181,6 @@ function ProviderFormFull({
 
     // opencode / openclaw / hermes: providerKey 相关
     // A 类（空）归到 issues；B 类（正则不合法 / 重复 / 状态加载中）仍硬拒绝
-    const keyPattern = /^[a-z0-9]+(-[a-z0-9]+)*$/;
-
     if (appId === "opencode" && !isAnyOmoCategory) {
       // providerKey 是 opencode / openclaw / hermes 的主键 ID，空或格式不合法
       // 都属于完整性约束，保留硬拒绝（mutations 层也会 throw，软化只会让错误更晦涩）
@@ -2173,53 +2183,26 @@ function ProviderFormFull({
                     disabled={
                       isProviderKeyLocked || isProviderKeyLockStateLoading
                     }
-                    className={
-                      (additiveExistingProviderKeys.includes(
-                        opencodeForm.opencodeProviderKey,
-                      ) &&
-                        !isProviderKeyLocked) ||
-                      (opencodeForm.opencodeProviderKey.trim() !== "" &&
-                        !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(
-                          opencodeForm.opencodeProviderKey,
-                        ))
-                        ? "border-destructive"
-                        : ""
-                    }
+                    aria-invalid={keyError || undefined}
+                    aria-describedby={keyErrorId}
+                    className={keyError ? "border-destructive" : ""}
                   />
-                  {additiveExistingProviderKeys.includes(
-                    opencodeForm.opencodeProviderKey,
-                  ) &&
-                    !isProviderKeyLocked && (
-                      <p className="text-xs text-destructive">
-                        {t("opencode.providerKeyDuplicate")}
-                      </p>
-                    )}
-                  {opencodeForm.opencodeProviderKey.trim() !== "" &&
-                    !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(
-                      opencodeForm.opencodeProviderKey,
-                    ) && (
-                      <p className="text-xs text-destructive">
-                        {t("opencode.providerKeyInvalid")}
-                      </p>
-                    )}
-                  {!(
-                    additiveExistingProviderKeys.includes(
-                      opencodeForm.opencodeProviderKey,
-                    ) && !isProviderKeyLocked
-                  ) &&
-                    (opencodeForm.opencodeProviderKey.trim() === "" ||
-                      /^[a-z0-9]+(-[a-z0-9]+)*$/.test(
-                        opencodeForm.opencodeProviderKey,
-                      )) && (
-                      <p className="text-xs text-muted-foreground">
-                        {isProviderKeyLocked
-                          ? t("opencode.providerKeyLockedHint", {
-                              defaultValue:
-                                "该供应商已添加到应用配置中，供应商标识不可修改",
-                            })
-                          : t("opencode.providerKeyHint")}
-                      </p>
-                    )}
+                  {keyError ? (
+                    <FormErrorText id={keyErrorId}>
+                      {keyInvalid
+                        ? t("opencode.providerKeyInvalid")
+                        : t("opencode.providerKeyDuplicate")}
+                    </FormErrorText>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      {isProviderKeyLocked
+                        ? t("opencode.providerKeyLockedHint", {
+                            defaultValue:
+                              "该供应商已添加到应用配置中，供应商标识不可修改",
+                          })
+                        : t("opencode.providerKeyHint")}
+                    </p>
+                  )}
                 </div>
               ) : appId === "openclaw" ? (
                 <div className="space-y-2">
@@ -2236,53 +2219,26 @@ function ProviderFormFull({
                     disabled={
                       isProviderKeyLocked || isProviderKeyLockStateLoading
                     }
-                    className={
-                      (additiveExistingProviderKeys.includes(
-                        openclawForm.openclawProviderKey,
-                      ) &&
-                        !isProviderKeyLocked) ||
-                      (openclawForm.openclawProviderKey.trim() !== "" &&
-                        !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(
-                          openclawForm.openclawProviderKey,
-                        ))
-                        ? "border-destructive"
-                        : ""
-                    }
+                    aria-invalid={keyError || undefined}
+                    aria-describedby={keyErrorId}
+                    className={keyError ? "border-destructive" : ""}
                   />
-                  {additiveExistingProviderKeys.includes(
-                    openclawForm.openclawProviderKey,
-                  ) &&
-                    !isProviderKeyLocked && (
-                      <p className="text-xs text-destructive">
-                        {t("openclaw.providerKeyDuplicate")}
-                      </p>
-                    )}
-                  {openclawForm.openclawProviderKey.trim() !== "" &&
-                    !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(
-                      openclawForm.openclawProviderKey,
-                    ) && (
-                      <p className="text-xs text-destructive">
-                        {t("openclaw.providerKeyInvalid")}
-                      </p>
-                    )}
-                  {!(
-                    additiveExistingProviderKeys.includes(
-                      openclawForm.openclawProviderKey,
-                    ) && !isProviderKeyLocked
-                  ) &&
-                    (openclawForm.openclawProviderKey.trim() === "" ||
-                      /^[a-z0-9]+(-[a-z0-9]+)*$/.test(
-                        openclawForm.openclawProviderKey,
-                      )) && (
-                      <p className="text-xs text-muted-foreground">
-                        {isProviderKeyLocked
-                          ? t("openclaw.providerKeyLockedHint", {
-                              defaultValue:
-                                "该供应商已添加到应用配置中，供应商标识不可修改",
-                            })
-                          : t("openclaw.providerKeyHint")}
-                      </p>
-                    )}
+                  {keyError ? (
+                    <FormErrorText id={keyErrorId}>
+                      {keyInvalid
+                        ? t("openclaw.providerKeyInvalid")
+                        : t("openclaw.providerKeyDuplicate")}
+                    </FormErrorText>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      {isProviderKeyLocked
+                        ? t("openclaw.providerKeyLockedHint", {
+                            defaultValue:
+                              "该供应商已添加到应用配置中，供应商标识不可修改",
+                          })
+                        : t("openclaw.providerKeyHint")}
+                    </p>
+                  )}
                 </div>
               ) : appId === "hermes" ? (
                 <div className="space-y-2">
@@ -2303,56 +2259,29 @@ function ProviderFormFull({
                     disabled={
                       isProviderKeyLocked || isProviderKeyLockStateLoading
                     }
-                    className={
-                      (additiveExistingProviderKeys.includes(
-                        hermesForm.hermesProviderKey,
-                      ) &&
-                        !isProviderKeyLocked) ||
-                      (hermesForm.hermesProviderKey.trim() !== "" &&
-                        !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(
-                          hermesForm.hermesProviderKey,
-                        ))
-                        ? "border-destructive"
-                        : ""
-                    }
+                    aria-invalid={keyError || undefined}
+                    aria-describedby={keyErrorId}
+                    className={keyError ? "border-destructive" : ""}
                   />
-                  {additiveExistingProviderKeys.includes(
-                    hermesForm.hermesProviderKey,
-                  ) &&
-                    !isProviderKeyLocked && (
-                      <p className="text-xs text-destructive">
-                        {t("hermes.form.providerKeyDuplicate")}
-                      </p>
-                    )}
-                  {hermesForm.hermesProviderKey.trim() !== "" &&
-                    !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(
-                      hermesForm.hermesProviderKey,
-                    ) && (
-                      <p className="text-xs text-destructive">
-                        {t("hermes.form.providerKeyInvalid")}
-                      </p>
-                    )}
-                  {!(
-                    additiveExistingProviderKeys.includes(
-                      hermesForm.hermesProviderKey,
-                    ) && !isProviderKeyLocked
-                  ) &&
-                    (hermesForm.hermesProviderKey.trim() === "" ||
-                      /^[a-z0-9]+(-[a-z0-9]+)*$/.test(
-                        hermesForm.hermesProviderKey,
-                      )) && (
-                      <p className="text-xs text-muted-foreground">
-                        {isProviderKeyLocked
-                          ? t("hermes.form.providerKeyLockedHint", {
-                              defaultValue:
-                                "This provider is in Hermes config; key is locked.",
-                            })
-                          : t("hermes.form.providerKeyHint", {
-                              defaultValue:
-                                "Lowercase letters, numbers, and hyphens only. Used as the provider name in config.yaml.",
-                            })}
-                      </p>
-                    )}
+                  {keyError ? (
+                    <FormErrorText id={keyErrorId}>
+                      {keyInvalid
+                        ? t("hermes.form.providerKeyInvalid")
+                        : t("hermes.form.providerKeyDuplicate")}
+                    </FormErrorText>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      {isProviderKeyLocked
+                        ? t("hermes.form.providerKeyLockedHint", {
+                            defaultValue:
+                              "This provider is in Hermes config; key is locked.",
+                          })
+                        : t("hermes.form.providerKeyHint", {
+                            defaultValue:
+                              "Lowercase letters, numbers, and hyphens only. Used as the provider name in config.yaml.",
+                          })}
+                    </p>
+                  )}
                 </div>
               ) : undefined
             }

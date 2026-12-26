@@ -121,6 +121,7 @@ function AppButton({
       type="button"
       onClick={onClick}
       disabled={disabled}
+      aria-pressed={active}
       size="sm"
       variant={active ? "default" : "ghost"}
       className={cn(

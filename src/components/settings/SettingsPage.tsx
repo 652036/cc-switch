@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/accordion";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
+import { LoadingStatus } from "@/components/ui/status-region";
 import { settingsApi } from "@/lib/api";
 import { LanguageSettings } from "@/components/settings/LanguageSettings";
 import { ThemeSettings } from "@/components/settings/ThemeSettings";
@@ -222,9 +223,10 @@ export function SettingsPage({
   return (
     <div className="flex flex-col h-full overflow-hidden px-6">
       {isBusy ? (
-        <div className="flex flex-1 items-center justify-center">
-          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-        </div>
+        <LoadingStatus
+          className="flex flex-1 items-center justify-center"
+          iconClassName="h-8 w-8 text-muted-foreground"
+        />
       ) : (
         <Tabs
           value={activeTab}
@@ -556,9 +558,10 @@ export function SettingsPage({
               <TabsContent value="usage" className="mt-0">
                 <Suspense
                   fallback={
-                    <div className="flex items-center justify-center py-12">
-                      <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-                    </div>
+                    <LoadingStatus
+                      className="flex items-center justify-center py-12"
+                      iconClassName="h-6 w-6 text-muted-foreground"
+                    />
                   }
                 >
                   <UsageDashboard

@@ -39,10 +39,12 @@ function ModelIdInput({
   modelId,
   onChange,
   placeholder,
+  ariaLabel,
 }: {
   modelId: string;
   onChange: (newId: string) => void;
   placeholder?: string;
+  ariaLabel?: string;
 }) {
   const [localValue, setLocalValue] = useState(modelId);
 
@@ -62,6 +64,7 @@ function ModelIdInput({
         }
       }}
       placeholder={placeholder}
+      aria-label={ariaLabel ?? placeholder}
       className="flex-1"
     />
   );
@@ -76,11 +79,13 @@ function ExtraOptionKeyInput({
   optionKey,
   onChange,
   placeholder,
+  ariaLabel,
   placeholderPrefixes = [OPENCODE_EXTRA_OPTION_DRAFT_PREFIX],
 }: {
   optionKey: string;
   onChange: (newKey: string) => boolean | void;
   placeholder?: string;
+  ariaLabel?: string;
   placeholderPrefixes?: string[];
 }) {
   const isPlaceholderKey = placeholderPrefixes.some((prefix) =>
@@ -108,6 +113,7 @@ function ExtraOptionKeyInput({
         }
       }}
       placeholder={placeholder}
+      aria-label={ariaLabel ?? placeholder}
       className="flex-1"
     />
   );
@@ -121,10 +127,12 @@ function ModelOptionKeyInput({
   optionKey,
   onChange,
   placeholder,
+  ariaLabel,
 }: {
   optionKey: string;
   onChange: (newKey: string) => void;
   placeholder?: string;
+  ariaLabel?: string;
 }) {
   const displayValue = optionKey.startsWith("option-") ? "" : optionKey;
   const [localValue, setLocalValue] = useState(displayValue);
@@ -148,6 +156,7 @@ function ModelOptionKeyInput({
         setLocalValue(optionKey.startsWith("option-") ? "" : optionKey);
       }}
       placeholder={placeholder}
+      aria-label={ariaLabel ?? placeholder}
       className="flex-1"
     />
   );
@@ -628,6 +637,9 @@ export function OpenCodeFormFields({
                     placeholder={t("opencode.extraOptionValuePlaceholder", {
                       defaultValue: "600000",
                     })}
+                    aria-label={t("opencode.extraOptionValuePlaceholder", {
+                      defaultValue: "600000",
+                    })}
                     className="flex-1"
                   />
                   <IconButton
@@ -736,6 +748,9 @@ export function OpenCodeFormFields({
                     value={model.name}
                     onValueChange={(value) => handleModelNameChange(key, value)}
                     placeholder={t("opencode.modelName", {
+                      defaultValue: "Display Name",
+                    })}
+                    aria-label={t("opencode.modelName", {
                       defaultValue: "Display Name",
                     })}
                     className="flex-1"
@@ -875,6 +890,9 @@ export function OpenCodeFormFields({
                                     defaultValue: '{"order": ["baseten"]}',
                                   },
                                 )}
+                                aria-label={t("opencode.modelExtraFields", {
+                                  defaultValue: "Model properties",
+                                })}
                                 className="flex-1"
                               />
                               <IconButton
@@ -960,6 +978,9 @@ export function OpenCodeFormFields({
                                     defaultValue: '{"order": ["baseten"]}',
                                   },
                                 )}
+                                aria-label={t("opencode.sdkOptions", {
+                                  defaultValue: "SDK options",
+                                })}
                                 className="flex-1"
                               />
                               <IconButton
