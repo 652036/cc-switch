@@ -1,5 +1,5 @@
 import React from "react";
-import { Loader2 } from "lucide-react";
+import { LoadingStatus } from "@/components/ui/status-region";
 import { useCodexOauthQuotaByAccountId } from "@/lib/query/subscription";
 import { SubscriptionQuotaView } from "@/components/SubscriptionQuotaFooter";
 
@@ -35,9 +35,10 @@ const CodexOauthAccountQuota: React.FC<CodexOauthAccountQuotaProps> = ({
   // 这样账号会立刻显示、用量数据到达后原地平滑替换，不产生跳版。
   if (loading && !quota) {
     return (
-      <div className="mt-3 flex items-center justify-center rounded-xl border border-border-default bg-card py-5 shadow-sm">
-        <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-      </div>
+      <LoadingStatus
+        className="mt-3 flex items-center justify-center rounded-xl border border-border-default bg-card py-5 shadow-sm"
+        iconClassName="h-4 w-4 text-muted-foreground"
+      />
     );
   }
 

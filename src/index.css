@@ -276,7 +276,7 @@ html[data-window-active="false"] .status-heartbeat {
 }
 
 *:focus-visible {
-  @apply outline-2 outline-blue-500 outline-offset-2;
+  @apply outline-2 outline-ring outline-offset-2;
 }
 
 @layer utilities {

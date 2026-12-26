@@ -63,6 +63,7 @@ function SyncMethodButton({
     <Button
       type="button"
       onClick={onClick}
+      aria-pressed={active}
       size="sm"
       variant={active ? "default" : "ghost"}
       className={cn(

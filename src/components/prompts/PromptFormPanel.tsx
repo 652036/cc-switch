@@ -101,7 +101,6 @@ const PromptFormPanel: React.FC<PromptFormPanelProps> = ({
           type="button"
           onClick={handleSave}
           disabled={!name.trim() || saving}
-          className="bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {saving ? t("common.saving") : t("common.save")}
         </Button>

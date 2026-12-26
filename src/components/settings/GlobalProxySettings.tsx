@@ -8,6 +8,7 @@ import { useState, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { LoadingStatus } from "@/components/ui/status-region";
 import { Button, IconButton } from "@/components/ui/button";
 import { Loader2, TestTube2, Search, Eye, EyeOff, X } from "lucide-react";
 import {
@@ -142,9 +143,10 @@ export function GlobalProxySettings() {
   // 只在首次加载且无数据时显示加载状态
   if (isLoading && savedUrl === undefined) {
     return (
-      <div className="flex items-center justify-center p-4">
-        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-      </div>
+      <LoadingStatus
+        className="flex items-center justify-center p-4"
+        iconClassName="h-5 w-5 text-muted-foreground"
+      />
     );
   }
 

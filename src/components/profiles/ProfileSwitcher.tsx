@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Check,
@@ -63,6 +63,7 @@ interface ProfileSwitcherProps {
  */
 export function ProfileSwitcher({ activeApp }: ProfileSwitcherProps) {
   const { t } = useTranslation();
+  const listId = useId();
   const [open, setOpen] = useState(false);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [isManageOpen, setIsManageOpen] = useState(false);
@@ -110,6 +111,7 @@ export function ProfileSwitcher({ activeApp }: ProfileSwitcherProps) {
             type="button"
             role="combobox"
             aria-expanded={open}
+            aria-controls={listId}
             aria-label={t("profiles.switcherAriaLabel", {
               name: currentProfile?.name ?? t("profiles.none"),
             })}
@@ -136,7 +138,7 @@ export function ProfileSwitcher({ activeApp }: ProfileSwitcherProps) {
         >
           <Command label={t("profiles.searchPlaceholder")}>
             <CommandInput placeholder={t("profiles.searchPlaceholder")} />
-            <CommandList>
+            <CommandList id={listId}>
               <CommandEmpty>{t("profiles.empty")}</CommandEmpty>
               {profiles.length > 0 && (
                 <CommandGroup>

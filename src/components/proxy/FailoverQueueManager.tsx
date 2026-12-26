@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { IconButton } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { LoadingStatus } from "@/components/ui/status-region";
 import {
   Select,
   SelectContent,
@@ -107,9 +108,10 @@ export function FailoverQueueManager({
 
   if (isQueueLoading) {
     return (
-      <div className="flex items-center justify-center p-8">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
+      <LoadingStatus
+        className="flex items-center justify-center p-8"
+        iconClassName="h-6 w-6 text-muted-foreground"
+      />
     );
   }
 
@@ -128,7 +130,10 @@ export function FailoverQueueManager({
       <div className="flex items-center justify-between p-4 rounded-lg bg-muted/50 border border-border/50">
         <div className="space-y-0.5">
           <div className="flex items-center gap-2">
-            <span className="text-sm font-medium">
+            <span
+              id="failover-auto-switch-label"
+              className="text-sm font-medium"
+            >
               {t("proxy.failover.autoSwitch", {
                 defaultValue: "自动故障转移",
               })}
@@ -150,6 +155,7 @@ export function FailoverQueueManager({
           checked={isFailoverEnabled}
           onCheckedChange={handleToggleFailover}
           disabled={disabled || setFailoverEnabled.isPending}
+          aria-labelledby="failover-auto-switch-label"
         />
       </div>
 

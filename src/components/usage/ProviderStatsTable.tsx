@@ -2,11 +2,13 @@ import { useTranslation } from "react-i18next";
 import {
   Table,
   TableBody,
+  TableCaption,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { StatusRegion } from "@/components/ui/status-region";
 import { useProviderStats } from "@/lib/query/usage";
 import { fmtUsd } from "./format";
 import type { UsageRangeSelection } from "@/types/usage";
@@ -36,12 +38,23 @@ export function ProviderStatsTable({
   );
 
   if (isLoading) {
-    return <div className="h-[400px] animate-pulse rounded bg-gray-100" />;
+    return (
+      <StatusRegion busy>
+        <span className="sr-only">{t("common.loading")}</span>
+        <div
+          className="h-[400px] animate-pulse rounded bg-muted"
+          aria-hidden="true"
+        />
+      </StatusRegion>
+    );
   }
 
   return (
     <div className="rounded-lg border border-border/50 bg-card/40 backdrop-blur-sm overflow-hidden">
       <Table>
+        <TableCaption className="sr-only">
+          {t("usage.providerStats")}
+        </TableCaption>
         <TableHeader>
           <TableRow>
             <TableHead>{t("usage.provider", "Provider")}</TableHead>

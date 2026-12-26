@@ -98,7 +98,6 @@ export function BackupListSection({
           description: safetyId
             ? `${t("settings.backupManager.safetyBackupId", { defaultValue: "Safety Backup ID" })}: ${safetyId}`
             : undefined,
-          duration: 6000,
           closeButton: true,
         },
       );
@@ -256,11 +255,11 @@ export function BackupListSection({
       {/* Backup list */}
       <div>
         <div className="flex items-center justify-between mb-2">
-          <h4 className="text-sm font-medium">
+          <h3 className="text-sm font-medium">
             {t("settings.backupManager.title", {
               defaultValue: "Database Backups",
             })}
-          </h4>
+          </h3>
           <Button
             variant="outline"
             size="sm"

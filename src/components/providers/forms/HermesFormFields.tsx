@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { useState, useRef, useCallback, useMemo } from "react";
 import { FormLabel } from "@/components/ui/form";
+import { FormErrorText } from "@/components/ui/accessible-field";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { ImeSafeInput } from "@/components/ui/ime-safe-input";
@@ -227,6 +228,9 @@ export function HermesFormFields({
           onBlur={() => setBaseUrlTouched(true)}
           placeholder="https://api.example.com/v1"
           aria-invalid={showBaseUrlError}
+          aria-describedby={
+            showBaseUrlError ? "hermes-baseurl-error" : undefined
+          }
           className={
             showBaseUrlError
               ? "border-destructive focus-visible:ring-destructive"
@@ -234,7 +238,9 @@ export function HermesFormFields({
           }
         />
         {showBaseUrlError ? (
-          <p className="text-xs text-destructive">{baseUrlErrorMessage}</p>
+          <FormErrorText id="hermes-baseurl-error">
+            {baseUrlErrorMessage}
+          </FormErrorText>
         ) : (
           <p className="text-xs text-muted-foreground">
             {t("hermes.form.baseUrlHint", {

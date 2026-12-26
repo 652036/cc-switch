@@ -42,6 +42,7 @@ import {
 } from "@/components/ui/accordion";
 import { PricingConfigPanel } from "@/components/usage/PricingConfigPanel";
 import { cn } from "@/lib/utils";
+import { ToggleOptionButton } from "@/components/ui/toggle-option-button";
 import { getLocaleFromLanguage } from "./format";
 import { getUsageRangePresetLabel, resolveUsageRange } from "@/lib/usageRange";
 import { UsageDateRangePicker } from "./UsageDateRangePicker";
@@ -293,9 +294,9 @@ export function UsageDashboard({
             {APP_FILTER_OPTIONS.map((type) => {
               const label = t(`usage.appFilter.${type}`);
               return (
-                <button
+                <ToggleOptionButton
                   key={type}
-                  type="button"
+                  active={appType === type}
                   onClick={() => changeAppType(type)}
                   title={label}
                   aria-label={label}
@@ -307,7 +308,7 @@ export function UsageDashboard({
                   )}
                 >
                   {type === "all" ? (
-                    <LayoutGrid className="h-4 w-4" />
+                    <LayoutGrid className="h-4 w-4" aria-hidden="true" />
                   ) : (
                     <ProviderIcon
                       icon={APP_FILTER_ICON[type]}
@@ -315,7 +316,7 @@ export function UsageDashboard({
                       size={16}
                     />
                   )}
-                </button>
+                </ToggleOptionButton>
               );
             })}
           </div>

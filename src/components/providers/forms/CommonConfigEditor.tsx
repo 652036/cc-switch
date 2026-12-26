@@ -5,6 +5,7 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Save, Download, Loader2, Package } from "lucide-react";
 import JsonEditor from "@/components/JsonEditor";
+import { FormErrorText } from "@/components/ui/accessible-field";
 
 interface CommonConfigEditorProps {
   value: string;
@@ -192,9 +193,12 @@ export function CommonConfigEditor({
           </Button>
         </div>
         {commonConfigError && !isModalOpen && (
-          <p className="text-xs text-red-500 dark:text-red-400 text-right">
+          <FormErrorText
+            id="claude-common-config-inline-error"
+            className="text-right"
+          >
             {commonConfigError}
-          </p>
+          </FormErrorText>
         )}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <label className="inline-flex items-center gap-2 text-sm text-muted-foreground cursor-pointer">
@@ -335,6 +339,10 @@ export function CommonConfigEditor({
             value={commonConfigSnippet}
             onChange={onCommonConfigSnippetChange}
             ariaLabel={t("claudeConfig.editCommonConfigTitle")}
+            ariaInvalid={Boolean(commonConfigError)}
+            ariaDescribedBy={
+              commonConfigError ? "claude-common-config-modal-error" : undefined
+            }
             placeholder={`{
   "env": {
     "ANTHROPIC_BASE_URL": "https://your-api-endpoint.com"
@@ -346,9 +354,12 @@ export function CommonConfigEditor({
             language="json"
           />
           {commonConfigError && (
-            <p className="text-sm text-red-500 dark:text-red-400">
+            <FormErrorText
+              id="claude-common-config-modal-error"
+              className="text-sm"
+            >
               {commonConfigError}
-            </p>
+            </FormErrorText>
           )}
         </div>
       </FullScreenPanel>

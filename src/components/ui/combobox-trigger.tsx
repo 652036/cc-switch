@@ -1,8 +1,16 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
-export type ComboboxTriggerProps =
-  React.ButtonHTMLAttributes<HTMLButtonElement>;
+export type ComboboxTriggerProps = Omit<
+  React.ButtonHTMLAttributes<HTMLButtonElement>,
+  "role" | "aria-controls" | "aria-expanded"
+> & {
+  "aria-expanded"?: boolean;
+  "aria-controls": string;
+} & (
+    | { "aria-label": string; "aria-labelledby"?: string }
+    | { "aria-labelledby": string; "aria-label"?: string }
+  );
 
 const ComboboxTrigger = React.forwardRef<
   HTMLButtonElement,

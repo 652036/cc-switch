@@ -14,6 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { LoadingStatus } from "@/components/ui/status-region";
 import {
   Select,
   SelectContent,
@@ -190,9 +191,10 @@ export function ModelsDevPickerDialog({
 
         <div className="flex flex-1 min-h-0 flex-col gap-3 px-6 py-4">
           {isLoading ? (
-            <div className="flex flex-1 items-center justify-center">
-              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-            </div>
+            <LoadingStatus
+              className="flex flex-1 items-center justify-center"
+              iconClassName="h-6 w-6 text-muted-foreground"
+            />
           ) : error ? (
             <Alert variant="destructive">
               <AlertDescription className="flex items-center justify-between gap-3">

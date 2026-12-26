@@ -13,6 +13,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { StatusRegion } from "@/components/ui/status-region";
 import { APP_UPDATES_ENABLED } from "@/lib/updater";
 
 const RELEASES_URL = "https://github.com/farion1231/cc-switch/releases";
@@ -145,13 +146,13 @@ export function DatabaseUpgrade({ payload }: DatabaseUpgradeProps) {
   const AccentIcon = accent.Icon;
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
+    <main className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
       <div className="w-full max-w-lg space-y-5 rounded-2xl border border-border/60 bg-card/80 p-7 shadow-xl">
         <div className="flex items-start gap-4">
           <div
             className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${accent.chip}`}
           >
-            <AccentIcon className="h-6 w-6" />
+            <AccentIcon className="h-6 w-6" aria-hidden="true" />
           </div>
           <div className="space-y-1">
             <h1 className="text-lg font-semibold">
@@ -190,23 +191,29 @@ export function DatabaseUpgrade({ payload }: DatabaseUpgradeProps) {
         </div>
 
         {phase === "checking" && (
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            {t("dbUpgrade.checking", "正在检查可用更新…")}
-          </p>
+          <StatusRegion
+            busy
+            className="flex items-center gap-2 text-sm text-muted-foreground"
+          >
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            <span>{t("dbUpgrade.checking", "正在检查可用更新…")}</span>
+          </StatusRegion>
         )}
 
         {phase === "upgradable" && availableVersion && (
-          <p className="text-sm text-muted-foreground">
+          <StatusRegion className="text-sm text-muted-foreground">
             {t("dbUpgrade.updateAvailable", {
               version: availableVersion,
               defaultValue: "发现新版本 v{{version}}，升级后即可继续使用。",
             })}
-          </p>
+          </StatusRegion>
         )}
 
         {phase === "incompatible" && (
-          <div className="space-y-2 rounded-lg border border-red-300/60 bg-red-50 p-3 text-sm text-red-700 dark:border-red-500/40 dark:bg-red-950/40 dark:text-red-300">
+          <StatusRegion
+            politeness="assertive"
+            className="space-y-2 rounded-lg border border-red-300/60 bg-red-50 p-3 text-sm text-red-700 dark:border-red-500/40 dark:bg-red-950/40 dark:text-red-300"
+          >
             <p className="font-medium">
               {t("dbUpgrade.incompatibleTitle", "升级也无法解决")}
             </p>
@@ -218,14 +225,14 @@ export function DatabaseUpgrade({ payload }: DatabaseUpgradeProps) {
                   "你已是最新版本，但数据库版本（v{{db}}）仍高于本应用支持的版本（v{{supported}}）。该数据库可能由第三方客户端或更高版本创建，升级当前官方应用也无法兼容。",
               })}
             </p>
-          </div>
+          </StatusRegion>
         )}
 
         {phase === "updating" && (
-          <div className="space-y-2">
+          <StatusRegion busy className="space-y-2">
             <div className="flex items-center justify-between text-sm">
               <span className="flex items-center gap-2 text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
                 {percent === null
                   ? t("dbUpgrade.preparing", "正在准备更新…")
                   : t("dbUpgrade.downloading", "正在下载更新…")}
@@ -236,7 +243,18 @@ export function DatabaseUpgrade({ payload }: DatabaseUpgradeProps) {
                 </span>
               )}
             </div>
-            <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+            <div
+              role="progressbar"
+              aria-label={
+                percent === null
+                  ? t("dbUpgrade.preparing", "正在准备更新…")
+                  : t("dbUpgrade.downloading", "正在下载更新…")
+              }
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={percent ?? undefined}
+              className="h-2 w-full overflow-hidden rounded-full bg-muted"
+            >
               <div
                 className={`h-full rounded-full bg-amber-500 transition-all duration-200 ${
                   percent === null ? "w-1/3 animate-pulse" : ""
@@ -250,13 +268,16 @@ export function DatabaseUpgrade({ payload }: DatabaseUpgradeProps) {
                 {progress.total ? ` / ${fmtMB(progress.total)} MB` : ""}
               </p>
             )}
-          </div>
+          </StatusRegion>
         )}
 
         {phase === "error" && errorMsg && (
-          <p className="rounded-lg border border-red-300/60 bg-red-50 p-3 text-sm text-red-700 dark:border-red-500/40 dark:bg-red-950/40 dark:text-red-300">
+          <StatusRegion
+            politeness="assertive"
+            className="rounded-lg border border-red-300/60 bg-red-50 p-3 text-sm text-red-700 dark:border-red-500/40 dark:bg-red-950/40 dark:text-red-300"
+          >
             {errorMsg}
-          </p>
+          </StatusRegion>
         )}
 
         <div className="flex flex-wrap items-center gap-2">
@@ -309,7 +330,7 @@ export function DatabaseUpgrade({ payload }: DatabaseUpgradeProps) {
           </Button>
         </div>
       </div>
-    </div>
+    </main>
   );
 }
 

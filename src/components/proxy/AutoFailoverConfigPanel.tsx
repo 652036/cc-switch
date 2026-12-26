@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { LoadingStatus } from "@/components/ui/status-region";
 import { Save, Loader2, Info } from "lucide-react";
 import { toast } from "sonner";
 import { useAppProxyConfig, useUpdateAppProxyConfig } from "@/lib/query/proxy";
@@ -205,9 +206,10 @@ export function AutoFailoverConfigPanel({
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center p-4">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
+      <LoadingStatus
+        className="flex items-center justify-center p-4"
+        iconClassName="h-6 w-6 text-muted-foreground"
+      />
     );
   }
 
@@ -234,9 +236,9 @@ export function AutoFailoverConfigPanel({
 
         {/* 重试与超时配置 */}
         <div className="space-y-4 rounded-lg border border-white/10 bg-muted/30 p-4">
-          <h4 className="text-sm font-semibold">
+          <h3 className="text-sm font-semibold">
             {t("proxy.autoFailover.retrySettings", "重试与超时设置")}
-          </h4>
+          </h3>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div className="space-y-2">
@@ -382,9 +384,9 @@ export function AutoFailoverConfigPanel({
 
         {/* 熔断器配置 */}
         <div className="space-y-4 rounded-lg border border-white/10 bg-muted/30 p-4">
-          <h4 className="text-sm font-semibold">
+          <h3 className="text-sm font-semibold">
             {t("proxy.autoFailover.circuitBreakerSettings", "熔断器配置")}
-          </h4>
+          </h3>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div className="space-y-2">

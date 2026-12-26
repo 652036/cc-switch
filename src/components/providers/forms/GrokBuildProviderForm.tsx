@@ -13,6 +13,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { FormErrorText } from "@/components/ui/accessible-field";
 import JsonEditor from "@/components/JsonEditor";
 import { useDarkMode } from "@/hooks/useDarkMode";
 import { providerSchema, type ProviderFormData } from "@/lib/schemas/provider";
@@ -611,6 +612,10 @@ export function GrokBuildProviderForm({
                 ariaLabel={t("grokBuild.rawConfig", {
                   defaultValue: "config.toml",
                 })}
+                ariaInvalid={Boolean(rawConfigError)}
+                ariaDescribedBy={
+                  rawConfigError ? "grokbuild-config-toml-error" : undefined
+                }
                 value={rawConfig}
                 onChange={handleRawConfigChange}
                 placeholder=""
@@ -620,12 +625,12 @@ export function GrokBuildProviderForm({
                 language="javascript"
               />
               {rawConfigError && (
-                <p className="text-xs text-destructive">
+                <FormErrorText id="grokbuild-config-toml-error">
                   {t("grokBuild.invalidToml", {
                     error: rawConfigError,
                     defaultValue: `Invalid config.toml: ${rawConfigError}`,
                   })}
-                </p>
+                </FormErrorText>
               )}
             </div>
           </>

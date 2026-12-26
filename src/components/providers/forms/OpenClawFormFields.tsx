@@ -263,7 +263,7 @@ export function OpenClawFormFields({
       {/* User-Agent */}
       <div className="flex items-center justify-between border-l border-border-default pl-3">
         <div className="space-y-0.5">
-          <FormLabel>
+          <FormLabel htmlFor="openclaw-user-agent-switch">
             {t("openclaw.userAgent", { defaultValue: "发送 User-Agent" })}
           </FormLabel>
           <p className="text-xs text-muted-foreground">
@@ -272,7 +272,11 @@ export function OpenClawFormFields({
             })}
           </p>
         </div>
-        <Switch checked={userAgent} onCheckedChange={onUserAgentChange} />
+        <Switch
+          id="openclaw-user-agent-switch"
+          checked={userAgent}
+          onCheckedChange={onUserAgentChange}
+        />
       </div>
 
       {/* Models Editor */}

@@ -90,6 +90,7 @@ export function BasicFormFields({
           <DialogContent
             variant="fullscreen"
             zIndex="top"
+            showCloseButton={false}
             overlayClassName="bg-[hsl(var(--background))] backdrop-blur-0"
             className="p-0 sm:rounded-none"
           >

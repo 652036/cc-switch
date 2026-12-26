@@ -905,7 +905,10 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                   <div className="flex flex-col gap-2">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
-                        <CardTitle className="text-sm font-medium whitespace-nowrap">
+                        <CardTitle
+                          as="h2"
+                          className="text-sm font-medium whitespace-nowrap"
+                        >
                           {t("sessionManager.sessionList")}
                         </CardTitle>
                         <Badge variant="secondary" className="text-xs">
@@ -1364,55 +1367,55 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                                             directoryGroup,
                                             directorySelectionState,
                                           )}
-                                          <CollapsibleTrigger asChild>
-                                            <button
-                                              type="button"
-                                              className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                                              aria-label={t(
-                                                "sessionManager.toggleDirectoryGroup",
-                                                {
-                                                  defaultValue:
-                                                    "展开或折叠 {{directory}} 目录分组",
-                                                  directory:
-                                                    directoryGroup.label,
-                                                },
-                                              )}
-                                            >
-                                              {directoryOpen ? (
-                                                <ChevronDown className="size-3.5 shrink-0" />
-                                              ) : (
-                                                <ChevronRight className="size-3.5 shrink-0" />
-                                              )}
-                                              <FolderOpen className="size-3.5 shrink-0" />
-                                              <Tooltip>
-                                                <TooltipTrigger asChild>
+                                          <Tooltip>
+                                            <TooltipTrigger asChild>
+                                              <CollapsibleTrigger asChild>
+                                                <button
+                                                  type="button"
+                                                  className="flex min-w-0 flex-1 items-center gap-2 text-left focus-ring rounded-sm"
+                                                  aria-label={t(
+                                                    "sessionManager.toggleDirectoryGroup",
+                                                    {
+                                                      defaultValue:
+                                                        "展开或折叠 {{directory}} 目录分组",
+                                                      directory:
+                                                        directoryGroup.label,
+                                                    },
+                                                  )}
+                                                >
+                                                  {directoryOpen ? (
+                                                    <ChevronDown className="size-3.5 shrink-0" />
+                                                  ) : (
+                                                    <ChevronRight className="size-3.5 shrink-0" />
+                                                  )}
+                                                  <FolderOpen className="size-3.5 shrink-0" />
                                                   <span className="min-w-0 flex-1 truncate text-xs font-medium">
                                                     {directoryGroup.label}
                                                   </span>
-                                                </TooltipTrigger>
-                                                <TooltipContent
-                                                  side="bottom"
-                                                  className="max-w-xs"
-                                                >
-                                                  <p className="font-mono text-xs break-all">
-                                                    {directoryGroup.projectDir ??
-                                                      t(
-                                                        "sessionManager.unknownDirectory",
-                                                        {
-                                                          defaultValue:
-                                                            "未知目录",
-                                                        },
-                                                      )}
-                                                  </p>
-                                                </TooltipContent>
-                                              </Tooltip>
-                                              {renderGroupSelectionBadge(
-                                                directorySelectionState,
-                                                directoryGroup.sessions.length,
-                                                "outline",
-                                              )}
-                                            </button>
-                                          </CollapsibleTrigger>
+                                                  {renderGroupSelectionBadge(
+                                                    directorySelectionState,
+                                                    directoryGroup.sessions
+                                                      .length,
+                                                    "outline",
+                                                  )}
+                                                </button>
+                                              </CollapsibleTrigger>
+                                            </TooltipTrigger>
+                                            <TooltipContent
+                                              side="bottom"
+                                              className="max-w-xs"
+                                            >
+                                              <p className="font-mono text-xs break-all">
+                                                {directoryGroup.projectDir ??
+                                                  t(
+                                                    "sessionManager.unknownDirectory",
+                                                    {
+                                                      defaultValue: "未知目录",
+                                                    },
+                                                  )}
+                                              </p>
+                                            </TooltipContent>
+                                          </Tooltip>
                                         </div>
                                         <CollapsibleContent className="mt-1 space-y-1 pl-3">
                                           {directoryGroup.sessions.map(
@@ -1461,7 +1464,15 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                         <div className="flex items-center gap-2 mb-1">
                           <Tooltip>
                             <TooltipTrigger asChild>
-                              <span className="shrink-0">
+                              <span
+                                tabIndex={0}
+                                role="img"
+                                aria-label={getProviderLabel(
+                                  selectedSession.providerId,
+                                  t,
+                                )}
+                                className="inline-flex shrink-0 rounded-sm focus-ring"
+                              >
                                 <ProviderIcon
                                   icon={getProviderIconName(
                                     selectedSession.providerId,
@@ -1576,10 +1587,15 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                               <Button
                                 size="sm"
                                 className="gap-1.5"
-                                onClick={() => void handleResume()}
-                                disabled={!selectedSession.resumeCommand}
+                                aria-disabled={
+                                  !selectedSession.resumeCommand || undefined
+                                }
+                                onClick={() => {
+                                  if (!selectedSession.resumeCommand) return;
+                                  void handleResume();
+                                }}
                               >
-                                <Play className="size-3.5" />
+                                <Play className="size-3.5" aria-hidden="true" />
                                 <span className="hidden sm:inline">
                                   {t("sessionManager.resume", {
                                     defaultValue: "恢复会话",
@@ -1604,14 +1620,19 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                               size="sm"
                               variant="destructive"
                               className="gap-1.5"
-                              onClick={() =>
-                                setDeleteTargets([selectedSession])
+                              aria-disabled={
+                                !selectedSession.sourcePath ||
+                                isDeleting ||
+                                undefined
                               }
-                              disabled={
-                                !selectedSession.sourcePath || isDeleting
-                              }
+                              onClick={() => {
+                                if (!selectedSession.sourcePath || isDeleting) {
+                                  return;
+                                }
+                                setDeleteTargets([selectedSession]);
+                              }}
                             >
-                              <Trash2 className="size-3.5" />
+                              <Trash2 className="size-3.5" aria-hidden="true" />
                               <span className="hidden sm:inline">
                                 {isDeleting
                                   ? t("sessionManager.deleting", {

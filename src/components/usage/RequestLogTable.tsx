@@ -3,11 +3,13 @@ import { useTranslation } from "react-i18next";
 import {
   Table,
   TableBody,
+  TableCaption,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { StatusRegion } from "@/components/ui/status-region";
 import { Button, IconButton } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -212,11 +214,20 @@ export function RequestLogTable({
         </div>
 
         {isLoading ? (
-          <div className="h-[400px] animate-pulse rounded bg-gray-100" />
+          <StatusRegion busy>
+            <span className="sr-only">{t("common.loading")}</span>
+            <div
+              className="h-[400px] animate-pulse rounded bg-muted"
+              aria-hidden="true"
+            />
+          </StatusRegion>
         ) : (
           <>
             <div className="rounded-lg border border-border/50 bg-card/40 backdrop-blur-sm overflow-x-auto">
               <Table>
+                <TableCaption className="sr-only">
+                  {t("usage.requestLogs")}
+                </TableCaption>
                 <TableHeader>
                   <TableRow>
                     <TableHead className="text-center whitespace-nowrap">
@@ -378,8 +389,8 @@ export function RequestLogTable({
                               <span
                                 className={
                                   log.statusCode >= 200 && log.statusCode < 300
-                                    ? "text-green-600"
-                                    : "text-red-600"
+                                    ? "text-status-success"
+                                    : "text-status-danger"
                                 }
                               >
                                 {log.statusCode}

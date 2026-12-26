@@ -3,6 +3,31 @@ import { cn } from "@/lib/utils";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 
+export interface FormErrorTextProps
+  extends React.HTMLAttributes<HTMLParagraphElement> {
+  id?: string;
+}
+
+export function FormErrorText({
+  id,
+  className,
+  children,
+  ...props
+}: FormErrorTextProps) {
+  if (!children) return null;
+  return (
+    <p
+      id={id}
+      role="alert"
+      aria-atomic="true"
+      className={cn("text-xs text-destructive", className)}
+      {...props}
+    >
+      {children}
+    </p>
+  );
+}
+
 export interface FormFieldRenderProps {
   id: string;
   "aria-describedby"?: string;

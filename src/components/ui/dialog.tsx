@@ -1,5 +1,8 @@
 import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { X } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { IconButton } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 const Dialog = DialogPrimitive.Root;
@@ -43,6 +46,8 @@ const DialogContent = React.forwardRef<
     zIndex?: "base" | "nested" | "alert" | "top";
     variant?: "default" | "fullscreen";
     overlayClassName?: string;
+    showCloseButton?: boolean;
+    closeLabel?: string;
   }
 >(
   (
@@ -52,10 +57,16 @@ const DialogContent = React.forwardRef<
       zIndex = "base",
       variant = "default",
       overlayClassName,
+      showCloseButton,
+      closeLabel,
       ...props
     },
     ref,
   ) => {
+    const { t } = useTranslation();
+    const shouldShowCloseButton = showCloseButton ?? variant === "default";
+    const resolvedCloseLabel = closeLabel ?? t("common.close");
+
     const zIndexMap = {
       base: "z-40",
       nested: "z-50",
@@ -83,6 +94,18 @@ const DialogContent = React.forwardRef<
           {...props}
         >
           {children}
+          {shouldShowCloseButton && (
+            <DialogClose asChild>
+              <IconButton
+                variant="ghost"
+                size="icon-xs"
+                label={resolvedCloseLabel}
+                className="absolute right-4 top-4 rounded-sm opacity-70 hover:opacity-100"
+              >
+                <X className="h-4 w-4" />
+              </IconButton>
+            </DialogClose>
+          )}
         </DialogPrimitive.Content>
       </DialogPortal>
     );
@@ -96,7 +119,7 @@ const DialogHeader = ({
 }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
     className={cn(
-      "flex flex-col space-y-1.5 text-center sm:text-left px-6 py-5 border-b border-border-default bg-muted/20 flex-shrink-0",
+      "flex flex-col space-y-1.5 text-center sm:text-left px-6 pr-12 py-5 border-b border-border-default bg-muted/20 flex-shrink-0",
       className,
     )}
     {...props}

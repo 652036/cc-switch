@@ -11,7 +11,8 @@ import {
   Legend,
 } from "recharts";
 import { useUsageTrends } from "@/lib/query/usage";
-import { BarChart3, Loader2, Table as TableIcon } from "lucide-react";
+import { BarChart3, Table as TableIcon } from "lucide-react";
+import { LoadingStatus } from "@/components/ui/status-region";
 import { Button } from "@/components/ui/button";
 import {
   fmtInt,
@@ -197,19 +198,10 @@ export function UsageTrendChart({
 
   if (isLoading) {
     return (
-      <div
-        role="status"
-        aria-live="polite"
+      <LoadingStatus
         className="flex h-[350px] items-center justify-center rounded-xl bg-card/40 border border-border/50"
-      >
-        <Loader2
-          aria-hidden="true"
-          className="h-8 w-8 animate-spin text-muted-foreground"
-        />
-        <span className="sr-only">
-          {t("common.loading", { defaultValue: "Loading..." })}
-        </span>
-      </div>
+        iconClassName="h-8 w-8 text-muted-foreground"
+      />
     );
   }
 
@@ -223,8 +215,7 @@ export function UsageTrendChart({
           {payload.map((entry: any, index: number) => (
             <div
               key={index}
-              className="flex items-center gap-2 text-sm"
-              style={{ color: entry.color }}
+              className="flex items-center gap-2 text-sm text-foreground"
             >
               <div
                 className="h-2 w-2 rounded-full"
@@ -355,7 +346,7 @@ export function UsageTrendChart({
                 type="monotone"
                 dataKey="inputTokens"
                 name={t("usage.inputTokens", "输入 Tokens")}
-                stroke="#3b82f6"
+                stroke="hsl(var(--status-info))"
                 fillOpacity={1}
                 fill="url(#colorInput)"
                 strokeWidth={2}
@@ -365,7 +356,7 @@ export function UsageTrendChart({
                 type="monotone"
                 dataKey="outputTokens"
                 name={t("usage.outputTokens", "输出 Tokens")}
-                stroke="#22c55e"
+                stroke="hsl(var(--status-success))"
                 fillOpacity={1}
                 fill="url(#colorOutput)"
                 strokeWidth={2}
@@ -375,7 +366,7 @@ export function UsageTrendChart({
                 type="monotone"
                 dataKey="cacheCreationTokens"
                 name={t("usage.cacheCreationTokens", "缓存创建")}
-                stroke="#f97316"
+                stroke="hsl(var(--status-warning))"
                 fillOpacity={1}
                 fill="url(#colorCacheCreation)"
                 strokeWidth={2}
@@ -385,7 +376,7 @@ export function UsageTrendChart({
                 type="monotone"
                 dataKey="cacheReadTokens"
                 name={t("usage.cacheReadTokens", "缓存命中")}
-                stroke="#a855f7"
+                stroke="hsl(var(--role-tool))"
                 fillOpacity={1}
                 fill="url(#colorCacheRead)"
                 strokeWidth={2}
@@ -395,7 +386,7 @@ export function UsageTrendChart({
                 type="monotone"
                 dataKey="cost"
                 name={t("usage.cost", "成本")}
-                stroke="#f43f5e"
+                stroke="hsl(var(--status-danger))"
                 fill="none"
                 strokeWidth={2}
                 strokeDasharray="4 4"

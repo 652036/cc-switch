@@ -3,11 +3,13 @@ import { useTranslation } from "react-i18next";
 import {
   Table,
   TableBody,
+  TableCaption,
   TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { LoadingStatus } from "@/components/ui/status-region";
 import { Button, IconButton } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
@@ -202,9 +204,10 @@ export function PricingConfigPanel() {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center p-4">
-        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-      </div>
+      <LoadingStatus
+        className="flex items-center justify-center p-4"
+        iconClassName="h-5 w-5 text-muted-foreground"
+      />
     );
   }
 
@@ -248,12 +251,16 @@ export function PricingConfigPanel() {
         </div>
 
         {isConfigLoading ? (
-          <div className="flex items-center justify-center py-4">
-            <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-          </div>
+          <LoadingStatus
+            className="flex items-center justify-center py-4"
+            iconClassName="h-4 w-4 text-muted-foreground"
+          />
         ) : (
           <div className="rounded-md border border-border/50 overflow-hidden">
             <Table>
+              <TableCaption className="sr-only">
+                {t("settings.globalProxy.pricingDefaultsTitle")}
+              </TableCaption>
               <TableHeader>
                 <TableRow className="border-b border-border/50 bg-muted/30 hover:bg-muted/30">
                   <TableHead className="h-auto px-3 py-2 w-24">
@@ -375,6 +382,9 @@ export function PricingConfigPanel() {
           ) : (
             <div className="rounded-md bg-card/60 shadow-sm">
               <Table>
+                <TableCaption className="sr-only">
+                  {t("usage.modelPricing")}
+                </TableCaption>
                 <TableHeader>
                   <TableRow>
                     <TableHead>{t("usage.model")}</TableHead>

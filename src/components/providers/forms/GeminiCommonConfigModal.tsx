@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { FullScreenPanel } from "@/components/common/FullScreenPanel";
 import { Button } from "@/components/ui/button";
 import JsonEditor from "@/components/JsonEditor";
+import { FormErrorText } from "@/components/ui/accessible-field";
 
 interface GeminiCommonConfigModalProps {
   isOpen: boolean;
@@ -135,6 +136,8 @@ export const GeminiCommonConfigModal: React.FC<
           ariaLabel={t("geminiConfig.editCommonConfigTitle", {
             defaultValue: "Edit Gemini common configuration",
           })}
+          ariaInvalid={Boolean(error)}
+          ariaDescribedBy={error ? "gemini-common-modal-error" : undefined}
           value={draftValue}
           onChange={setDraftValue}
           placeholder={`{
@@ -147,7 +150,9 @@ export const GeminiCommonConfigModal: React.FC<
         />
 
         {error && (
-          <p className="text-sm text-red-500 dark:text-red-400">{error}</p>
+          <FormErrorText id="gemini-common-modal-error" className="text-sm">
+            {error}
+          </FormErrorText>
         )}
       </div>
     </FullScreenPanel>

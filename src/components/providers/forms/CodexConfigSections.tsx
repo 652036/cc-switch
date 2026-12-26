@@ -7,6 +7,7 @@ import React, {
 } from "react";
 import { useTranslation } from "react-i18next";
 import JsonEditor from "@/components/JsonEditor";
+import { FormErrorText } from "@/components/ui/accessible-field";
 import {
   extractCodexTopLevelInt,
   isCodexRemoteCompactionEnabled,
@@ -306,9 +307,9 @@ export const CodexConfigSection: React.FC<CodexConfigSectionProps> = ({
       </div>
 
       {commonConfigError && (
-        <p className="text-xs text-red-500 dark:text-red-400 text-right">
+        <FormErrorText id="codex-common-config-error" className="text-right">
           {commonConfigError}
-        </p>
+        </FormErrorText>
       )}
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -331,13 +332,15 @@ export const CodexConfigSection: React.FC<CodexConfigSectionProps> = ({
             defaultValue={toggleStates.compactLimit}
             disabled={!toggleStates.contextWindow1M}
             onChange={(e) => handleCompactLimitChange(e.target.value)}
-            className="w-28 h-7 px-2 text-sm rounded border border-border bg-background text-foreground disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-28 h-7 px-2 text-sm rounded border border-input bg-background text-foreground disabled:opacity-50 disabled:cursor-not-allowed"
           />
         </label>
       </div>
 
       <JsonEditor
         ariaLabel={t("codexConfig.configToml")}
+        ariaInvalid={Boolean(configError)}
+        ariaDescribedBy={configError ? "codex-config-toml-error" : undefined}
         height="clamp(180px, 45vh, 480px)"
         value={localValue}
         onChange={handleLocalChange}
@@ -349,7 +352,9 @@ export const CodexConfigSection: React.FC<CodexConfigSectionProps> = ({
       />
 
       {configError && (
-        <p className="text-xs text-red-500 dark:text-red-400">{configError}</p>
+        <FormErrorText id="codex-config-toml-error">
+          {configError}
+        </FormErrorText>
       )}
 
       {!configError && (

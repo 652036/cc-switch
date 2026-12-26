@@ -11,6 +11,7 @@ import {
   Settings2,
 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { LoadingStatus } from "@/components/ui/status-region";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import {
@@ -243,9 +244,10 @@ function AutoSyncDialog({ state, onClose, onSaved }: AutoSyncDialogProps) {
           </div>
 
           {isLoading ? (
-            <div className="flex flex-1 items-center justify-center">
-              <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-            </div>
+            <LoadingStatus
+              className="flex flex-1 items-center justify-center"
+              iconClassName="h-6 w-6 text-muted-foreground"
+            />
           ) : error ? (
             <Alert variant="destructive">
               <AlertDescription className="flex items-center justify-between gap-3">
@@ -515,9 +517,10 @@ export function ModelsDevAutoSyncPanel() {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center rounded-lg border border-border/50 py-6">
-        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-      </div>
+      <LoadingStatus
+        className="flex items-center justify-center rounded-lg border border-border/50 py-6"
+        iconClassName="h-5 w-5 text-muted-foreground"
+      />
     );
   }
 
@@ -555,9 +558,9 @@ export function ModelsDevAutoSyncPanel() {
       <div className="space-y-3 rounded-lg border border-border/50 bg-muted/15 p-4">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h5 className="text-sm font-medium">
+            <h4 className="text-sm font-medium">
               {t("usage.modelsDevAutoSync.title")}
-            </h5>
+            </h4>
             <p className="mt-0.5 text-xs text-muted-foreground">
               {t("usage.modelsDevAutoSync.description")}
             </p>

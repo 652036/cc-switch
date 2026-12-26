@@ -59,21 +59,26 @@ export function FailoverToggle({ className, activeApp }: FailoverToggleProps) {
       title={tooltipText}
     >
       {setEnabled.isPending || isLoading ? (
-        <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+        <Loader2
+          className="h-4 w-4 animate-spin text-muted-foreground"
+          aria-hidden="true"
+        />
       ) : (
         <Shuffle
           className={cn(
             "h-4 w-4 transition-colors",
             isEnabled
-              ? "text-emerald-500 status-heartbeat"
+              ? "text-status-success status-heartbeat"
               : "text-muted-foreground",
           )}
+          aria-hidden="true"
         />
       )}
       <Switch
         checked={isEnabled}
         onCheckedChange={handleToggle}
         disabled={setEnabled.isPending || isLoading || !takeoverEnabled}
+        aria-label={tooltipText}
       />
     </div>
   );

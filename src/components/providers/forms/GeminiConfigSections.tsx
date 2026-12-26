@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import JsonEditor from "@/components/JsonEditor";
+import { FormErrorText } from "@/components/ui/accessible-field";
 
 interface GeminiEnvSectionProps {
   value: string;
@@ -87,9 +88,9 @@ export const GeminiEnvSection: React.FC<GeminiEnvSectionProps> = ({
       </div>
 
       {commonConfigError && (
-        <p className="text-xs text-red-500 dark:text-red-400 text-right">
+        <FormErrorText id="gemini-common-config-error" className="text-right">
           {commonConfigError}
-        </p>
+        </FormErrorText>
       )}
 
       <JsonEditor
@@ -99,6 +100,7 @@ export const GeminiEnvSection: React.FC<GeminiEnvSectionProps> = ({
           defaultValue: "Gemini 环境变量 (.env)",
         })}
         ariaInvalid={Boolean(error)}
+        ariaDescribedBy={error ? "gemini-env-error" : undefined}
         placeholder={`GOOGLE_GEMINI_BASE_URL=https://your-api-endpoint.com/
 GEMINI_API_KEY=sk-your-api-key-here
 GEMINI_MODEL=gemini-3.6-flash`}
@@ -108,9 +110,7 @@ GEMINI_MODEL=gemini-3.6-flash`}
         language="javascript"
       />
 
-      {error && (
-        <p className="text-xs text-red-500 dark:text-red-400">{error}</p>
-      )}
+      {error && <FormErrorText id="gemini-env-error">{error}</FormErrorText>}
 
       {!error && (
         <p className="text-xs text-muted-foreground">
@@ -171,6 +171,8 @@ export const GeminiConfigSection: React.FC<GeminiConfigSectionProps> = ({
         ariaLabel={t("geminiConfig.configJson", {
           defaultValue: "配置文件 (config.json)",
         })}
+        ariaInvalid={Boolean(configError)}
+        ariaDescribedBy={configError ? "gemini-config-json-error" : undefined}
         value={value}
         onChange={onChange}
         placeholder={`{
@@ -184,7 +186,9 @@ export const GeminiConfigSection: React.FC<GeminiConfigSectionProps> = ({
       />
 
       {configError && (
-        <p className="text-xs text-red-500 dark:text-red-400">{configError}</p>
+        <FormErrorText id="gemini-config-json-error">
+          {configError}
+        </FormErrorText>
       )}
 
       {!configError && (

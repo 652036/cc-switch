@@ -501,7 +501,7 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
         return;
       }
       if (script.enabled && !script.code.includes("return")) {
-        toast.error(t("usageScript.mustHaveReturn"), { duration: 5000 });
+        toast.error(t("usageScript.mustHaveReturn"));
         return;
       }
     }
@@ -542,7 +542,6 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
             .map((tier) => `${tier.name}: ${Math.round(tier.utilization)}%`)
             .join(", ");
           toast.success(`${t("usageScript.testSuccess")}${summary}`, {
-            duration: 3000,
             closeButton: true,
           });
           queryClient.setQueryData(
@@ -554,7 +553,6 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
         } else {
           toast.error(
             `${t("usageScript.testFailed")}: ${quota.error || t("endpointTest.noResult")}`,
-            { duration: 5000 },
           );
         }
         return;
@@ -577,14 +575,12 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
             )
             .join(", ");
           toast.success(`${t("usageScript.testSuccess")}${summary}`, {
-            duration: 3000,
             closeButton: true,
           });
           queryClient.setQueryData(["usage", provider.id, appId], result);
         } else {
           toast.error(
             `${t("usageScript.testFailed")}: ${result.error || t("endpointTest.noResult")}`,
-            { duration: 5000 },
           );
         }
         return;
@@ -618,7 +614,6 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
             .map((tier) => `${tier.name}: ${Math.round(tier.utilization)}%`)
             .join(", ");
           toast.success(`${t("usageScript.testSuccess")}${summary}`, {
-            duration: 3000,
             closeButton: true,
           });
           // 将结果转换为 UsageResult 格式更新缓存
@@ -636,7 +631,6 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
         } else {
           toast.error(
             `${t("usageScript.testFailed")}: ${quota.error || t("endpointTest.noResult")}`,
-            { duration: 5000 },
           );
         }
         return;
@@ -655,7 +649,6 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
         const used = premium.entitlement - premium.remaining;
         const summary = `[${usage.copilot_plan}] ${t("usage.remaining")} ${premium.remaining}/${premium.entitlement} (${t("usageScript.resetDate")}: ${usage.quota_reset_date})`;
         toast.success(`${t("usageScript.testSuccess")}${summary}`, {
-          duration: 3000,
           closeButton: true,
         });
         // 更新缓存
@@ -697,7 +690,6 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
           )
           .join(", ");
         toast.success(`${t("usageScript.testSuccess")}${summary}`, {
-          duration: 3000,
           closeButton: true,
         });
 
@@ -706,9 +698,6 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
       } else {
         toast.error(
           `${t("usageScript.testFailed")}: ${result.error || t("endpointTest.noResult")}`,
-          {
-            duration: 5000,
-          },
         );
       }
     } catch (error: any) {
@@ -716,9 +705,6 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
       // 直接读 .message 会得到 undefined。
       toast.error(
         `${t("usageScript.testFailed")}: ${extractErrorMessage(error) || t("common.unknown")}`,
-        {
-          duration: 5000,
-        },
       );
     } finally {
       setTesting(false);
@@ -745,15 +731,11 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
       });
       setScript({ ...script, code: formatted.trim() });
       toast.success(t("usageScript.formatSuccess"), {
-        duration: 1000,
         closeButton: true,
       });
     } catch (error: any) {
       toast.error(
         `${t("usageScript.formatFailed")}: ${error?.message || t("jsonEditor.invalidJson")}`,
-        {
-          duration: 3000,
-        },
       );
     }
   };
@@ -887,10 +869,7 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
         >
           {t("common.cancel")}
         </Button>
-        <Button
-          onClick={handleSave}
-          className="bg-primary text-primary-foreground hover:bg-primary/90"
-        >
+        <Button onClick={handleSave}>
           <Save size={16} className="mr-2" />
           {t("usageScript.saveConfig")}
         </Button>
@@ -967,9 +946,9 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
             {/* 自定义模式：变量提示和具体值 */}
             {selectedTemplate === TEMPLATE_TYPES.CUSTOM && (
               <div className="space-y-2 border-t border-white/10 pt-3">
-                <h4 className="text-sm font-medium text-foreground">
+                <h3 className="text-sm font-medium text-foreground">
                   {t("usageScript.supportedVariables")}
-                </h4>
+                </h3>
                 <div className="space-y-1 text-xs">
                   {/* baseUrl */}
                   <div className="flex items-center gap-2 py-1">
@@ -1112,9 +1091,9 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
             {shouldShowCredentialsConfig && (
               <div className="space-y-4">
                 <div className="flex items-start justify-between">
-                  <h4 className="text-sm font-medium text-foreground">
+                  <h3 className="text-sm font-medium text-foreground">
                     {t("usageScript.credentialsConfig")}
-                  </h4>
+                  </h3>
                   <p className="text-xs text-muted-foreground">
                     {t("usageScript.credentialsHint")}
                   </p>
@@ -1335,9 +1314,9 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
               script.codingPlanProvider === "volcengine" && (
                 <div className="space-y-4">
                   <div>
-                    <h4 className="text-sm font-medium text-foreground">
+                    <h3 className="text-sm font-medium text-foreground">
                       {t("usageScript.credentialsConfig")}
-                    </h4>
+                    </h3>
                     <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
                       {t("usageScript.volcengineAkSkHint")}
                     </p>
@@ -1425,9 +1404,9 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
               script.codingPlanProvider === "zhipu_team" && (
                 <div className="space-y-4">
                   <div>
-                    <h4 className="text-sm font-medium text-foreground">
+                    <h3 className="text-sm font-medium text-foreground">
                       {t("usageScript.credentialsConfig")}
-                    </h4>
+                    </h3>
                     <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
                       {t("usageScript.zhipuTeamHint")}
                     </p>
@@ -1611,9 +1590,9 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
           {/* 帮助信息 - 专用模板不需要 */}
           {!NATIVE_USAGE_TEMPLATES.has(selectedTemplate || "") && (
             <div className="glass rounded-xl border border-white/10 p-6 text-sm text-foreground/90">
-              <h4 className="font-medium mb-2">
+              <h3 className="font-medium mb-2">
                 {t("usageScript.scriptHelp")}
-              </h4>
+              </h3>
               <div className="space-y-3 text-xs">
                 <div>
                   <strong>{t("usageScript.configFormat")}</strong>

@@ -244,11 +244,14 @@ export function ProxyPanel({
               <Power className="h-4 w-4 text-green-500" />
             </div>
             <div className="space-y-1">
-              <p className="text-sm font-medium leading-none">
+              <Label
+                htmlFor="proxy-service-switch"
+                className="text-sm font-medium leading-none cursor-pointer"
+              >
                 {t("proxyConfig.proxyEnabled", {
                   defaultValue: "代理服务",
                 })}
-              </p>
+              </Label>
               <p className="text-xs text-muted-foreground">
                 {isRunning
                   ? t("settings.advanced.proxy.running")
@@ -257,6 +260,7 @@ export function ProxyPanel({
             </div>
           </div>
           <Switch
+            id="proxy-service-switch"
             checked={isRunning}
             onCheckedChange={onToggleProxy}
             disabled={isProxyPending}
@@ -287,10 +291,14 @@ export function ProxyPanel({
                         key={appType}
                         className="flex items-center justify-between rounded-md border border-primary/20 bg-background/60 px-3 py-2"
                       >
-                        <span className="text-sm font-medium">
+                        <Label
+                          htmlFor={`proxy-takeover-${appType}`}
+                          className="text-sm font-medium cursor-pointer"
+                        >
                           {getAppLabel(appType)}
-                        </span>
+                        </Label>
                         <Switch
+                          id={`proxy-takeover-${appType}`}
                           checked={isEnabled}
                           onCheckedChange={(checked) =>
                             handleTakeoverChange(appType, checked)
@@ -437,7 +445,10 @@ export function ProxyPanel({
               <div className="pt-3 border-t border-border">
                 <div className="flex items-center justify-between rounded-md border border-border bg-background/60 px-3 py-2">
                   <div className="space-y-0.5">
-                    <Label className="text-sm font-medium">
+                    <Label
+                      htmlFor="proxy-enable-logging-switch"
+                      className="text-sm font-medium cursor-pointer"
+                    >
                       {t("proxy.settings.fields.enableLogging.label", {
                         defaultValue: "启用日志记录",
                       })}
@@ -449,6 +460,7 @@ export function ProxyPanel({
                     </p>
                   </div>
                   <Switch
+                    id="proxy-enable-logging-switch"
                     checked={globalConfig?.enableLogging ?? true}
                     onCheckedChange={handleLoggingChange}
                     disabled={updateGlobalConfig.isPending}
@@ -558,11 +570,11 @@ export function ProxyPanel({
             {/* [8] Basic settings — address/port (only when stopped) */}
             <div className="rounded-lg border border-border bg-muted/40 p-4 space-y-4">
               <div>
-                <h4 className="text-sm font-semibold">
+                <h3 className="text-sm font-semibold">
                   {t("proxy.settings.basic.title", {
                     defaultValue: "基础设置",
                   })}
-                </h4>
+                </h3>
                 <p className="text-xs text-muted-foreground">
                   {t("proxy.settings.basic.description", {
                     defaultValue: "配置代理服务监听的地址与端口。",

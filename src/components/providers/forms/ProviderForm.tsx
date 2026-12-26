@@ -78,6 +78,7 @@ import { CommonConfigEditor } from "./CommonConfigEditor";
 import GeminiConfigEditor from "./GeminiConfigEditor";
 import JsonEditor from "@/components/JsonEditor";
 import { Label } from "@/components/ui/label";
+import { FormErrorText } from "@/components/ui/accessible-field";
 import { ProviderPresetSelector } from "./ProviderPresetSelector";
 import { BasicFormFields } from "./BasicFormFields";
 import { ClaudeFormFields } from "./ClaudeFormFields";
@@ -2173,6 +2174,29 @@ function ProviderFormFull({
                     disabled={
                       isProviderKeyLocked || isProviderKeyLockStateLoading
                     }
+                    aria-invalid={
+                      (additiveExistingProviderKeys.includes(
+                        opencodeForm.opencodeProviderKey,
+                      ) &&
+                        !isProviderKeyLocked) ||
+                      (opencodeForm.opencodeProviderKey.trim() !== "" &&
+                        !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(
+                          opencodeForm.opencodeProviderKey,
+                        )) ||
+                      undefined
+                    }
+                    aria-describedby={
+                      (additiveExistingProviderKeys.includes(
+                        opencodeForm.opencodeProviderKey,
+                      ) &&
+                        !isProviderKeyLocked) ||
+                      (opencodeForm.opencodeProviderKey.trim() !== "" &&
+                        !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(
+                          opencodeForm.opencodeProviderKey,
+                        ))
+                        ? "opencode-key-error"
+                        : undefined
+                    }
                     className={
                       (additiveExistingProviderKeys.includes(
                         opencodeForm.opencodeProviderKey,
@@ -2190,17 +2214,17 @@ function ProviderFormFull({
                     opencodeForm.opencodeProviderKey,
                   ) &&
                     !isProviderKeyLocked && (
-                      <p className="text-xs text-destructive">
+                      <FormErrorText id="opencode-key-error">
                         {t("opencode.providerKeyDuplicate")}
-                      </p>
+                      </FormErrorText>
                     )}
                   {opencodeForm.opencodeProviderKey.trim() !== "" &&
                     !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(
                       opencodeForm.opencodeProviderKey,
                     ) && (
-                      <p className="text-xs text-destructive">
+                      <FormErrorText id="opencode-key-error">
                         {t("opencode.providerKeyInvalid")}
-                      </p>
+                      </FormErrorText>
                     )}
                   {!(
                     additiveExistingProviderKeys.includes(
@@ -2236,6 +2260,29 @@ function ProviderFormFull({
                     disabled={
                       isProviderKeyLocked || isProviderKeyLockStateLoading
                     }
+                    aria-invalid={
+                      (additiveExistingProviderKeys.includes(
+                        openclawForm.openclawProviderKey,
+                      ) &&
+                        !isProviderKeyLocked) ||
+                      (openclawForm.openclawProviderKey.trim() !== "" &&
+                        !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(
+                          openclawForm.openclawProviderKey,
+                        )) ||
+                      undefined
+                    }
+                    aria-describedby={
+                      (additiveExistingProviderKeys.includes(
+                        openclawForm.openclawProviderKey,
+                      ) &&
+                        !isProviderKeyLocked) ||
+                      (openclawForm.openclawProviderKey.trim() !== "" &&
+                        !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(
+                          openclawForm.openclawProviderKey,
+                        ))
+                        ? "openclaw-key-error"
+                        : undefined
+                    }
                     className={
                       (additiveExistingProviderKeys.includes(
                         openclawForm.openclawProviderKey,
@@ -2253,17 +2300,17 @@ function ProviderFormFull({
                     openclawForm.openclawProviderKey,
                   ) &&
                     !isProviderKeyLocked && (
-                      <p className="text-xs text-destructive">
+                      <FormErrorText id="openclaw-key-error">
                         {t("openclaw.providerKeyDuplicate")}
-                      </p>
+                      </FormErrorText>
                     )}
                   {openclawForm.openclawProviderKey.trim() !== "" &&
                     !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(
                       openclawForm.openclawProviderKey,
                     ) && (
-                      <p className="text-xs text-destructive">
+                      <FormErrorText id="openclaw-key-error">
                         {t("openclaw.providerKeyInvalid")}
-                      </p>
+                      </FormErrorText>
                     )}
                   {!(
                     additiveExistingProviderKeys.includes(
@@ -2303,6 +2350,29 @@ function ProviderFormFull({
                     disabled={
                       isProviderKeyLocked || isProviderKeyLockStateLoading
                     }
+                    aria-invalid={
+                      (additiveExistingProviderKeys.includes(
+                        hermesForm.hermesProviderKey,
+                      ) &&
+                        !isProviderKeyLocked) ||
+                      (hermesForm.hermesProviderKey.trim() !== "" &&
+                        !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(
+                          hermesForm.hermesProviderKey,
+                        )) ||
+                      undefined
+                    }
+                    aria-describedby={
+                      (additiveExistingProviderKeys.includes(
+                        hermesForm.hermesProviderKey,
+                      ) &&
+                        !isProviderKeyLocked) ||
+                      (hermesForm.hermesProviderKey.trim() !== "" &&
+                        !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(
+                          hermesForm.hermesProviderKey,
+                        ))
+                        ? "hermes-key-error"
+                        : undefined
+                    }
                     className={
                       (additiveExistingProviderKeys.includes(
                         hermesForm.hermesProviderKey,
@@ -2320,17 +2390,17 @@ function ProviderFormFull({
                     hermesForm.hermesProviderKey,
                   ) &&
                     !isProviderKeyLocked && (
-                      <p className="text-xs text-destructive">
+                      <FormErrorText id="hermes-key-error">
                         {t("hermes.form.providerKeyDuplicate")}
-                      </p>
+                      </FormErrorText>
                     )}
                   {hermesForm.hermesProviderKey.trim() !== "" &&
                     !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(
                       hermesForm.hermesProviderKey,
                     ) && (
-                      <p className="text-xs text-destructive">
+                      <FormErrorText id="hermes-key-error">
                         {t("hermes.form.providerKeyInvalid")}
-                      </p>
+                      </FormErrorText>
                     )}
                   {!(
                     additiveExistingProviderKeys.includes(

@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { LoadingStatus } from "@/components/ui/status-region";
 import { Save, Loader2, Info } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -71,9 +72,10 @@ export function ConnectivityCheckConfigPanel() {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center p-4">
-        <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-      </div>
+      <LoadingStatus
+        className="flex items-center justify-center p-4"
+        iconClassName="h-6 w-6 text-muted-foreground"
+      />
     );
   }
 
@@ -98,9 +100,9 @@ export function ConnectivityCheckConfigPanel() {
 
       {/* 检查参数配置 */}
       <div className="space-y-4">
-        <h4 className="text-sm font-medium text-muted-foreground">
+        <h3 className="text-sm font-medium text-muted-foreground">
           {t("streamCheck.checkParams")}
-        </h4>
+        </h3>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="space-y-2">
             <Label htmlFor="timeoutSecs">{t("streamCheck.timeout")}</Label>

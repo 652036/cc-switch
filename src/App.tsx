@@ -75,6 +75,7 @@ import { AppSwitcher } from "@/components/AppSwitcher";
 import { ProfileSwitcher } from "@/components/profiles/ProfileSwitcher";
 import { ProviderList } from "@/components/providers/ProviderList";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { LoadingStatus } from "@/components/ui/status-region";
 import { UpdateBadge } from "@/components/UpdateBadge";
 import { EnvWarningBanner } from "@/components/env/EnvWarningBanner";
 import { ProxyToggle } from "@/components/proxy/ProxyToggle";
@@ -583,7 +584,6 @@ function App() {
           name: payload.providerName,
           defaultValue: `当前供应商 ${payload.providerName} 是官方供应商，建议切换到第三方供应商后再使用代理接管`,
         }),
-        { duration: 8000 },
       );
     },
   );
@@ -1264,9 +1264,10 @@ function App() {
         >
           <Suspense
             fallback={
-              <div className="flex flex-1 items-center justify-center py-16">
-                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-              </div>
+              <LoadingStatus
+                className="flex flex-1 items-center justify-center py-16"
+                iconClassName="h-6 w-6 text-muted-foreground"
+              />
             }
           >
             {content}

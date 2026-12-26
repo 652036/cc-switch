@@ -75,7 +75,7 @@ export function useProviderActions(
           t("notifications.syncClaudePluginFailed", {
             defaultValue: "同步 Claude 插件失败",
           });
-        toast.error(detail, { duration: 4200 });
+        toast.error(detail);
       }
     },
     [activeApp, t],
@@ -289,7 +289,6 @@ export function useProviderActions(
             defaultValue:
               "代理接管模式下不能切换到官方供应商，使用代理访问官方 API 可能导致账号被封禁",
           }),
-          { duration: 6000 },
         );
         return;
       }
@@ -314,7 +313,6 @@ export function useProviderActions(
                 defaultValue:
                   "切换成功，但未能删除 auth.json，官方登录凭据仍留在磁盘上；如需彻底移除请手动删除 Codex 配置目录中的 auth.json",
               }),
-              { duration: 6000 },
             );
           }
           if (hasOtherWarnings) {
@@ -323,7 +321,6 @@ export function useProviderActions(
                 defaultValue:
                   "切换成功，但旧供应商配置回填失败，您手动修改的配置可能未保存",
               }),
-              { duration: 5000 },
             );
           }
         }

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { FullScreenPanel } from "@/components/common/FullScreenPanel";
 import { Button } from "@/components/ui/button";
 import JsonEditor from "@/components/JsonEditor";
+import { FormErrorText } from "@/components/ui/accessible-field";
 
 interface CodexCommonConfigModalProps {
   isOpen: boolean;
@@ -132,6 +133,8 @@ export const CodexCommonConfigModal: React.FC<CodexCommonConfigModalProps> = ({
 
         <JsonEditor
           ariaLabel={t("codexConfig.editCommonConfigTitle")}
+          ariaInvalid={Boolean(error)}
+          ariaDescribedBy={error ? "codex-common-modal-error" : undefined}
           height="clamp(180px, 50vh, 560px)"
           value={draftValue}
           onChange={setDraftValue}
@@ -145,7 +148,9 @@ export const CodexCommonConfigModal: React.FC<CodexCommonConfigModalProps> = ({
         />
 
         {error && (
-          <p className="text-sm text-red-500 dark:text-red-400">{error}</p>
+          <FormErrorText id="codex-common-modal-error" className="text-sm">
+            {error}
+          </FormErrorText>
         )}
       </div>
     </FullScreenPanel>

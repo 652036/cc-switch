@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { StatusRegion } from "@/components/ui/status-region";
+import { ToggleOptionButton } from "@/components/ui/toggle-option-button";
 import { ProviderIcon } from "./ProviderIcon";
 import { iconList } from "@/icons/extracted";
 import { searchIcons, getIconMetadata } from "@/icons/extracted/metadata";
@@ -52,9 +53,9 @@ export const IconPicker: React.FC<IconPickerProps> = ({
             const isSelected = value === iconName;
 
             return (
-              <button
+              <ToggleOptionButton
                 key={iconName}
-                type="button"
+                active={isSelected}
                 onClick={() => onValueChange(iconName)}
                 className={cn(
                   "flex flex-col items-center gap-1 p-3 rounded-lg",
@@ -70,7 +71,7 @@ export const IconPicker: React.FC<IconPickerProps> = ({
                 <span className="text-xs text-muted-foreground truncate w-full text-center">
                   {meta?.displayName || iconName}
                 </span>
-              </button>
+              </ToggleOptionButton>
             );
           })}
         </div>
