@@ -244,10 +244,11 @@ fn persisted_threads(
     )?;
     state.busy_timeout(Duration::from_millis(250))?;
     let mut query = state.prepare("SELECT EXISTS(SELECT 1 FROM threads WHERE id=?1)")?;
+    let unique_threads: HashSet<&str> = events.iter().map(|e| e.thread_id.as_str()).collect();
     let mut persisted = HashSet::new();
-    for event in events {
-        if query.query_row([&event.thread_id], |r| r.get::<_, bool>(0))? {
-            persisted.insert(event.thread_id.clone());
+    for thread_id in unique_threads {
+        if query.query_row([thread_id], |r| r.get::<_, bool>(0))? {
+            persisted.insert(thread_id.to_string());
         }
     }
     Ok(persisted)
@@ -280,30 +281,60 @@ fn sync_pending_at(db: &Database, state_path: &Path) -> Result<SessionSyncResult
     let persisted = persisted_threads(state_path, &pending)?;
     let mut conn = lock_conn!(db.conn);
     let tx = conn.transaction()?;
+    let mut has_session_cache: std::collections::HashMap<String, bool> =
+        std::collections::HashMap::new();
+    let mut pricing_cache: std::collections::HashMap<
+        String,
+        Option<crate::proxy::usage::calculator::ModelPricing>,
+    > = std::collections::HashMap::new();
     for event in pending {
         let id = event.id();
-        let still_pending: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM codex_otel_ingest WHERE event_id=?1 AND event_json IS NOT NULL)", [&id], |r| r.get(0))?;
+        let still_pending: bool = {
+            let mut stmt = tx.prepare_cached(
+                "SELECT EXISTS(SELECT 1 FROM codex_otel_ingest WHERE event_id=?1 AND event_json IS NOT NULL)",
+            )?;
+            stmt.query_row([&id], |r| r.get(0))?
+        };
         if !still_pending {
             continue;
         }
-        let has_session: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM proxy_request_logs WHERE app_type='codex' AND data_source='codex_session' AND session_id=?1)", [&event.thread_id], |r| r.get(0))?;
-        if persisted.contains(&event.thread_id) || has_session {
+        let skip_for_session = if persisted.contains(&event.thread_id) {
+            true
+        } else if let Some(&cached) = has_session_cache.get(&event.thread_id) {
+            cached
+        } else {
+            let has_session: bool = {
+                let mut stmt = tx.prepare_cached(
+                    "SELECT EXISTS(SELECT 1 FROM proxy_request_logs WHERE app_type='codex' AND data_source='codex_session' AND session_id=?1)",
+                )?;
+                stmt.query_row([&event.thread_id], |r| r.get(0))?
+            };
+            has_session_cache.insert(event.thread_id.clone(), has_session);
+            has_session
+        };
+        if skip_for_session {
             result.skipped += 1;
-        } else if insert_usage(&tx, &event)? {
+        } else if insert_usage(&tx, &event, &mut pricing_cache)? {
             result.imported += 1;
         } else {
             result.skipped += 1;
         }
-        tx.execute(
-            "UPDATE codex_otel_ingest SET event_json=NULL WHERE event_id=?1",
-            [&id],
-        )?;
+        let mut update_stmt =
+            tx.prepare_cached("UPDATE codex_otel_ingest SET event_json=NULL WHERE event_id=?1")?;
+        update_stmt.execute([&id])?;
     }
     tx.commit()?;
     Ok(result)
 }
 
-fn insert_usage(conn: &Connection, event: &UsageEvent) -> Result<bool, AppError> {
+fn insert_usage(
+    conn: &Connection,
+    event: &UsageEvent,
+    pricing_cache: &mut std::collections::HashMap<
+        String,
+        Option<crate::proxy::usage::calculator::ModelPricing>,
+    >,
+) -> Result<bool, AppError> {
     let id = event.id();
     let key = DedupKey {
         app_type: "codex",
@@ -325,8 +356,12 @@ fn insert_usage(conn: &Connection, event: &UsageEvent) -> Result<bool, AppError>
         model: Some(event.model.clone()),
         message_id: None,
     };
-    let mut cost = find_model_pricing(conn, &event.model)
-        .map(|p| CostCalculator::calculate_for_app("codex", &usage, &p, Decimal::ONE))
+    let pricing = pricing_cache
+        .entry(event.model.clone())
+        .or_insert_with(|| find_model_pricing(conn, &event.model));
+    let mut cost = pricing
+        .as_ref()
+        .map(|p| CostCalculator::calculate_for_app("codex", &usage, p, Decimal::ONE))
         .unwrap_or(CostBreakdown {
             input_cost: Decimal::ZERO,
             output_cost: Decimal::ZERO,
@@ -339,17 +374,38 @@ fn insert_usage(conn: &Connection, event: &UsageEvent) -> Result<bool, AppError>
     {
         fast_pricing::apply(&mut cost, factors, Decimal::ONE);
     }
-    let inserted = conn.execute("INSERT OR IGNORE INTO proxy_request_logs (
+    let mut insert_stmt = conn.prepare_cached(
+        "INSERT OR IGNORE INTO proxy_request_logs (
         request_id,provider_id,app_type,model,request_model,pricing_model,
         input_tokens,output_tokens,cache_read_tokens,cache_creation_tokens,input_token_semantics,
         input_cost_usd,output_cost_usd,cache_read_cost_usd,cache_creation_cost_usd,total_cost_usd,
         latency_ms,status_code,session_id,provider_type,is_streaming,cost_multiplier,created_at,data_source,
         service_tier,service_tier_source,reasoning_effort,service_tier_pricing_version)
         VALUES (?1,'_codex_otel','codex',?2,?2,?2,?3,?4,?5,?6,1,?7,?8,?9,?10,?11,0,200,?12,'codex_otel',1,'1',?13,?17,?14,?15,?16,2)",
-        params![id,event.model,event.input,event.output,event.cached,event.cache_write,cost.input_cost.to_string(),
-            cost.output_cost.to_string(),cost.cache_read_cost.to_string(),cost.cache_creation_cost.to_string(),cost.total_cost.to_string(),
-            event.thread_id,event.created_at,event.tier,event.tier.as_ref().map(|_| "request"),event.effort,
-            if event.prewarm { "codex_otel_prewarm" } else { "codex_otel" }])?;
+    )?;
+    let inserted = insert_stmt.execute(params![
+        id,
+        event.model,
+        event.input,
+        event.output,
+        event.cached,
+        event.cache_write,
+        cost.input_cost.to_string(),
+        cost.output_cost.to_string(),
+        cost.cache_read_cost.to_string(),
+        cost.cache_creation_cost.to_string(),
+        cost.total_cost.to_string(),
+        event.thread_id,
+        event.created_at,
+        event.tier,
+        event.tier.as_ref().map(|_| "request"),
+        event.effort,
+        if event.prewarm {
+            "codex_otel_prewarm"
+        } else {
+            "codex_otel"
+        }
+    ])?;
     Ok(inserted > 0)
 }
 

@@ -187,6 +187,7 @@ async fn handle_messages_for_app(
         .to_bytes();
     let body: Value = serde_json::from_slice(&body_bytes)
         .map_err(|e| ProxyError::Internal(format!("Failed to parse request body: {e}")))?;
+    drop(body_bytes);
 
     let mut ctx =
         RequestContext::new(&state, &body, &headers, app_type.clone(), tag, app_type_str).await?;
@@ -204,17 +205,24 @@ async fn handle_messages_for_app(
         .and_then(|s| s.as_bool())
         .unwrap_or(false);
 
+    let adapter = get_adapter(&app_type).ok_or_else(|| {
+        ProxyError::ConfigError(format!(
+            "{} does not support proxy routing",
+            app_type.as_str()
+        ))
+    })?;
+    let providers = ctx.get_providers();
+    let claude_transform_metadata = if providers.iter().any(|p| adapter.needs_transform(p)) {
+        ClaudeTransformMetadata::from_body(&body)
+    } else {
+        ClaudeTransformMetadata::default()
+    };
+
     // 转发请求
     let forwarder = ctx.create_forwarder(&state);
     let mut result = match forwarder
         .forward_with_retry(
-            &app_type,
-            method,
-            endpoint,
-            body.clone(),
-            headers,
-            extensions,
-            ctx.get_providers(),
+            &app_type, method, endpoint, body, headers, extensions, providers,
         )
         .await
     {
@@ -239,12 +247,6 @@ async fn handle_messages_for_app(
     let response = result.response;
 
     // 检查是否需要格式转换（OpenRouter 等中转服务）
-    let adapter = get_adapter(&app_type).ok_or_else(|| {
-        ProxyError::ConfigError(format!(
-            "{} does not support proxy routing",
-            app_type.as_str()
-        ))
-    })?;
     let needs_transform = adapter.needs_transform(&ctx.provider);
 
     // Claude 特有：格式转换处理
@@ -253,7 +255,7 @@ async fn handle_messages_for_app(
             response,
             &ctx,
             &state,
-            &body,
+            claude_transform_metadata,
             is_stream,
             &api_format,
             connection_guard,
@@ -405,11 +407,33 @@ fn spawn_claude_usage_log(
     });
 }
 
+#[derive(Debug, Default)]
+struct ClaudeTransformMetadata {
+    tool_schema_hints: Option<transform_gemini::AnthropicToolSchemaHints>,
+    hosted_web_search_name: Option<String>,
+    hosted_web_search_max_uses: Option<u64>,
+}
+
+impl ClaudeTransformMetadata {
+    fn from_body(body: &Value) -> Self {
+        let hints = transform_gemini::extract_anthropic_tool_schema_hints(body);
+        let tool_schema_hints = (!hints.is_empty()).then_some(hints);
+        let hosted_web_search_name =
+            transform_responses::anthropic_web_search_tool_name(body).map(ToString::to_string);
+        let hosted_web_search_max_uses = transform_responses::anthropic_web_search_max_uses(body);
+        Self {
+            tool_schema_hints,
+            hosted_web_search_name,
+            hosted_web_search_max_uses,
+        }
+    }
+}
+
 async fn handle_claude_transform(
     response: super::hyper_client::ProxyResponse,
     ctx: &RequestContext,
     state: &ProxyState,
-    original_body: &Value,
+    transform_metadata: ClaudeTransformMetadata,
     is_stream: bool,
     api_format: &str,
     connection_guard: Option<ActiveConnectionGuard>,
@@ -438,12 +462,11 @@ async fn handle_claude_transform(
             is_codex_oauth,
         )
     };
-    let tool_schema_hints = transform_gemini::extract_anthropic_tool_schema_hints(original_body);
-    let tool_schema_hints = (!tool_schema_hints.is_empty()).then_some(tool_schema_hints);
-    let hosted_web_search_name =
-        transform_responses::anthropic_web_search_tool_name(original_body).map(ToString::to_string);
-    let hosted_web_search_max_uses =
-        transform_responses::anthropic_web_search_max_uses(original_body);
+    let ClaudeTransformMetadata {
+        tool_schema_hints,
+        hosted_web_search_name,
+        hosted_web_search_max_uses,
+    } = transform_metadata;
 
     if use_streaming {
         // 根据 api_format 选择流式转换器

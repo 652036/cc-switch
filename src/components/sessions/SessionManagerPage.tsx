@@ -42,12 +42,6 @@ import {
   SelectTrigger,
 } from "@/components/ui/select";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import {
   Tooltip,
@@ -106,6 +100,24 @@ type SessionGroupExpansionState = {
   expandedProviderIds: Set<string>;
   expandedDirectoryKeys: Set<string>;
 };
+
+type SidebarVirtualRow =
+  | {
+      type: "provider-header";
+      key: string;
+      providerGroup: SessionProviderGroup;
+    }
+  | {
+      type: "directory-header";
+      key: string;
+      directoryGroup: SessionDirectoryGroup;
+    }
+  | {
+      type: "session";
+      key: string;
+      session: SessionMeta;
+      indentClassName?: string;
+    };
 
 const readInitialSessionListViewMode = (): SessionListViewMode => {
   if (typeof window === "undefined") return "flat";
@@ -202,6 +214,7 @@ export function SessionManagerPage({ appId }: { appId: string }) {
   });
   const detailRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const sidebarScrollRef = useRef<HTMLDivElement | null>(null);
   const [activeMessageIndex, setActiveMessageIndex] = useState<number | null>(
     null,
   );
@@ -340,6 +353,93 @@ export function SessionManagerPage({ appId }: { appId: string }) {
     );
   const deleteSessionMutation = useDeleteSessionMutation();
   const isDeleting = deleteSessionMutation.isPending || isBatchDeleting;
+
+  const sidebarRows = useMemo<SidebarVirtualRow[]>(() => {
+    if (listViewMode === "flat") {
+      return filteredSessions.map((session) => ({
+        type: "session",
+        key: getSessionKey(session),
+        session,
+      }));
+    }
+
+    const rows: SidebarVirtualRow[] = [];
+    for (const providerGroup of groupedSessions) {
+      rows.push({
+        type: "provider-header",
+        key: `provider:${providerGroup.providerId}`,
+        providerGroup,
+      });
+
+      if (!expandedProviderGroups.has(providerGroup.providerId)) {
+        continue;
+      }
+
+      for (const directoryGroup of providerGroup.directories) {
+        rows.push({
+          type: "directory-header",
+          key: `dir:${directoryGroup.key}`,
+          directoryGroup,
+        });
+
+        if (!expandedDirectoryGroups.has(directoryGroup.key)) {
+          continue;
+        }
+
+        for (const session of directoryGroup.sessions) {
+          rows.push({
+            type: "session",
+            key: getSessionKey(session),
+            session,
+            indentClassName: "pl-5",
+          });
+        }
+      }
+    }
+    return rows;
+  }, [
+    listViewMode,
+    filteredSessions,
+    groupedSessions,
+    expandedProviderGroups,
+    expandedDirectoryGroups,
+  ]);
+
+  const sidebarVirtualizer = useVirtualizer({
+    count: sidebarRows.length,
+    getScrollElement: () => sidebarScrollRef.current,
+    estimateSize: (index) => {
+      const row = sidebarRows[index];
+      if (row?.type === "provider-header") return 44;
+      if (row?.type === "directory-header") return 36;
+      return 64;
+    },
+    getItemKey: (index) => sidebarRows[index]?.key ?? index,
+    overscan: 8,
+    gap: 4,
+    initialRect: { width: 320, height: 600 },
+    measureElement: (element, _entry, instance) => {
+      const height = element.getBoundingClientRect().height;
+      if (height > 0) return height;
+      const index = Number(element.getAttribute("data-index"));
+      return Number.isFinite(index) ? instance.options.estimateSize(index) : 64;
+    },
+    observeElementRect: (instance, cb) => {
+      const element = instance.scrollElement;
+      if (!element) return;
+      const update = () => {
+        const rect = element.getBoundingClientRect();
+        if (rect.width > 0 || rect.height > 0) {
+          cb({ width: rect.width, height: rect.height });
+        }
+      };
+      update();
+      if (typeof ResizeObserver === "undefined") return;
+      const observer = new ResizeObserver(update);
+      observer.observe(element);
+      return () => observer.disconnect();
+    },
+  });
 
   const virtualizer = useVirtualizer({
     count: messages.length,
@@ -626,19 +726,29 @@ export function SessionManagerPage({ appId }: { appId: string }) {
     };
   };
 
-  const toggleSessionChecked = (session: SessionMeta, checked: boolean) => {
-    if (!session.sourcePath) return;
-    const key = getSessionKey(session);
-    setSelectedSessionKeys((current) => {
-      const next = new Set(current);
-      if (checked) {
-        next.add(key);
-      } else {
-        next.delete(key);
-      }
-      return next;
-    });
-  };
+  const toggleSessionChecked = useCallback(
+    (session: SessionMeta, checked: boolean) => {
+      if (!session.sourcePath) return;
+      const key = getSessionKey(session);
+      setSelectedSessionKeys((current) => {
+        const next = new Set(current);
+        if (checked) {
+          next.add(key);
+        } else {
+          next.delete(key);
+        }
+        return next;
+      });
+    },
+    [],
+  );
+
+  const handleToggleSessionChecked = useCallback(
+    (checked: boolean, session: SessionMeta) => {
+      toggleSessionChecked(session, checked);
+    },
+    [toggleSessionChecked],
+  );
 
   const toggleSessionGroupChecked = (
     groupSessions: SessionMeta[],
@@ -706,7 +816,7 @@ export function SessionManagerPage({ appId }: { appId: string }) {
         isChecked={selectedSessionKeys.has(sessionKey)}
         isCheckDisabled={!session.sourcePath}
         onSelect={setSelectedKey}
-        onToggleChecked={(checked) => toggleSessionChecked(session, checked)}
+        onToggleChecked={handleToggleSessionChecked}
       />
     );
   };
@@ -1263,184 +1373,198 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                 )}
               </CardHeader>
               <CardContent className="flex-1 min-h-0 p-0">
-                <ScrollArea className="h-full">
-                  <div className="p-2">
-                    {isLoading ? (
-                      <div className="flex items-center justify-center py-12">
-                        <RefreshCw className="size-5 animate-spin text-muted-foreground" />
-                      </div>
-                    ) : filteredSessions.length === 0 ? (
-                      <div className="flex flex-col items-center justify-center py-12 text-center">
-                        <MessageSquare className="size-8 text-muted-foreground/50 mb-2" />
-                        <p className="text-sm text-muted-foreground">
-                          {t("sessionManager.noSessions")}
-                        </p>
-                      </div>
-                    ) : listViewMode === "grouped" ? (
-                      <div className="space-y-2">
-                        {groupedSessions.map((providerGroup) => {
-                          const providerOpen = expandedProviderGroups.has(
-                            providerGroup.providerId,
-                          );
-                          const providerLabel = getProviderLabel(
-                            providerGroup.providerId,
-                            t,
-                          );
-                          const providerSelectionState = getGroupSelectionState(
-                            providerGroup.sessions,
-                          );
+                <div
+                  ref={sidebarScrollRef}
+                  className="h-full overflow-y-auto p-2"
+                >
+                  {isLoading ? (
+                    <div className="flex items-center justify-center py-12">
+                      <RefreshCw className="size-5 animate-spin text-muted-foreground" />
+                    </div>
+                  ) : filteredSessions.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center py-12 text-center">
+                      <MessageSquare className="size-8 text-muted-foreground/50 mb-2" />
+                      <p className="text-sm text-muted-foreground">
+                        {t("sessionManager.noSessions")}
+                      </p>
+                    </div>
+                  ) : (
+                    <div
+                      className="relative w-full"
+                      style={{
+                        height: `${sidebarVirtualizer.getTotalSize()}px`,
+                      }}
+                    >
+                      {sidebarVirtualizer
+                        .getVirtualItems()
+                        .map((virtualRow) => {
+                          const row = sidebarRows[virtualRow.index];
+                          if (!row) return null;
 
                           return (
-                            <Collapsible
-                              key={providerGroup.providerId}
-                              open={providerOpen}
-                              onOpenChange={() =>
-                                toggleProviderGroup(providerGroup.providerId)
-                              }
+                            <div
+                              key={row.key}
+                              data-index={virtualRow.index}
+                              ref={sidebarVirtualizer.measureElement}
+                              style={{
+                                position: "absolute",
+                                top: 0,
+                                left: 0,
+                                width: "100%",
+                                transform: `translateY(${virtualRow.start}px)`,
+                              }}
                             >
-                              <div className="flex w-full items-center gap-2 rounded-md border bg-muted/40 px-2.5 py-2 transition-colors hover:bg-muted">
-                                {renderProviderGroupCheckbox(
-                                  providerGroup,
-                                  providerLabel,
-                                  providerSelectionState,
-                                )}
-                                <CollapsibleTrigger asChild>
-                                  <button
-                                    type="button"
-                                    className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                                    aria-label={t(
-                                      "sessionManager.toggleProviderGroup",
-                                      {
-                                        defaultValue:
-                                          "展开或折叠 {{provider}} 供应商分组",
-                                        provider: providerLabel,
-                                      },
-                                    )}
-                                  >
-                                    {providerOpen ? (
-                                      <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
-                                    ) : (
-                                      <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
-                                    )}
-                                    <ProviderIcon
-                                      icon={getProviderIconName(
-                                        providerGroup.providerId,
-                                      )}
-                                      name={providerGroup.providerId}
-                                      size={16}
-                                    />
-                                    <span className="min-w-0 flex-1 truncate text-sm font-medium">
-                                      {providerLabel}
-                                    </span>
-                                    {renderGroupSelectionBadge(
-                                      providerSelectionState,
-                                      providerGroup.sessions.length,
-                                      "secondary",
-                                    )}
-                                  </button>
-                                </CollapsibleTrigger>
-                              </div>
-                              <CollapsibleContent className="mt-1 space-y-1 pl-2">
-                                {providerGroup.directories.map(
-                                  (directoryGroup) => {
-                                    const directoryOpen =
-                                      expandedDirectoryGroups.has(
-                                        directoryGroup.key,
-                                      );
-                                    const directorySelectionState =
-                                      getGroupSelectionState(
-                                        directoryGroup.sessions,
-                                      );
+                              {row.type === "provider-header" ? (
+                                (() => {
+                                  const { providerGroup } = row;
+                                  const providerOpen =
+                                    expandedProviderGroups.has(
+                                      providerGroup.providerId,
+                                    );
+                                  const providerLabel = getProviderLabel(
+                                    providerGroup.providerId,
+                                    t,
+                                  );
+                                  const providerSelectionState =
+                                    getGroupSelectionState(
+                                      providerGroup.sessions,
+                                    );
 
-                                    return (
-                                      <Collapsible
-                                        key={directoryGroup.key}
-                                        open={directoryOpen}
-                                        onOpenChange={() =>
-                                          toggleDirectoryGroup(
-                                            directoryGroup.key,
+                                  return (
+                                    <div className="flex w-full items-center gap-2 rounded-md border bg-muted/40 px-2.5 py-2 transition-colors hover:bg-muted">
+                                      {renderProviderGroupCheckbox(
+                                        providerGroup,
+                                        providerLabel,
+                                        providerSelectionState,
+                                      )}
+                                      <button
+                                        type="button"
+                                        aria-expanded={providerOpen}
+                                        onClick={() =>
+                                          toggleProviderGroup(
+                                            providerGroup.providerId,
                                           )
                                         }
+                                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                                        aria-label={t(
+                                          "sessionManager.toggleProviderGroup",
+                                          {
+                                            defaultValue:
+                                              "展开或折叠 {{provider}} 供应商分组",
+                                            provider: providerLabel,
+                                          },
+                                        )}
                                       >
-                                        <div className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
-                                          {renderDirectoryGroupCheckbox(
-                                            directoryGroup,
-                                            directorySelectionState,
+                                        {providerOpen ? (
+                                          <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+                                        ) : (
+                                          <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+                                        )}
+                                        <ProviderIcon
+                                          icon={getProviderIconName(
+                                            providerGroup.providerId,
                                           )}
-                                          <Tooltip>
-                                            <TooltipTrigger asChild>
-                                              <CollapsibleTrigger asChild>
-                                                <button
-                                                  type="button"
-                                                  className="flex min-w-0 flex-1 items-center gap-2 text-left focus-ring rounded-sm"
-                                                  aria-label={t(
-                                                    "sessionManager.toggleDirectoryGroup",
-                                                    {
-                                                      defaultValue:
-                                                        "展开或折叠 {{directory}} 目录分组",
-                                                      directory:
-                                                        directoryGroup.label,
-                                                    },
-                                                  )}
-                                                >
-                                                  {directoryOpen ? (
-                                                    <ChevronDown className="size-3.5 shrink-0" />
-                                                  ) : (
-                                                    <ChevronRight className="size-3.5 shrink-0" />
-                                                  )}
-                                                  <FolderOpen className="size-3.5 shrink-0" />
-                                                  <span className="min-w-0 flex-1 truncate text-xs font-medium">
-                                                    {directoryGroup.label}
-                                                  </span>
-                                                  {renderGroupSelectionBadge(
-                                                    directorySelectionState,
-                                                    directoryGroup.sessions
-                                                      .length,
-                                                    "outline",
-                                                  )}
-                                                </button>
-                                              </CollapsibleTrigger>
-                                            </TooltipTrigger>
-                                            <TooltipContent
-                                              side="bottom"
-                                              className="max-w-xs"
-                                            >
-                                              <p className="font-mono text-xs break-all">
-                                                {directoryGroup.projectDir ??
-                                                  t(
-                                                    "sessionManager.unknownDirectory",
-                                                    {
-                                                      defaultValue: "未知目录",
-                                                    },
-                                                  )}
-                                              </p>
-                                            </TooltipContent>
-                                          </Tooltip>
-                                        </div>
-                                        <CollapsibleContent className="mt-1 space-y-1 pl-3">
-                                          {directoryGroup.sessions.map(
-                                            (session) =>
-                                              renderSessionItem(session),
-                                          )}
-                                        </CollapsibleContent>
-                                      </Collapsible>
+                                          name={providerGroup.providerId}
+                                          size={16}
+                                        />
+                                        <span className="min-w-0 flex-1 truncate text-sm font-medium">
+                                          {providerLabel}
+                                        </span>
+                                        {renderGroupSelectionBadge(
+                                          providerSelectionState,
+                                          providerGroup.sessions.length,
+                                          "secondary",
+                                        )}
+                                      </button>
+                                    </div>
+                                  );
+                                })()
+                              ) : row.type === "directory-header" ? (
+                                (() => {
+                                  const { directoryGroup } = row;
+                                  const directoryOpen =
+                                    expandedDirectoryGroups.has(
+                                      directoryGroup.key,
                                     );
-                                  },
-                                )}
-                              </CollapsibleContent>
-                            </Collapsible>
+                                  const directorySelectionState =
+                                    getGroupSelectionState(
+                                      directoryGroup.sessions,
+                                    );
+
+                                  return (
+                                    <div className="pl-2">
+                                      <div className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+                                        {renderDirectoryGroupCheckbox(
+                                          directoryGroup,
+                                          directorySelectionState,
+                                        )}
+                                        <Tooltip>
+                                          <TooltipTrigger asChild>
+                                            <button
+                                              type="button"
+                                              aria-expanded={directoryOpen}
+                                              onClick={() =>
+                                                toggleDirectoryGroup(
+                                                  directoryGroup.key,
+                                                )
+                                              }
+                                              className="flex min-w-0 flex-1 items-center gap-2 text-left focus-ring rounded-sm"
+                                              aria-label={t(
+                                                "sessionManager.toggleDirectoryGroup",
+                                                {
+                                                  defaultValue:
+                                                    "展开或折叠 {{directory}} 目录分组",
+                                                  directory:
+                                                    directoryGroup.label,
+                                                },
+                                              )}
+                                            >
+                                              {directoryOpen ? (
+                                                <ChevronDown className="size-3.5 shrink-0" />
+                                              ) : (
+                                                <ChevronRight className="size-3.5 shrink-0" />
+                                              )}
+                                              <FolderOpen className="size-3.5 shrink-0" />
+                                              <span className="min-w-0 flex-1 truncate text-xs font-medium">
+                                                {directoryGroup.label}
+                                              </span>
+                                              {renderGroupSelectionBadge(
+                                                directorySelectionState,
+                                                directoryGroup.sessions.length,
+                                                "outline",
+                                              )}
+                                            </button>
+                                          </TooltipTrigger>
+                                          <TooltipContent
+                                            side="bottom"
+                                            className="max-w-xs"
+                                          >
+                                            <p className="font-mono text-xs break-all">
+                                              {directoryGroup.projectDir ??
+                                                t(
+                                                  "sessionManager.unknownDirectory",
+                                                  {
+                                                    defaultValue: "未知目录",
+                                                  },
+                                                )}
+                                            </p>
+                                          </TooltipContent>
+                                        </Tooltip>
+                                      </div>
+                                    </div>
+                                  );
+                                })()
+                              ) : (
+                                <div className={row.indentClassName}>
+                                  {renderSessionItem(row.session)}
+                                </div>
+                              )}
+                            </div>
                           );
                         })}
-                      </div>
-                    ) : (
-                      <div className="space-y-1">
-                        {filteredSessions.map((session) =>
-                          renderSessionItem(session),
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </ScrollArea>
+                    </div>
+                  )}
+                </div>
               </CardContent>
             </Card>
 

@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import {
   Activity,
   Clock,
@@ -16,9 +16,12 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { ToggleRow } from "@/components/ui/toggle-row";
 import { toast } from "sonner";
-import { useFailoverQueue } from "@/lib/query/failover";
+import {
+  useFailoverQueue,
+  useAppProviderHealth,
+  createDefaultProviderHealth,
+} from "@/lib/query/failover";
 import { ProviderHealthBadge } from "@/components/providers/ProviderHealthBadge";
-import { useProviderHealth } from "@/lib/query/failover";
 import {
   useProxyStatusQuery,
   useProxyTakeoverStatus,
@@ -26,7 +29,7 @@ import {
   useGlobalProxyConfig,
   useUpdateGlobalProxyConfig,
 } from "@/lib/query/proxy";
-import type { ProxyStatus } from "@/types/proxy";
+import type { ProxyStatus, ProviderHealth } from "@/types/proxy";
 import { useTranslation } from "react-i18next";
 import { AnimatePresence, motion } from "framer-motion";
 import { extractErrorMessage } from "@/utils/errorUtils";
@@ -73,12 +76,12 @@ export function ProxyPanel({
     }
   }, [globalConfig]);
 
-  // 获取所有三个应用类型的故障转移队列
+  // 获取所有应用类型的故障转移队列（代理停止时跳过查询）
   // 启用自动故障转移后，将按队列优先级（P1→P2→...）选择供应商
-  const { data: claudeQueue = [] } = useFailoverQueue("claude");
-  const { data: codexQueue = [] } = useFailoverQueue("codex");
-  const { data: geminiQueue = [] } = useFailoverQueue("gemini");
-  const { data: grokQueue = [] } = useFailoverQueue("grokbuild");
+  const { data: claudeQueue = [] } = useFailoverQueue("claude", isRunning);
+  const { data: codexQueue = [] } = useFailoverQueue("codex", isRunning);
+  const { data: geminiQueue = [] } = useFailoverQueue("gemini", isRunning);
+  const { data: grokQueue = [] } = useFailoverQueue("grokbuild", isRunning);
 
   const handleTakeoverChange = async (appType: string, enabled: boolean) => {
     try {
@@ -725,6 +728,18 @@ function ProviderQueueGroup({
   const activeTarget = status.active_targets?.find(
     (t) => t.app_type === appType,
   );
+  const { data: appHealthList } = useAppProviderHealth(
+    appType,
+    targets.length > 0,
+  );
+  const healthByProviderId = useMemo(() => {
+    if (!appHealthList) return undefined;
+    const map = new Map<string, ProviderHealth>();
+    for (const item of appHealthList) {
+      map.set(item.provider_id, item);
+    }
+    return map;
+  }, [appHealthList]);
 
   return (
     <div className="space-y-2">
@@ -743,8 +758,13 @@ function ProviderQueueGroup({
             key={target.id}
             provider={target}
             priority={index + 1}
-            appType={appType}
             isCurrent={activeTarget?.provider_id === target.id}
+            health={
+              healthByProviderId
+                ? (healthByProviderId.get(target.id) ??
+                  createDefaultProviderHealth(target.id, appType))
+                : undefined
+            }
           />
         ))}
       </div>
@@ -758,18 +778,17 @@ interface ProviderQueueItemProps {
     name: string;
   };
   priority: number;
-  appType: ProxyAppId;
   isCurrent: boolean;
+  health?: ProviderHealth;
 }
 
 function ProviderQueueItem({
   provider,
   priority,
-  appType,
   isCurrent,
+  health,
 }: ProviderQueueItemProps) {
   const { t } = useTranslation();
-  const { data: health } = useProviderHealth(provider.id, appType);
 
   return (
     <div

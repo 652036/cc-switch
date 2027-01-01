@@ -231,12 +231,13 @@ pub(crate) fn sync_claude_session_logs_with_cursors(
 
     // 收集所有 .jsonl 文件
     let jsonl_files = collect_jsonl_files(&projects_dir);
+    let mut pricing_cache: HashMap<String, Option<ModelPricing>> = HashMap::new();
 
     for file_path in &jsonl_files {
         result.files_scanned += 1;
 
         let cursor = cursors.get(file_path.to_string_lossy().as_ref());
-        match sync_single_file(db, file_path, cursor) {
+        match sync_single_file(db, file_path, cursor, &mut pricing_cache) {
             Ok(file_sync) => {
                 result.imported += file_sync.imported;
                 result.skipped += file_sync.skipped;
@@ -429,6 +430,7 @@ fn sync_single_file(
     db: &Database,
     file_path: &Path,
     cursor: Option<&SyncCursor>,
+    pricing_cache: &mut HashMap<String, Option<ModelPricing>>,
 ) -> Result<ClaudeFileSync, AppError> {
     let file_path_str = file_path.to_string_lossy().to_string();
 
@@ -681,7 +683,7 @@ fn sync_single_file(
             msg.message_id
         );
 
-        match insert_session_log_entry_on_conn(&tx, &request_id, msg) {
+        match insert_session_log_entry_on_conn(&tx, &request_id, msg, pricing_cache) {
             Ok(true) => imported += 1,
             Ok(false) => skipped += 1,
             Err(e) => {
@@ -824,6 +826,7 @@ fn insert_session_log_entry_on_conn(
     conn: &rusqlite::Connection,
     request_id: &str,
     msg: &ParsedAssistantUsage,
+    pricing_cache: &mut HashMap<String, Option<ModelPricing>>,
 ) -> Result<bool, AppError> {
     let created_at = msg
         .timestamp
@@ -863,72 +866,86 @@ fn insert_session_log_entry_on_conn(
         message_id: None,
     };
 
-    let pricing = find_model_pricing_for_session(conn, &msg.model);
+    let pricing = pricing_cache
+        .entry(msg.model.clone())
+        .or_insert_with(|| find_model_pricing_for_session(conn, &msg.model));
     let multiplier = Decimal::from(1);
-    let (input_cost, output_cost, cache_read_cost, cache_creation_cost, total_cost) = match pricing
-    {
-        Some(p) => {
-            let cost = CostCalculator::calculate(&usage, &p, multiplier);
-            (
-                cost.input_cost.to_string(),
-                cost.output_cost.to_string(),
-                cost.cache_read_cost.to_string(),
-                cost.cache_creation_cost.to_string(),
-                cost.total_cost.to_string(),
-            )
-        }
-        None => (
-            "0".to_string(),
-            "0".to_string(),
-            "0".to_string(),
-            "0".to_string(),
-            "0".to_string(),
-        ),
-    };
+    let (input_cost, output_cost, cache_read_cost, cache_creation_cost, total_cost) =
+        match pricing.as_ref() {
+            Some(p) => {
+                let mut cost = CostCalculator::calculate(&usage, p, multiplier);
+                let context_tokens = u64::from(msg.input_tokens)
+                    + u64::from(msg.cache_read_tokens)
+                    + u64::from(msg.cache_creation_tokens);
+                if let Some(factors) = crate::proxy::usage::fast_pricing::factors(
+                    &msg.model,
+                    msg.metadata.service_tier.as_deref(),
+                    context_tokens,
+                ) {
+                    crate::proxy::usage::fast_pricing::apply(&mut cost, factors, multiplier);
+                }
+                (
+                    cost.input_cost.to_string(),
+                    cost.output_cost.to_string(),
+                    cost.cache_read_cost.to_string(),
+                    cost.cache_creation_cost.to_string(),
+                    cost.total_cost.to_string(),
+                )
+            }
+            None => (
+                "0".to_string(),
+                "0".to_string(),
+                "0".to_string(),
+                "0".to_string(),
+                "0".to_string(),
+            ),
+        };
 
-    let inserted_rows = conn
-        .execute(
+    let mut stmt = conn
+        .prepare_cached(
             "INSERT OR IGNORE INTO proxy_request_logs (
             request_id, provider_id, app_type, model, request_model,
             input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens,
             input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_creation_cost_usd, total_cost_usd,
             latency_ms, first_token_ms, status_code, error_message, session_id,
-            provider_type, is_streaming, cost_multiplier, created_at, data_source
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24)",
-            rusqlite::params![
-                request_id,
-                "_session",         // provider_id: 标记为会话来源
-                "claude",           // app_type
-                msg.model,
-                msg.model,          // request_model = model
-                msg.input_tokens,
-                msg.output_tokens,
-                msg.cache_read_tokens,
-                msg.cache_creation_tokens,
-                input_cost,
-                output_cost,
-                cache_read_cost,
-                cache_creation_cost,
-                total_cost,
-                0i64,               // latency_ms: 会话日志无此数据
-                Option::<i64>::None, // first_token_ms
-                200i64,             // status_code: 会话日志中的请求只要产生计费 token 即视为成功
-                Option::<String>::None, // error_message
-                msg.session_id,
-                Some("session_log"), // provider_type
-                1i64,               // is_streaming: Claude Code 通常使用流式
-                "1.0",              // cost_multiplier
-                created_at,
-                "session_log",      // data_source
-            ],
+            provider_type, is_streaming, cost_multiplier, created_at, data_source,
+            service_tier, service_tier_source, reasoning_effort, service_tier_pricing_version
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, 2)",
         )
+        .map_err(|e| AppError::Database(format!("准备插入会话日志语句失败: {e}")))?;
+
+    let inserted_rows = stmt
+        .execute(rusqlite::params![
+            request_id,
+            "_session", // provider_id: 标记为会话来源
+            "claude",   // app_type
+            msg.model,
+            msg.model, // request_model = model
+            msg.input_tokens,
+            msg.output_tokens,
+            msg.cache_read_tokens,
+            msg.cache_creation_tokens,
+            input_cost,
+            output_cost,
+            cache_read_cost,
+            cache_creation_cost,
+            total_cost,
+            0i64,                   // latency_ms: 会话日志无此数据
+            Option::<i64>::None,    // first_token_ms
+            200i64,                 // status_code: 会话日志中的请求只要产生计费 token 即视为成功
+            Option::<String>::None, // error_message
+            msg.session_id,
+            Some("session_log"), // provider_type
+            1i64,                // is_streaming: Claude Code 通常使用流式
+            "1.0",               // cost_multiplier
+            created_at,
+            "session_log", // data_source
+            msg.metadata.service_tier,
+            msg.metadata.service_tier_source,
+            msg.metadata.reasoning_effort,
+        ])
         .map_err(|e| AppError::Database(format!("插入会话日志失败: {e}")))?;
 
-    if inserted_rows > 0 {
-        conn.execute("UPDATE proxy_request_logs SET service_tier=?2, service_tier_source=?3, reasoning_effort=?4 WHERE request_id=?1",
-            rusqlite::params![request_id, msg.metadata.service_tier, msg.metadata.service_tier_source, msg.metadata.reasoning_effort])?;
-        crate::proxy::usage::fast_pricing::repair(conn, Some(request_id))?;
-    }
     Ok(inserted_rows > 0)
 }
 
@@ -942,34 +959,34 @@ fn find_model_pricing_for_session(
 
 /// 查询数据来源分布统计
 pub fn get_data_source_breakdown(db: &Database) -> Result<Vec<DataSourceSummary>, AppError> {
-    let conn = lock_conn!(db.conn);
+    db.with_read_conn(|conn| {
+        let effective_filter = effective_usage_log_filter("l");
+        let sql = format!(
+            "SELECT COALESCE(l.data_source, 'proxy') as ds, COUNT(*) as cnt,
+                    COALESCE(SUM(CAST(l.total_cost_usd AS REAL)), 0) as cost
+             FROM proxy_request_logs l
+             WHERE {effective_filter}
+             GROUP BY ds
+             ORDER BY cnt DESC"
+        );
 
-    let effective_filter = effective_usage_log_filter("l");
-    let sql = format!(
-        "SELECT COALESCE(l.data_source, 'proxy') as ds, COUNT(*) as cnt,
-                COALESCE(SUM(CAST(l.total_cost_usd AS REAL)), 0) as cost
-         FROM proxy_request_logs l
-         WHERE {effective_filter}
-         GROUP BY ds
-         ORDER BY cnt DESC"
-    );
+        let mut stmt = conn.prepare(&sql)?;
 
-    let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map([], |row| {
+            Ok(DataSourceSummary {
+                data_source: row.get(0)?,
+                request_count: row.get::<_, i64>(1)? as u32,
+                total_cost_usd: format!("{:.6}", row.get::<_, f64>(2)?),
+            })
+        })?;
 
-    let rows = stmt.query_map([], |row| {
-        Ok(DataSourceSummary {
-            data_source: row.get(0)?,
-            request_count: row.get::<_, i64>(1)? as u32,
-            total_cost_usd: format!("{:.6}", row.get::<_, f64>(2)?),
-        })
-    })?;
+        let mut summaries = Vec::new();
+        for row in rows {
+            summaries.push(row.map_err(|e| AppError::Database(e.to_string()))?);
+        }
 
-    let mut summaries = Vec::new();
-    for row in rows {
-        summaries.push(row.map_err(|e| AppError::Database(e.to_string()))?);
-    }
-
-    Ok(summaries)
+        Ok(summaries)
+    })
 }
 
 #[cfg(test)]
@@ -1121,7 +1138,8 @@ mod tests {
 
         let inserted = {
             let conn = lock_conn!(db.conn);
-            insert_session_log_entry_on_conn(&conn, "session:msg_1", &msg)?
+            let mut pricing_cache = HashMap::new();
+            insert_session_log_entry_on_conn(&conn, "session:msg_1", &msg, &mut pricing_cache)?
         };
         assert!(!inserted);
 
@@ -1151,19 +1169,56 @@ mod tests {
             timestamp: Some("2026-09-05T10:00:00Z".into()),
             session_id: None,
         };
+        let mut pricing_cache = HashMap::new();
         assert!(insert_session_log_entry_on_conn(
             &conn,
             "session:fast-claude",
-            &msg
+            &msg,
+            &mut pricing_cache
         )?);
         assert!(!insert_session_log_entry_on_conn(
             &conn,
             "session:fast-claude",
-            &msg
+            &msg,
+            &mut pricing_cache
         )?);
-        let (tier, total):(String,String) = conn.query_row("SELECT service_tier,total_cost_usd FROM proxy_request_logs WHERE request_id='session:fast-claude'",[],|r|Ok((r.get(0)?,r.get(1)?)))?;
+        let (tier, total, version): (String, String, i64) = conn.query_row(
+            "SELECT service_tier,total_cost_usd,service_tier_pricing_version FROM proxy_request_logs WHERE request_id='session:fast-claude'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
         assert_eq!(tier, "fast");
         assert_eq!(total.parse::<Decimal>().unwrap(), Decimal::new(2325, 5));
+        assert_eq!(version, 2);
+
+        // Unpriced model with fast tier should still insert with 0 cost and version = 2.
+        let unpriced = ParsedAssistantUsage {
+            metadata: crate::proxy::usage::metadata::UsageMetadata::default()
+                .with_response(&serde_json::json!({"usage":{"speed":"fast"}})),
+            message_id: "fast-unpriced".into(),
+            model: "unpriced-test-model-xyz".into(),
+            input_tokens: 100,
+            output_tokens: 50,
+            cache_read_tokens: 0,
+            cache_creation_tokens: 0,
+            stop_reason: None,
+            timestamp: Some("2026-09-05T10:01:00Z".into()),
+            session_id: None,
+        };
+        assert!(insert_session_log_entry_on_conn(
+            &conn,
+            "session:fast-unpriced",
+            &unpriced,
+            &mut pricing_cache
+        )?);
+        let (u_tier, u_total, u_version): (String, String, i64) = conn.query_row(
+            "SELECT service_tier,total_cost_usd,service_tier_pricing_version FROM proxy_request_logs WHERE request_id='session:fast-unpriced'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        assert_eq!(u_tier, "fast");
+        assert_eq!(u_total, "0");
+        assert_eq!(u_version, 2);
         Ok(())
     }
 
@@ -1242,7 +1297,8 @@ mod tests {
     fn sync_with_cursor(db: &Database, path: &Path) -> Result<ClaudeFileSync, AppError> {
         let cursors = load_sync_cursors(db)?;
         let cursor = cursors.get(path.to_string_lossy().as_ref()).copied();
-        sync_single_file(db, path, cursor.as_ref())
+        let mut pricing_cache = HashMap::new();
+        sync_single_file(db, path, cursor.as_ref(), &mut pricing_cache)
     }
 
     fn bump_mtime(path: &Path) {
@@ -1590,7 +1646,8 @@ mod tests {
         let empty = r#"{"type":"assistant","message":{"id":"msg_empty","model":"claude-opus-4-8","usage":{"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}},"timestamp":"2026-06-07T13:01:24Z","sessionId":"session-wf"}"#;
         fs::write(&file, format!("{billable}\n{empty}\n")).unwrap();
 
-        let file_sync = sync_single_file(&db, &file, None)?;
+        let mut pricing_cache = HashMap::new();
+        let file_sync = sync_single_file(&db, &file, None, &mut pricing_cache)?;
         assert_eq!(
             file_sync.imported, 1,
             "有 cache 成本但无 stop_reason 的 message 必须被导入"

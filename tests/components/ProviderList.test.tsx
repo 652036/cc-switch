@@ -99,6 +99,17 @@ vi.mock("@/lib/query/failover", () => ({
   useAddToFailoverQueue: () => ({ mutate: vi.fn() }),
   useRemoveFromFailoverQueue: () => ({ mutate: vi.fn() }),
   useReorderFailoverQueue: () => ({ mutate: vi.fn() }),
+  useAppProviderHealth: () => ({ data: undefined }),
+  createDefaultProviderHealth: (providerId: string, appType: string) => ({
+    provider_id: providerId,
+    app_type: appType,
+    is_healthy: true,
+    consecutive_failures: 0,
+    last_success_at: null,
+    last_failure_at: null,
+    last_error: null,
+    updated_at: "1970-01-01T00:00:00Z",
+  }),
 }));
 
 function createProvider(overrides: Partial<Provider> = {}): Provider {

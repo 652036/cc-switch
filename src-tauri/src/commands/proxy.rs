@@ -331,6 +331,19 @@ pub async fn get_provider_health(
         .map_err(|e| e.to_string())
 }
 
+/// 批量获取指定应用下所有已持久化的供应商健康状态
+#[tauri::command]
+pub async fn get_app_provider_health(
+    state: tauri::State<'_, AppState>,
+    app_type: String,
+) -> Result<Vec<ProviderHealth>, String> {
+    require_proxy_app(&app_type)?;
+    let db = &state.db;
+    db.get_app_provider_health(&app_type)
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// 重置熔断器
 ///
 /// 重置后会检查是否应该切回队列中优先级更高的供应商：

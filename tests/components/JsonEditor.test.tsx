@@ -1,11 +1,26 @@
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render, waitFor } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
 import { describe, expect, it, vi } from "vitest";
 
 import JsonEditor from "@/components/JsonEditor";
 
+async function upgradeToCodeMirror(container: HTMLElement): Promise<HTMLElement> {
+  const existing = container.querySelector(".cm-content") as HTMLElement | null;
+  if (existing) return existing;
+  const textarea = container.querySelector("textarea");
+  if (textarea) {
+    fireEvent.focus(textarea);
+  }
+  let content: HTMLElement | null = null;
+  await waitFor(() => {
+    content = container.querySelector(".cm-content") as HTMLElement | null;
+    expect(content).not.toBeNull();
+  });
+  return content!;
+}
+
 describe("JsonEditor", () => {
-  it("updates height and callbacks without recreating the editor view", () => {
+  it("updates height and callbacks without recreating the editor view", async () => {
     const firstOnChange = vi.fn();
     const secondOnChange = vi.fn();
     const { container, rerender } = render(
@@ -18,7 +33,7 @@ describe("JsonEditor", () => {
       />,
     );
 
-    const content = container.querySelector(".cm-content");
+    const content = await upgradeToCodeMirror(container);
     expect(content).not.toBeNull();
     const originalView = EditorView.findFromDOM(content as HTMLElement);
     expect(originalView).toBeDefined();
@@ -55,7 +70,7 @@ describe("JsonEditor", () => {
     expect(secondOnChange).toHaveBeenLastCalledWith('{"changed":true}');
   });
 
-  it("keeps the cursor near the edited region when external normalization adds text", () => {
+  it("keeps the cursor near the edited region when external normalization adds text", async () => {
     const original = '{\n  "a": 1,\n  "b": 2\n}';
     const normalized = '{\n  "a": 1,\n  "added": true,\n  "b": 2\n}';
     const { container, rerender } = render(
@@ -65,7 +80,7 @@ describe("JsonEditor", () => {
         onChange={vi.fn()}
       />,
     );
-    const content = container.querySelector(".cm-content");
+    const content = await upgradeToCodeMirror(container);
     const view = EditorView.findFromDOM(content as HTMLElement);
     const originalCursor = original.indexOf('"b"') + 1;
 
@@ -83,7 +98,7 @@ describe("JsonEditor", () => {
     expect(view?.state.selection.main.head).toBe(normalized.indexOf('"b"') + 1);
   });
 
-  it("keeps the cursor on unchanged context between separate external edits", () => {
+  it("keeps the cursor on unchanged context between separate external edits", async () => {
     const original = '{"a":1,"b":2,"c":3}';
     const normalized = '{"a":100,"b":2,"c":300}';
     const { container, rerender } = render(
@@ -93,7 +108,7 @@ describe("JsonEditor", () => {
         onChange={vi.fn()}
       />,
     );
-    const content = container.querySelector(".cm-content");
+    const content = await upgradeToCodeMirror(container);
     const view = EditorView.findFromDOM(content as HTMLElement);
     const originalCursor = original.indexOf('"b"') + 1;
 
@@ -110,7 +125,7 @@ describe("JsonEditor", () => {
 
     expect(view?.state.selection.main.head).toBe(normalized.indexOf('"b"') + 1);
   });
-  it("opens search by keyboard and replaces a match without submitting the form", () => {
+  it("opens search by keyboard and replaces a match without submitting the form", async () => {
     const onChange = vi.fn();
     const onSubmit = vi.fn((event) => event.preventDefault());
     const { container } = render(
@@ -123,7 +138,7 @@ describe("JsonEditor", () => {
         />
       </form>,
     );
-    const content = container.querySelector(".cm-content") as HTMLElement;
+    const content = await upgradeToCodeMirror(container);
     fireEvent.keyDown(content, {
       key: "f",
       code: "KeyF",
@@ -153,7 +168,7 @@ describe("JsonEditor", () => {
     expect(container.querySelector(".cm-search")).toBeNull();
   });
 
-  it("keeps replacement controls out of read-only search panels", () => {
+  it("keeps replacement controls out of read-only search panels", async () => {
     const { container } = render(
       <JsonEditor
         ariaLabel="Read-only editor"
@@ -162,7 +177,8 @@ describe("JsonEditor", () => {
         readOnly
       />,
     );
-    fireEvent.keyDown(container.querySelector(".cm-content")!, {
+    const content = await upgradeToCodeMirror(container);
+    fireEvent.keyDown(content, {
       key: "f",
       code: "KeyF",
       keyCode: 70,
@@ -175,7 +191,7 @@ describe("JsonEditor", () => {
     expect(panel.querySelector('button[name="replaceAll"]')).toBeNull();
   });
 
-  it("updates aria-labelledby, aria-describedby, and aria-invalid without recreating the editor view", () => {
+  it("updates aria-labelledby, aria-describedby, and aria-invalid without recreating the editor view", async () => {
     const { container, rerender } = render(
       <JsonEditor
         ariaLabelledBy="config-heading"
@@ -183,7 +199,7 @@ describe("JsonEditor", () => {
         onChange={vi.fn()}
       />,
     );
-    const content = container.querySelector(".cm-content") as HTMLElement;
+    const content = await upgradeToCodeMirror(container);
     const originalView = EditorView.findFromDOM(content);
     expect(content).toHaveAttribute("aria-labelledby", "config-heading");
     expect(content).not.toHaveAttribute("aria-invalid");

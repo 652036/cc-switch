@@ -11,6 +11,8 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import {
+  memo,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -43,12 +45,14 @@ import {
   useFailoverQueue,
   useAddToFailoverQueue,
   useRemoveFromFailoverQueue,
+  useAppProviderHealth,
+  createDefaultProviderHealth,
 } from "@/lib/query/failover";
+import type { ProviderHealth } from "@/types/proxy";
 import {
   useCurrentOmoProviderId,
   useCurrentOmoSlimProviderId,
 } from "@/lib/query/omo";
-import { useCallback } from "react";
 import { Input } from "@/components/ui/input";
 import { Button, IconButton } from "@/components/ui/button";
 import { isTextEditableTarget } from "@/utils/domUtils";
@@ -123,21 +127,34 @@ export function ProviderList({
   const { data: hermesModelConfig } = useHermesModelConfig(appId === "hermes");
   const hermesCurrentProviderId = hermesModelConfig?.provider;
 
+  const opencodeLiveIdSet = useMemo(
+    () => new Set(opencodeLiveIds ?? []),
+    [opencodeLiveIds],
+  );
+  const openclawLiveIdSet = useMemo(
+    () => new Set(openclawLiveIds ?? []),
+    [openclawLiveIds],
+  );
+  const hermesLiveIdSet = useMemo(
+    () => new Set(hermesLiveIds ?? []),
+    [hermesLiveIds],
+  );
+
   // 判断供应商是否已添加到配置（累加模式应用：OpenCode/OpenClaw/Hermes）
   const isProviderInConfig = useCallback(
     (providerId: string): boolean => {
       if (appId === "opencode") {
-        return opencodeLiveIds?.includes(providerId) ?? false;
+        return opencodeLiveIdSet.has(providerId);
       }
       if (appId === "openclaw") {
-        return openclawLiveIds?.includes(providerId) ?? false;
+        return openclawLiveIdSet.has(providerId);
       }
       if (appId === "hermes") {
-        return hermesLiveIds?.includes(providerId) ?? false;
+        return hermesLiveIdSet.has(providerId);
       }
       return true; // 其他应用始终返回 true
     },
-    [appId, opencodeLiveIds, openclawLiveIds, hermesLiveIds],
+    [appId, opencodeLiveIdSet, openclawLiveIdSet, hermesLiveIdSet],
   );
 
   // OpenClaw: query default model to determine which provider is default
@@ -173,24 +190,39 @@ export function ProviderList({
   const { data: currentOmoId } = useCurrentOmoProviderId(isOpenCode);
   const { data: currentOmoSlimId } = useCurrentOmoSlimProviderId(isOpenCode);
 
-  const getFailoverPriority = useCallback(
-    (providerId: string): number | undefined => {
-      if (!isFailoverModeActive || !failoverQueue) return undefined;
-      const index = failoverQueue.findIndex(
-        (item) => item.providerId === providerId,
-      );
-      return index >= 0 ? index + 1 : undefined;
-    },
-    [isFailoverModeActive, failoverQueue],
-  );
+  const failoverPriorityMap = useMemo(() => {
+    const map = new Map<string, number>();
+    if (!isFailoverModeActive || !failoverQueue) return map;
+    for (let i = 0; i < failoverQueue.length; i++) {
+      map.set(failoverQueue[i].providerId, i + 1);
+    }
+    return map;
+  }, [isFailoverModeActive, failoverQueue]);
 
-  const isInFailoverQueue = useCallback(
-    (providerId: string): boolean => {
-      if (!isFailoverModeActive || !failoverQueue) return false;
-      return failoverQueue.some((item) => item.providerId === providerId);
-    },
-    [isFailoverModeActive, failoverQueue],
+  const shouldPollAppHealth =
+    supportsFailover &&
+    isProxyRunning &&
+    isFailoverModeActive &&
+    failoverPriorityMap.size > 0;
+  const { data: appHealthList } = useAppProviderHealth(
+    appId,
+    shouldPollAppHealth,
   );
+  const appHealthMap = useMemo(() => {
+    if (!shouldPollAppHealth || !appHealthList) return undefined;
+    const byId = new Map<string, ProviderHealth>();
+    for (const item of appHealthList) {
+      byId.set(item.provider_id, item);
+    }
+    const resolved = new Map<string, ProviderHealth>();
+    for (const providerId of failoverPriorityMap.keys()) {
+      resolved.set(
+        providerId,
+        byId.get(providerId) ?? createDefaultProviderHealth(providerId, appId),
+      );
+    }
+    return resolved;
+  }, [shouldPollAppHealth, appHealthList, failoverPriorityMap, appId]);
 
   const handleToggleFailover = useCallback(
     (providerId: string, enabled: boolean) => {
@@ -219,12 +251,16 @@ export function ProviderList({
     error: piCurrentStateError,
   } = usePiCurrentState(appId === "pi");
   const isPiAuthoritativeStateReady = appId !== "pi" || isPiCurrentStateSuccess;
+  const piEnabledProviderIdSet = useMemo(
+    () => new Set(piCurrentState?.enabledProviderIds ?? []),
+    [piCurrentState?.enabledProviderIds],
+  );
   const isPiProviderInConfig = useCallback(
     (provider: Provider): boolean => {
       if (!isPiAuthoritativeStateReady) return false;
-      return piCurrentState?.enabledProviderIds.includes(provider.id) ?? false;
+      return piEnabledProviderIdSet.has(provider.id);
     },
-    [isPiAuthoritativeStateReady, piCurrentState],
+    [isPiAuthoritativeStateReady, piEnabledProviderIdSet],
   );
 
   // 连通性检查不发真实请求、无封号/计费风险，直接执行（无需确认弹窗）。
@@ -569,12 +605,10 @@ export function ProviderList({
                 isProxyRunning={supportsFailover && isProxyRunning}
                 isProxyTakeover={supportsFailover && isProxyTakeover}
                 isAutoFailoverEnabled={isFailoverModeActive}
-                failoverPriority={getFailoverPriority(provider.id)}
-                isInFailoverQueue={isInFailoverQueue(provider.id)}
+                failoverPriority={failoverPriorityMap.get(provider.id)}
+                isInFailoverQueue={failoverPriorityMap.has(provider.id)}
                 onToggleFailover={
-                  supportsFailover
-                    ? (enabled) => handleToggleFailover(provider.id, enabled)
-                    : undefined
+                  supportsFailover ? handleToggleFailover : undefined
                 }
                 activeProviderId={
                   supportsFailover ? activeProviderId : undefined
@@ -596,15 +630,15 @@ export function ProviderList({
                 isStateChangeProtected={
                   appId === "pi" && !isPiAuthoritativeStateReady
                 }
-                onSetAsDefault={
-                  onSetAsDefault
-                    ? (modelId) => onSetAsDefault(provider, modelId)
-                    : undefined
-                }
-                onMoveUp={() => void moveProvider(provider.id, "up")}
-                onMoveDown={() => void moveProvider(provider.id, "down")}
+                onSetAsDefault={onSetAsDefault}
+                onMoveProvider={moveProvider}
                 canMoveUp={canMoveUp}
                 canMoveDown={canMoveDown}
+                health={
+                  failoverPriorityMap.has(provider.id)
+                    ? (appHealthMap?.get(provider.id) ?? null)
+                    : null
+                }
               />
             );
           })}
@@ -711,6 +745,8 @@ export function ProviderList({
   );
 }
 
+const NOOP_CONFIGURE_USAGE = () => undefined;
+
 interface SortableProviderCardProps {
   provider: Provider;
   isCurrent: boolean;
@@ -735,20 +771,20 @@ interface SortableProviderCardProps {
   isAutoFailoverEnabled: boolean;
   failoverPriority?: number;
   isInFailoverQueue: boolean;
-  onToggleFailover?: (enabled: boolean) => void;
+  onToggleFailover?: (providerId: string, enabled: boolean) => void;
   activeProviderId?: string;
   // OpenClaw: default model
   isDefaultModel?: boolean;
   isRemovalProtected?: boolean;
   isStateChangeProtected?: boolean;
-  onSetAsDefault?: (modelId?: string) => void;
-  onMoveUp?: () => void;
-  onMoveDown?: () => void;
+  onSetAsDefault?: (provider: Provider, modelId?: string) => void;
+  onMoveProvider?: (providerId: string, direction: "up" | "down") => void;
   canMoveUp?: boolean;
   canMoveDown?: boolean;
+  health?: ProviderHealth | null;
 }
 
-function SortableProviderCard({
+const SortableProviderCard = memo(function SortableProviderCard({
   provider,
   isCurrent,
   appId,
@@ -778,10 +814,10 @@ function SortableProviderCard({
   isRemovalProtected,
   isStateChangeProtected,
   onSetAsDefault,
-  onMoveUp,
-  onMoveDown,
+  onMoveProvider,
   canMoveUp,
   canMoveDown,
+  health,
 }: SortableProviderCardProps) {
   const {
     setNodeRef,
@@ -792,10 +828,46 @@ function SortableProviderCard({
     isDragging,
   } = useSortable({ id: provider.id });
 
-  const style: CSSProperties = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-  };
+  const style: CSSProperties = useMemo(
+    () => ({
+      transform: CSS.Transform.toString(transform),
+      transition,
+    }),
+    [transform, transition],
+  );
+
+  const dragHandleProps = useMemo(
+    () => ({
+      attributes,
+      listeners,
+      isDragging,
+    }),
+    [attributes, listeners, isDragging],
+  );
+
+  const handleConfigureUsage = onConfigureUsage ?? NOOP_CONFIGURE_USAGE;
+
+  const handleToggleFailover = useCallback(
+    (enabled: boolean) => {
+      onToggleFailover?.(provider.id, enabled);
+    },
+    [onToggleFailover, provider.id],
+  );
+
+  const handleSetAsDefault = useCallback(
+    (modelId?: string) => {
+      onSetAsDefault?.(provider, modelId);
+    },
+    [onSetAsDefault, provider],
+  );
+
+  const handleMoveUp = useCallback(() => {
+    onMoveProvider?.(provider.id, "up");
+  }, [onMoveProvider, provider.id]);
+
+  const handleMoveDown = useCallback(() => {
+    onMoveProvider?.(provider.id, "down");
+  }, [onMoveProvider, provider.id]);
 
   return (
     <div ref={setNodeRef} style={style}>
@@ -813,35 +885,31 @@ function SortableProviderCard({
         onDisableOmo={onDisableOmo}
         onDisableOmoSlim={onDisableOmoSlim}
         onDuplicate={onDuplicate}
-        onConfigureUsage={
-          onConfigureUsage ? (item) => onConfigureUsage(item) : () => undefined
-        }
+        onConfigureUsage={handleConfigureUsage}
         onOpenWebsite={onOpenWebsite}
         onOpenTerminal={onOpenTerminal}
         onTest={onTest}
         isTesting={isTesting}
         isProxyRunning={isProxyRunning}
         isProxyTakeover={isProxyTakeover}
-        dragHandleProps={{
-          attributes,
-          listeners,
-          isDragging,
-        }}
+        dragHandleProps={dragHandleProps}
         isAutoFailoverEnabled={isAutoFailoverEnabled}
         failoverPriority={failoverPriority}
         isInFailoverQueue={isInFailoverQueue}
-        onToggleFailover={onToggleFailover}
+        onToggleFailover={onToggleFailover ? handleToggleFailover : undefined}
         activeProviderId={activeProviderId}
         // OpenClaw: default model
         isDefaultModel={isDefaultModel}
         isRemovalProtected={isRemovalProtected}
         isStateChangeProtected={isStateChangeProtected}
-        onSetAsDefault={onSetAsDefault}
-        onMoveUp={onMoveUp}
-        onMoveDown={onMoveDown}
+        onSetAsDefault={onSetAsDefault ? handleSetAsDefault : undefined}
+        onMoveUp={handleMoveUp}
+        onMoveDown={handleMoveDown}
         canMoveUp={canMoveUp}
         canMoveDown={canMoveDown}
+        health={health}
+        disableHealthPolling={true}
       />
     </div>
   );
-}
+});

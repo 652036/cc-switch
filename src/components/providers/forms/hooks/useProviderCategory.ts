@@ -1,12 +1,11 @@
 import { useState, useEffect } from "react";
 import type { ProviderCategory } from "@/types";
 import type { AppId } from "@/lib/api";
-import { providerPresets } from "@/config/claudeProviderPresets";
-import { codexProviderPresets } from "@/config/codexProviderPresets";
-import { geminiProviderPresets } from "@/config/geminiProviderPresets";
-import { opencodeProviderPresets } from "@/config/opencodeProviderPresets";
-import { openclawProviderPresets } from "@/config/openclawProviderPresets";
-import { hermesProviderPresets } from "@/config/hermesProviderPresets";
+import {
+  getCachedAppPresets,
+  loadAppPresets,
+  type PresetSupportedAppId,
+} from "@/config/providerPresetLoader";
 
 interface UseProviderCategoryProps {
   appId: AppId;
@@ -52,42 +51,39 @@ export function useProviderCategory({
 
     const [, type, indexStr] = match;
     const index = parseInt(indexStr, 10);
+    if (type !== appId) return;
 
-    if (type === "codex" && appId === "codex") {
-      const preset = codexProviderPresets[index];
-      if (preset) {
+    const presetAppId = type as PresetSupportedAppId;
+    const resolveFromPresets = (
+      presets: Array<{ category?: ProviderCategory; isOfficial?: boolean }>,
+    ) => {
+      const preset = presets[index];
+      if (!preset) return;
+      if (presetAppId === "codex" || presetAppId === "claude") {
         setCategory(
           preset.category || (preset.isOfficial ? "official" : undefined),
         );
-      }
-    } else if (type === "claude" && appId === "claude") {
-      const preset = providerPresets[index];
-      if (preset) {
-        setCategory(
-          preset.category || (preset.isOfficial ? "official" : undefined),
-        );
-      }
-    } else if (type === "gemini" && appId === "gemini") {
-      const preset = geminiProviderPresets[index];
-      if (preset) {
+      } else {
         setCategory(preset.category || undefined);
       }
-    } else if (type === "opencode" && appId === "opencode") {
-      const preset = opencodeProviderPresets[index];
-      if (preset) {
-        setCategory(preset.category || undefined);
-      }
-    } else if (type === "openclaw" && appId === "openclaw") {
-      const preset = openclawProviderPresets[index];
-      if (preset) {
-        setCategory(preset.category || undefined);
-      }
-    } else if (type === "hermes" && appId === "hermes") {
-      const preset = hermesProviderPresets[index];
-      if (preset) {
-        setCategory(preset.category || undefined);
-      }
+    };
+
+    const cached = getCachedAppPresets(presetAppId);
+    if (cached) {
+      resolveFromPresets(cached);
+      return;
     }
+
+    let cancelled = false;
+    void loadAppPresets(presetAppId).then((presets) => {
+      if (!cancelled) {
+        resolveFromPresets(presets);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [appId, selectedPresetId, isEditMode, initialCategory]);
 
   return { category, setCategory };

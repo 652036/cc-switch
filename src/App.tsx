@@ -1,6 +1,7 @@
 import {
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useMemo,
   useState,
@@ -91,7 +92,7 @@ import {
   type SkillsPageSource,
 } from "@/components/skills/skillsPageHeaderActions";
 import type { SkillsCheckUpdatesState } from "@/components/skills/UnifiedSkillsPanel";
-import { DeepLinkImportDialog } from "@/components/DeepLinkImportDialog";
+import { DeepLinkListener } from "@/components/DeepLinkListener";
 import { FirstRunNoticeDialog } from "@/components/FirstRunNoticeDialog";
 import { McpIcon } from "@/components/BrandIcons";
 import { Button, IconButton } from "@/components/ui/button";
@@ -781,6 +782,22 @@ function App() {
     setLaunchDashboardOpen(true),
   );
 
+  const handleOpenEditProvider = useCallback((provider: Provider) => {
+    setEditingProvider(provider);
+  }, []);
+
+  const handleDeleteProvider = useCallback((provider: Provider) => {
+    setConfirmAction({ provider, action: "delete" });
+  }, []);
+
+  const handleRemoveProviderFromConfig = useCallback((provider: Provider) => {
+    setConfirmAction({ provider, action: "remove" });
+  }, []);
+
+  const handleOpenAddProvider = useCallback(() => {
+    setIsAddOpen(true);
+  }, []);
+
   const handleOpenWebsite = async (url: string) => {
     try {
       await settingsApi.openExternal(url);
@@ -1206,19 +1223,14 @@ function App() {
                           ? handleEnablePiProvider
                           : switchProvider
                       }
-                      onEdit={(provider) => {
-                        setEditingProvider(provider);
-                      }}
-                      onDelete={(provider) =>
-                        setConfirmAction({ provider, action: "delete" })
-                      }
+                      onEdit={handleOpenEditProvider}
+                      onDelete={handleDeleteProvider}
                       onRemoveFromConfig={
                         activeApp === "opencode" ||
                         activeApp === "openclaw" ||
                         activeApp === "hermes" ||
                         activeApp === "pi"
-                          ? (provider) =>
-                              setConfirmAction({ provider, action: "remove" })
+                          ? handleRemoveProviderFromConfig
                           : undefined
                       }
                       onDisableOmo={
@@ -1235,7 +1247,7 @@ function App() {
                       onOpenTerminal={
                         activeApp === "claude" ? handleOpenTerminal : undefined
                       }
-                      onCreate={() => setIsAddOpen(true)}
+                      onCreate={handleOpenAddProvider}
                       onSetAsDefault={
                         activeApp === "openclaw"
                           ? setAsDefaultModel
@@ -1943,7 +1955,7 @@ function App() {
         onCancel={() => setLaunchDashboardOpen(false)}
       />
 
-      <DeepLinkImportDialog />
+      <DeepLinkListener />
       <FirstRunNoticeDialog />
     </div>
   );

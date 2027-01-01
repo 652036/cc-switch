@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2, Plus } from "lucide-react";
 import { toast } from "sonner";
@@ -13,17 +21,24 @@ import {
   type ProviderFormValues,
 } from "@/components/providers/forms/ProviderForm";
 import { AuthSettingsPanel } from "@/components/providers/AuthSettingsPanel";
-import { UniversalProviderFormModal } from "@/components/universal/UniversalProviderFormModal";
-import { UniversalProviderPanel } from "@/components/universal";
-import { providerPresets } from "@/config/claudeProviderPresets";
-import { codexProviderPresets } from "@/config/codexProviderPresets";
-import { geminiProviderPresets } from "@/config/geminiProviderPresets";
-import { claudeDesktopProviderPresets } from "@/config/claudeDesktopProviderPresets";
+import { loadAppPresets } from "@/config/providerPresetLoader";
 import { extractCodexBaseUrl } from "@/utils/providerConfigUtils";
 import { extractGrokBuildBaseUrl } from "@/utils/grokBuildConfig";
-import type { OpenClawSuggestedDefaults } from "@/config/openclawProviderPresets";
+import type { OpenClawSuggestedDefaults } from "@/config/openclawSuggestedDefaults";
 import type { UniversalProviderPreset } from "@/config/universalProviderPresets";
 import type { ManagedAuthProvider } from "@/lib/api";
+
+const UniversalProviderFormModal = lazy(() =>
+  import("@/components/universal/UniversalProviderFormModal").then((m) => ({
+    default: m.UniversalProviderFormModal,
+  })),
+);
+
+const UniversalProviderPanel = lazy(() =>
+  import("@/components/universal").then((m) => ({
+    default: m.UniversalProviderPanel,
+  })),
+);
 
 interface AddProviderDialogProps {
   open: boolean;
@@ -175,6 +190,8 @@ export function AddProviderDialog({
         ...(values.meta ? { meta: values.meta } : {}),
       };
       if (appId === "claude-desktop" && values.presetId) {
+        const claudeDesktopProviderPresets =
+          await loadAppPresets("claude-desktop");
         const presetIndex = parseInt(
           values.presetId.replace("claude-desktop-", ""),
         );
@@ -215,7 +232,7 @@ export function AddProviderDialog({
 
         if (values.presetId) {
           if (appId === "claude") {
-            const presets = providerPresets;
+            const presets = await loadAppPresets("claude");
             const presetIndex = parseInt(
               values.presetId.replace("claude-", ""),
             );
@@ -230,7 +247,7 @@ export function AddProviderDialog({
               }
             }
           } else if (appId === "codex") {
-            const presets = codexProviderPresets;
+            const presets = await loadAppPresets("codex");
             const presetIndex = parseInt(values.presetId.replace("codex-", ""));
             if (
               !isNaN(presetIndex) &&
@@ -243,7 +260,7 @@ export function AddProviderDialog({
               }
             }
           } else if (appId === "gemini") {
-            const presets = geminiProviderPresets;
+            const presets = await loadAppPresets("gemini");
             const presetIndex = parseInt(
               values.presetId.replace("gemini-", ""),
             );
@@ -258,7 +275,7 @@ export function AddProviderDialog({
               }
             }
           } else if (appId === "claude-desktop") {
-            const presets = claudeDesktopProviderPresets;
+            const presets = await loadAppPresets("claude-desktop");
             const presetIndex = parseInt(
               values.presetId.replace("claude-desktop-", ""),
             );
@@ -430,7 +447,11 @@ export function AddProviderDialog({
           </TabsContent>
 
           <TabsContent value="universal" className="mt-0">
-            <UniversalProviderPanel />
+            {activeTab === "universal" && (
+              <Suspense fallback={null}>
+                <UniversalProviderPanel />
+              </Suspense>
+            )}
           </TabsContent>
         </Tabs>
       ) : (
@@ -447,13 +468,15 @@ export function AddProviderDialog({
         />
       )}
 
-      {showUniversalTab && (
-        <UniversalProviderFormModal
-          isOpen={universalFormOpen}
-          onClose={handleUniversalFormClose}
-          onSave={handleUniversalProviderSave}
-          initialPreset={selectedUniversalPreset}
-        />
+      {showUniversalTab && universalFormOpen && (
+        <Suspense fallback={null}>
+          <UniversalProviderFormModal
+            isOpen={universalFormOpen}
+            onClose={handleUniversalFormClose}
+            onSave={handleUniversalProviderSave}
+            initialPreset={selectedUniversalPreset}
+          />
+        </Suspense>
       )}
 
       <AuthSettingsPanel

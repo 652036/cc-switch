@@ -4,6 +4,7 @@
 //! primitives in [`super::s3`]. Artifact set: `db.sql` + `skills.zip`.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use chrono::Utc;
 use serde_json::Value;
@@ -14,10 +15,11 @@ use crate::settings::{update_s3_sync_status, S3SyncSettings, WebDavSyncStatus};
 
 pub(crate) use super::sync_protocol::run_with_sync_lock;
 use super::sync_protocol::{
-    apply_snapshot, build_local_snapshot, localized, persist_sync_success_best_effort, sha256_hex,
-    validate_artifact_size_limit, validate_manifest_compat, verify_artifact, ArtifactMeta,
-    RemoteLayout, SyncManifest, DB_COMPAT_VERSION, MAX_MANIFEST_BYTES, MAX_SYNC_ARTIFACT_BYTES,
-    PROTOCOL_VERSION, REMOTE_DB_SQL, REMOTE_MANIFEST, REMOTE_SKILLS_ZIP,
+    apply_snapshot_offloaded, build_local_snapshot_offloaded, localized,
+    persist_sync_success_best_effort, sha256_hex, validate_artifact_size_limit,
+    validate_manifest_compat, verify_artifact_offloaded, ArtifactMeta, RemoteLayout, SyncManifest,
+    DB_COMPAT_VERSION, MAX_MANIFEST_BYTES, MAX_SYNC_ARTIFACT_BYTES, PROTOCOL_VERSION,
+    REMOTE_DB_SQL, REMOTE_MANIFEST, REMOTE_SKILLS_ZIP,
 };
 
 #[cfg(test)]
@@ -36,13 +38,13 @@ pub async fn check_connection(settings: &S3SyncSettings) -> Result<(), AppError>
 
 /// Upload local snapshot (db + skills) to remote S3.
 pub async fn upload(
-    db: &crate::database::Database,
+    db: Arc<crate::database::Database>,
     settings: &mut S3SyncSettings,
 ) -> Result<Value, AppError> {
     settings.validate()?;
     let creds = creds_for(settings);
 
-    let snapshot = build_local_snapshot(db)?;
+    let snapshot = build_local_snapshot_offloaded(db).await?;
 
     // Upload order: artifacts first, manifest last (best-effort consistency)
     let db_key = s3_key(settings, REMOTE_DB_SQL);
@@ -80,7 +82,7 @@ pub async fn upload(
 
 /// Download remote snapshot and apply to local database + skills.
 pub async fn download(
-    db: &crate::database::Database,
+    db: Arc<crate::database::Database>,
     settings: &mut S3SyncSettings,
 ) -> Result<Value, AppError> {
     settings.validate()?;
@@ -111,7 +113,7 @@ pub async fn download(
         download_and_verify(settings, &creds, REMOTE_SKILLS_ZIP, &manifest.artifacts).await?;
 
     // Apply snapshot
-    apply_snapshot(db, &db_sql, &skills_zip)?;
+    apply_snapshot_offloaded(db, db_sql, skills_zip).await?;
 
     let manifest_hash = sha256_hex(&manifest_bytes);
     let _persisted =
@@ -176,7 +178,7 @@ fn persist_sync_success(
 async fn download_and_verify(
     settings: &S3SyncSettings,
     creds: &S3Credentials,
-    artifact_name: &str,
+    artifact_name: &'static str,
     artifacts: &BTreeMap<String, ArtifactMeta>,
 ) -> Result<Vec<u8>, AppError> {
     let meta = artifacts.get(artifact_name).ok_or_else(|| {
@@ -199,8 +201,7 @@ async fn download_and_verify(
             )
         })?;
 
-    verify_artifact(&bytes, artifact_name, meta)?;
-    Ok(bytes)
+    verify_artifact_offloaded(bytes, artifact_name, meta.clone()).await
 }
 
 // ─── S3 key helpers ──────────────────────────────────────────

@@ -117,6 +117,19 @@ pub struct ForwardError {
     pub provider: Option<Provider>,
 }
 
+struct PreparedRequest {
+    url: String,
+    target_for_log: String,
+    ordered_headers: http::HeaderMap,
+    filtered_body: Value,
+    request_is_streaming: bool,
+    preserve_exact_header_case: bool,
+    codex_responses_to_anthropic: bool,
+    resolved_claude_api_format: Option<String>,
+    outbound_model: Option<String>,
+    tag: &'static str,
+}
+
 /// 活跃连接 RAII guard
 ///
 /// 构造时把 `ProxyStatus.active_connections` +1；Drop 时在 tokio runtime 上调度
@@ -484,8 +497,10 @@ impl RequestForwarder {
         // 单 Provider 场景下跳过熔断器检查（故障转移关闭时）
         let bypass_circuit_breaker = providers.len() == 1;
 
+        let mut body = Some(body);
+
         // 依次尝试每个供应商
-        for provider in providers.iter() {
+        for (idx, provider) in providers.iter().enumerate() {
             // 整流器重试标记：每个 provider 独立持有，避免标记跨 provider 短路故障转移
             // —— 首家 provider 整流后被 5xx/timeout 击落时，下家仍能用整流后的请求体走整流流程
             let mut rectifier_retried = false;
@@ -519,21 +534,24 @@ impl RequestForwarder {
                 continue;
             }
 
-            // PRE-SEND 优化器：每个 provider 独立决定是否优化
-            // clone body 以避免 Bedrock 优化字段泄漏到非 Bedrock provider（failover 场景）
-            let mut provider_body =
-                if self.optimizer_config.enabled && is_bedrock_provider(provider) {
-                    let mut b = body.clone();
-                    if self.optimizer_config.thinking_optimizer {
-                        super::thinking_optimizer::optimize(&mut b, &self.optimizer_config);
-                    }
-                    if self.optimizer_config.cache_injection {
-                        super::cache_injector::inject(&mut b, &self.optimizer_config);
-                    }
-                    b
-                } else {
-                    body.clone()
-                };
+            // 仅在还可能有后续故障转移候选时 clone body；最后一次尝试直接 move，避免整棵 DOM 复制。
+            // Bedrock 优化器仅修改当前 provider_body，不会污染其它非 Bedrock 候选。
+            let is_last_attempt =
+                idx + 1 == providers.len() || attempted_providers + 1 == self.max_attempts;
+            let mut provider_body = if is_last_attempt {
+                body.take().unwrap_or(Value::Null)
+            } else {
+                body.as_ref().cloned().unwrap_or(Value::Null)
+            };
+
+            if self.optimizer_config.enabled && is_bedrock_provider(provider) {
+                if self.optimizer_config.thinking_optimizer {
+                    super::thinking_optimizer::optimize(&mut provider_body, &self.optimizer_config);
+                }
+                if self.optimizer_config.cache_injection {
+                    super::cache_injector::inject(&mut provider_body, &self.optimizer_config);
+                }
+            }
 
             attempted_providers += 1;
 
@@ -548,21 +566,57 @@ impl RequestForwarder {
                 status.current_provider_id = Some(provider.id.clone());
             }
 
-            // 转发请求（每个 Provider 只尝试一次，重试由客户端控制）
-            match self
-                .forward(
+            // 格式转换路径仅在确实存在图片块且开启了 media fallback 时保留原始请求体用于重试
+            let codex_responses_to_chat = matches!(app_type, AppType::Codex | AppType::GrokBuild)
+                && super::providers::should_convert_codex_responses_to_chat(provider, endpoint);
+            let codex_responses_to_anthropic =
+                matches!(app_type, AppType::Codex | AppType::GrokBuild)
+                    && super::providers::should_convert_codex_responses_to_anthropic(
+                        provider, endpoint,
+                    );
+            let uses_format_transform = adapter.needs_transform(provider)
+                || codex_responses_to_chat
+                || codex_responses_to_anthropic;
+            let mut media_retry_original_body = if uses_format_transform
+                && self.rectifier_config.enabled
+                && self.rectifier_config.request_media_fallback
+                && matches!(adapter.name(), "Claude" | "Codex")
+                && super::media_sanitizer::contains_image_blocks(&provider_body)
+            {
+                Some(provider_body.clone())
+            } else {
+                None
+            };
+
+            // 准备并转发请求（每个 Provider 只尝试一次，重试由客户端控制）
+            let (mut prepared, send_result) = match self
+                .prepare_upstream_request(
                     app_type,
-                    &method,
                     provider,
                     endpoint,
-                    &provider_body,
+                    provider_body,
                     &headers,
-                    &extensions,
                     adapter.as_ref(),
                 )
                 .await
             {
-                Ok((response, claude_api_format, outbound_model)) => {
+                Ok(prepared) => {
+                    let res = self
+                        .send_upstream_request(&prepared, &method, &extensions)
+                        .await;
+                    (Some(prepared), res)
+                }
+                Err(e) => (None, Err(e)),
+            };
+
+            match send_result {
+                Ok(response) => {
+                    let (claude_api_format, outbound_model) = prepared
+                        .take()
+                        .map(|p| (p.resolved_claude_api_format, p.outbound_model))
+                        .unwrap_or((None, None));
+                    drop(media_retry_original_body);
+
                     // 成功：普通闭合熔断状态异步记录，避免阻塞流式首包返回；
                     // HalfOpen 探测仍同步等待，保证 permit 与熔断状态及时释放。
                     self.record_success_result(&provider.id, app_type_str, used_half_open_permit)
@@ -623,120 +677,175 @@ impl RequestForwarder {
                     );
                     let mut signature_rectifier_non_retryable_client_error = false;
 
-                    if self.media_retry_should_trigger(
-                        adapter.name(),
-                        media_rectifier_retried,
-                        &provider_body,
-                        &e,
-                    ) {
-                        let mut media_body = provider_body.clone();
-                        let replaced_images =
-                            super::media_sanitizer::replace_image_blocks_with_marker(
-                                &mut media_body,
-                            );
-
-                        if replaced_images > 0 {
-                            let _ = std::mem::replace(&mut media_rectifier_retried, true);
-                            let model = media_body
-                                .get("model")
-                                .and_then(Value::as_str)
-                                .unwrap_or("");
-                            log::info!(
-                                "[{app_type_str}] [Media] Upstream rejected image input; retrying provider={} model={} with {replaced_images} image block(s) replaced by {}",
-                                provider.id,
-                                model,
-                                super::media_sanitizer::UNSUPPORTED_IMAGE_MARKER
-                            );
-
-                            match self
-                                .forward(
-                                    app_type,
-                                    &method,
-                                    provider,
-                                    endpoint,
-                                    &media_body,
-                                    &headers,
-                                    &extensions,
-                                    adapter.as_ref(),
-                                )
-                                .await
-                            {
-                                Ok((response, claude_api_format, outbound_model)) => {
-                                    log::info!(
-                                        "[{app_type_str}] [Media] Unsupported-image retry succeeded"
+                    let media_retry_result = if uses_format_transform {
+                        if let Some(ref orig_body) = media_retry_original_body {
+                            if self.media_retry_should_trigger(
+                                adapter.name(),
+                                media_rectifier_retried,
+                                orig_body,
+                                &e,
+                            ) {
+                                let mut media_body = media_retry_original_body
+                                    .take()
+                                    .expect("media_retry_original_body verified Some");
+                                let replaced_images =
+                                    super::media_sanitizer::replace_image_blocks_with_marker(
+                                        &mut media_body,
                                     );
-                                    self.record_success_result(
-                                        &provider.id,
+                                if replaced_images > 0 {
+                                    drop(prepared.take());
+                                    let _ = std::mem::replace(&mut media_rectifier_retried, true);
+                                    let model = media_body
+                                        .get("model")
+                                        .and_then(Value::as_str)
+                                        .unwrap_or("");
+                                    log::info!(
+                                        "[{app_type_str}] [Media] Upstream rejected image input; retrying provider={} model={} with {replaced_images} image block(s) replaced by {}",
+                                        provider.id,
+                                        model,
+                                        super::media_sanitizer::UNSUPPORTED_IMAGE_MARKER
+                                    );
+                                    Some(
+                                        self.forward(
+                                            app_type,
+                                            &method,
+                                            provider,
+                                            endpoint,
+                                            media_body,
+                                            &headers,
+                                            &extensions,
+                                            adapter.as_ref(),
+                                        )
+                                        .await,
+                                    )
+                                } else {
+                                    None
+                                }
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        }
+                    } else if let Some(ref mut prep) = prepared {
+                        if self.media_retry_should_trigger(
+                            adapter.name(),
+                            media_rectifier_retried,
+                            &prep.filtered_body,
+                            &e,
+                        ) {
+                            let replaced_images =
+                                super::media_sanitizer::replace_image_blocks_with_marker(
+                                    &mut prep.filtered_body,
+                                );
+                            if replaced_images > 0 {
+                                let _ = std::mem::replace(&mut media_rectifier_retried, true);
+                                let model = prep
+                                    .filtered_body
+                                    .get("model")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("");
+                                log::info!(
+                                    "[{app_type_str}] [Media] Upstream rejected image input; retrying provider={} model={} with {replaced_images} image block(s) replaced by {}",
+                                    provider.id,
+                                    model,
+                                    super::media_sanitizer::UNSUPPORTED_IMAGE_MARKER
+                                );
+                                let res =
+                                    self.send_upstream_request(prep, &method, &extensions).await;
+                                Some(res.map(|response| {
+                                    (
+                                        response,
+                                        prep.resolved_claude_api_format.clone(),
+                                        prep.outbound_model.clone(),
+                                    )
+                                }))
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        }
+                    } else {
+                        None
+                    };
+
+                    if let Some(retry_result) = media_retry_result {
+                        match retry_result {
+                            Ok((response, claude_api_format, outbound_model)) => {
+                                drop(prepared.take());
+                                log::info!(
+                                    "[{app_type_str}] [Media] Unsupported-image retry succeeded"
+                                );
+                                self.record_success_result(
+                                    &provider.id,
+                                    app_type_str,
+                                    used_half_open_permit,
+                                )
+                                .await;
+
+                                {
+                                    let mut current_providers =
+                                        self.current_providers.write().await;
+                                    current_providers.insert(
+                                        app_type_str.to_string(),
+                                        (provider.id.clone(), provider.name.clone()),
+                                    );
+                                }
+
+                                {
+                                    let mut status = self.status.write().await;
+                                    status.success_requests += 1;
+                                    status.last_error = None;
+                                    let should_switch = self.current_provider_id_at_start.as_str()
+                                        != provider.id.as_str();
+                                    if should_switch {
+                                        status.failover_count += 1;
+                                        let fm = self.failover_manager.clone();
+                                        let ah = self.app_handle.clone();
+                                        let pid = provider.id.clone();
+                                        let pname = provider.name.clone();
+                                        let at = app_type_str.to_string();
+
+                                        tokio::spawn(async move {
+                                            let _ =
+                                                fm.try_switch(ah.as_ref(), &at, &pid, &pname).await;
+                                        });
+                                    }
+                                    if status.total_requests > 0 {
+                                        status.success_rate = (status.success_requests as f32
+                                            / status.total_requests as f32)
+                                            * 100.0;
+                                    }
+                                }
+
+                                return Ok(ForwardResult {
+                                    response,
+                                    provider: provider.clone(),
+                                    claude_api_format,
+                                    outbound_model,
+                                    connection_guard: None,
+                                });
+                            }
+                            Err(retry_err) => {
+                                log::warn!(
+                                    "[{app_type_str}] [Media] Unsupported-image retry still failed: {retry_err}"
+                                );
+                                if let Some(err) = self
+                                    .handle_rectifier_retry_failure(
+                                        retry_err,
+                                        provider,
                                         app_type_str,
                                         used_half_open_permit,
+                                        "media 降级",
+                                        &mut last_error,
+                                        &mut last_provider,
                                     )
-                                    .await;
-
-                                    {
-                                        let mut current_providers =
-                                            self.current_providers.write().await;
-                                        current_providers.insert(
-                                            app_type_str.to_string(),
-                                            (provider.id.clone(), provider.name.clone()),
-                                        );
-                                    }
-
-                                    {
-                                        let mut status = self.status.write().await;
-                                        status.success_requests += 1;
-                                        status.last_error = None;
-                                        let should_switch =
-                                            self.current_provider_id_at_start.as_str()
-                                                != provider.id.as_str();
-                                        if should_switch {
-                                            status.failover_count += 1;
-                                            let fm = self.failover_manager.clone();
-                                            let ah = self.app_handle.clone();
-                                            let pid = provider.id.clone();
-                                            let pname = provider.name.clone();
-                                            let at = app_type_str.to_string();
-
-                                            tokio::spawn(async move {
-                                                let _ = fm
-                                                    .try_switch(ah.as_ref(), &at, &pid, &pname)
-                                                    .await;
-                                            });
-                                        }
-                                        if status.total_requests > 0 {
-                                            status.success_rate = (status.success_requests as f32
-                                                / status.total_requests as f32)
-                                                * 100.0;
-                                        }
-                                    }
-
-                                    return Ok(ForwardResult {
-                                        response,
-                                        provider: provider.clone(),
-                                        claude_api_format,
-                                        outbound_model,
-                                        connection_guard: None,
-                                    });
+                                    .await
+                                {
+                                    return Err(err);
                                 }
-                                Err(retry_err) => {
-                                    log::warn!(
-                                        "[{app_type_str}] [Media] Unsupported-image retry still failed: {retry_err}"
-                                    );
-                                    if let Some(err) = self
-                                        .handle_rectifier_retry_failure(
-                                            retry_err,
-                                            provider,
-                                            app_type_str,
-                                            used_half_open_permit,
-                                            "media 降级",
-                                            &mut last_error,
-                                            &mut last_provider,
-                                        )
-                                        .await
-                                    {
-                                        return Err(err);
-                                    }
-                                    continue;
-                                }
+                                continue;
                             }
                         }
                     }
@@ -772,8 +881,11 @@ impl RequestForwarder {
                                 });
                             }
 
-                            // 首次触发：整流请求体
-                            let rectified = rectify_anthropic_request(&mut provider_body);
+                            // 首次触发：原地整流已准备好的请求体（不重跑非幂等模型映射）
+                            let rectified = prepared
+                                .as_mut()
+                                .map(|prep| rectify_anthropic_request(&mut prep.filtered_body))
+                                .unwrap_or_default();
 
                             // 整流未生效：继续尝试 budget 整流路径，避免误判后短路
                             if !rectified.applied {
@@ -781,7 +893,7 @@ impl RequestForwarder {
                                     "[{app_type_str}] [RECT-006] thinking 签名整流器触发但无可整流内容，继续检查 budget；若 budget 也未命中则按客户端错误返回"
                                 );
                                 signature_rectifier_non_retryable_client_error = true;
-                            } else {
+                            } else if let Some(ref prep) = prepared {
                                 log::info!(
                                     "[{}] [RECT-001] thinking 签名整流器触发, 移除 {} thinking blocks, {} redacted_thinking blocks, {} signature fields",
                                     app_type_str,
@@ -793,21 +905,15 @@ impl RequestForwarder {
                                 // 标记已重试（当前逻辑下重试后必定 return，保留标记以备将来扩展）
                                 let _ = std::mem::replace(&mut rectifier_retried, true);
 
-                                // 使用同一供应商重试（不计入熔断器）
-                                match self
-                                    .forward(
-                                        app_type,
-                                        &method,
-                                        provider,
-                                        endpoint,
-                                        &provider_body,
-                                        &headers,
-                                        &extensions,
-                                        adapter.as_ref(),
-                                    )
-                                    .await
-                                {
-                                    Ok((response, claude_api_format, outbound_model)) => {
+                                // 使用同一供应商直接重发（不计入熔断器、不重跑模型映射）
+                                match self.send_upstream_request(prep, &method, &extensions).await {
+                                    Ok(response) => {
+                                        let (claude_api_format, outbound_model) = prepared
+                                            .take()
+                                            .map(|p| {
+                                                (p.resolved_claude_api_format, p.outbound_model)
+                                            })
+                                            .unwrap_or((None, None));
                                         log::info!("[{app_type_str}] [RECT-002] 整流重试成功");
                                         self.record_success_result(
                                             &provider.id,
@@ -924,7 +1030,10 @@ impl RequestForwarder {
                                 });
                             }
 
-                            let budget_rectified = rectify_thinking_budget(&mut provider_body);
+                            let budget_rectified = prepared
+                                .as_mut()
+                                .map(|prep| rectify_thinking_budget(&mut prep.filtered_body))
+                                .unwrap_or_default();
                             if !budget_rectified.applied {
                                 log::warn!(
                                     "[{app_type_str}] [RECT-014] budget 整流器触发但无可整流内容，不做无意义重试"
@@ -950,101 +1059,100 @@ impl RequestForwarder {
                                 });
                             }
 
-                            log::info!(
-                                "[{}] [RECT-010] thinking budget 整流器触发, before={:?}, after={:?}",
-                                app_type_str,
-                                budget_rectified.before,
-                                budget_rectified.after
-                            );
+                            if let Some(ref prep) = prepared {
+                                log::info!(
+                                    "[{}] [RECT-010] thinking budget 整流器触发, before={:?}, after={:?}",
+                                    app_type_str,
+                                    budget_rectified.before,
+                                    budget_rectified.after
+                                );
 
-                            let _ = std::mem::replace(&mut budget_rectifier_retried, true);
+                                let _ = std::mem::replace(&mut budget_rectifier_retried, true);
 
-                            // 使用同一供应商重试（不计入熔断器）
-                            match self
-                                .forward(
-                                    app_type,
-                                    &method,
-                                    provider,
-                                    endpoint,
-                                    &provider_body,
-                                    &headers,
-                                    &extensions,
-                                    adapter.as_ref(),
-                                )
-                                .await
-                            {
-                                Ok((response, claude_api_format, outbound_model)) => {
-                                    log::info!("[{app_type_str}] [RECT-011] budget 整流重试成功");
-                                    self.record_success_result(
-                                        &provider.id,
-                                        app_type_str,
-                                        used_half_open_permit,
-                                    )
-                                    .await;
-
-                                    {
-                                        let mut current_providers =
-                                            self.current_providers.write().await;
-                                        current_providers.insert(
-                                            app_type_str.to_string(),
-                                            (provider.id.clone(), provider.name.clone()),
+                                // 使用同一供应商直接重发（不计入熔断器、不重跑模型映射）
+                                match self.send_upstream_request(prep, &method, &extensions).await {
+                                    Ok(response) => {
+                                        let (claude_api_format, outbound_model) = prepared
+                                            .take()
+                                            .map(|p| {
+                                                (p.resolved_claude_api_format, p.outbound_model)
+                                            })
+                                            .unwrap_or((None, None));
+                                        log::info!(
+                                            "[{app_type_str}] [RECT-011] budget 整流重试成功"
                                         );
-                                    }
-
-                                    {
-                                        let mut status = self.status.write().await;
-                                        status.success_requests += 1;
-                                        status.last_error = None;
-                                        let should_switch =
-                                            self.current_provider_id_at_start.as_str()
-                                                != provider.id.as_str();
-                                        if should_switch {
-                                            status.failover_count += 1;
-                                            let fm = self.failover_manager.clone();
-                                            let ah = self.app_handle.clone();
-                                            let pid = provider.id.clone();
-                                            let pname = provider.name.clone();
-                                            let at = app_type_str.to_string();
-                                            tokio::spawn(async move {
-                                                let _ = fm
-                                                    .try_switch(ah.as_ref(), &at, &pid, &pname)
-                                                    .await;
-                                            });
-                                        }
-                                        if status.total_requests > 0 {
-                                            status.success_rate = (status.success_requests as f32
-                                                / status.total_requests as f32)
-                                                * 100.0;
-                                        }
-                                    }
-
-                                    return Ok(ForwardResult {
-                                        response,
-                                        provider: provider.clone(),
-                                        claude_api_format,
-                                        outbound_model,
-                                        connection_guard: None,
-                                    });
-                                }
-                                Err(retry_err) => {
-                                    log::warn!(
-                                        "[{app_type_str}] [RECT-012] budget 整流重试仍失败: {retry_err}"
-                                    );
-                                    if let Some(err) = self
-                                        .handle_rectifier_retry_failure(
-                                            retry_err,
-                                            provider,
+                                        self.record_success_result(
+                                            &provider.id,
                                             app_type_str,
                                             used_half_open_permit,
-                                            "budget 整流",
-                                            &mut last_error,
-                                            &mut last_provider,
                                         )
-                                        .await
-                                    {
-                                        return Err(err);
+                                        .await;
+
+                                        {
+                                            let mut current_providers =
+                                                self.current_providers.write().await;
+                                            current_providers.insert(
+                                                app_type_str.to_string(),
+                                                (provider.id.clone(), provider.name.clone()),
+                                            );
+                                        }
+
+                                        {
+                                            let mut status = self.status.write().await;
+                                            status.success_requests += 1;
+                                            status.last_error = None;
+                                            let should_switch =
+                                                self.current_provider_id_at_start.as_str()
+                                                    != provider.id.as_str();
+                                            if should_switch {
+                                                status.failover_count += 1;
+                                                let fm = self.failover_manager.clone();
+                                                let ah = self.app_handle.clone();
+                                                let pid = provider.id.clone();
+                                                let pname = provider.name.clone();
+                                                let at = app_type_str.to_string();
+                                                tokio::spawn(async move {
+                                                    let _ = fm
+                                                        .try_switch(ah.as_ref(), &at, &pid, &pname)
+                                                        .await;
+                                                });
+                                            }
+                                            if status.total_requests > 0 {
+                                                status.success_rate = (status.success_requests
+                                                    as f32
+                                                    / status.total_requests as f32)
+                                                    * 100.0;
+                                            }
+                                        }
+
+                                        return Ok(ForwardResult {
+                                            response,
+                                            provider: provider.clone(),
+                                            claude_api_format,
+                                            outbound_model,
+                                            connection_guard: None,
+                                        });
                                     }
-                                    continue;
+                                    Err(retry_err) => {
+                                        log::warn!(
+                                            "[{app_type_str}] [RECT-012] budget 整流重试仍失败: {retry_err}"
+                                        );
+                                        if let Some(err) = self
+                                            .handle_rectifier_retry_failure(
+                                                retry_err,
+                                                provider,
+                                                app_type_str,
+                                                used_half_open_permit,
+                                                "budget 整流",
+                                                &mut last_error,
+                                                &mut last_provider,
+                                            )
+                                            .await
+                                        {
+                                            return Err(err);
+                                        }
+                                        continue;
+                                    }
                                 }
                             }
                         }
@@ -1191,11 +1299,35 @@ impl RequestForwarder {
         method: &http::Method,
         provider: &Provider,
         endpoint: &str,
-        body: &Value,
+        body: Value,
         headers: &axum::http::HeaderMap,
         extensions: &Extensions,
         adapter: &dyn ProviderAdapter,
     ) -> Result<(ProxyResponse, Option<String>, Option<String>), ProxyError> {
+        let prepared = self
+            .prepare_upstream_request(app_type, provider, endpoint, body, headers, adapter)
+            .await?;
+        let response = self
+            .send_upstream_request(&prepared, method, extensions)
+            .await?;
+        let PreparedRequest {
+            resolved_claude_api_format,
+            outbound_model,
+            ..
+        } = prepared;
+        Ok((response, resolved_claude_api_format, outbound_model))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn prepare_upstream_request(
+        &self,
+        app_type: &AppType,
+        provider: &Provider,
+        endpoint: &str,
+        body: Value,
+        headers: &axum::http::HeaderMap,
+        adapter: &dyn ProviderAdapter,
+    ) -> Result<PreparedRequest, ProxyError> {
         // 使用适配器提取 base_url
         let mut base_url = adapter.extract_base_url(provider)?;
 
@@ -1271,11 +1403,11 @@ impl RequestForwarder {
         // Claude Desktop proxy 模式必须先把 Desktop 可见的 claude-* route
         // 映射成真实上游模型名，并且未知 route 要直接报错，不能使用默认模型兜底。
         let mapped_body = if matches!(app_type, AppType::ClaudeDesktop) {
-            crate::claude_desktop_config::map_proxy_request_model(body.clone(), provider)
+            crate::claude_desktop_config::map_proxy_request_model(body, provider)
                 .map_err(|e| ProxyError::InvalidRequest(e.to_string()))?
         } else {
             let (mapped_body, _original_model, _mapped_model) =
-                super::model_mapper::apply_model_mapping(body.clone(), provider);
+                super::model_mapper::apply_model_mapping(body, provider);
             mapped_body
         };
 
@@ -1369,7 +1501,7 @@ impl RequestForwarder {
             //   2. metadata.session_id（直接字段）
             //   3. raw metadata.user_id（整串 fallback）
             //   4. x-session-id header
-            let metadata = body.get("metadata");
+            let metadata = mapped_body.get("metadata");
             let session_id = metadata
                 .and_then(|m| m.get("user_id"))
                 .and_then(|v| v.as_str())
@@ -2262,16 +2394,6 @@ impl RequestForwarder {
             ordered_headers.insert(name, value);
         }
 
-        // 序列化请求体。GET/HEAD 是 idempotent/safe 方法，按 HTTP 语义不应携带 body；
-        // 强行附带 JSON body 会让某些上游（如 Google Gemini 的 models.list）拒绝请求。
-        let body_bytes = if matches!(method, &http::Method::GET | &http::Method::HEAD) {
-            Vec::new()
-        } else {
-            serde_json::to_vec(&filtered_body).map_err(|e| {
-                ProxyError::Internal(format!("Failed to serialize request body: {e}"))
-            })?
-        };
-
         // 确保 content-type 存在
         if !ordered_headers.contains_key(http::header::CONTENT_TYPE) {
             ordered_headers.insert(
@@ -2309,8 +2431,57 @@ impl RequestForwarder {
             crate::redact_url_for_log_with_secrets(&url, &log_secrets)
         };
 
+        let preserve_exact_header_case = should_preserve_exact_header_case(
+            adapter.name(),
+            provider,
+            resolved_claude_api_format.as_deref(),
+            is_copilot,
+        );
+
+        Ok(PreparedRequest {
+            url,
+            target_for_log,
+            ordered_headers,
+            filtered_body,
+            request_is_streaming,
+            preserve_exact_header_case,
+            codex_responses_to_anthropic,
+            resolved_claude_api_format,
+            outbound_model,
+            tag: adapter.name(),
+        })
+    }
+
+    async fn send_upstream_request(
+        &self,
+        prepared: &PreparedRequest,
+        method: &http::Method,
+        extensions: &Extensions,
+    ) -> Result<ProxyResponse, ProxyError> {
+        let PreparedRequest {
+            url,
+            target_for_log,
+            ordered_headers,
+            filtered_body,
+            request_is_streaming,
+            preserve_exact_header_case,
+            codex_responses_to_anthropic,
+            resolved_claude_api_format,
+            outbound_model: _,
+            tag,
+        } = prepared;
+
+        // 序列化请求体。GET/HEAD 是 idempotent/safe 方法，按 HTTP 语义不应携带 body；
+        // 强行附带 JSON body 会让某些上游（如 Google Gemini 的 models.list）拒绝请求。
+        let body_bytes = if matches!(method, &http::Method::GET | &http::Method::HEAD) {
+            Vec::new()
+        } else {
+            serde_json::to_vec(filtered_body).map_err(|e| {
+                ProxyError::Internal(format!("Failed to serialize request body: {e}"))
+            })?
+        };
+
         // 输出请求信息日志
-        let tag = adapter.name();
         let request_model = filtered_body
             .get("model")
             .and_then(|v| v.as_str())
@@ -2319,7 +2490,7 @@ impl RequestForwarder {
         log::debug!(
             "[{tag}] >>> 请求体已准备: bytes={}, hash={} (content omitted)",
             body_bytes.len(),
-            short_value_hash(Some(&filtered_body))
+            short_value_hash(Some(filtered_body))
         );
 
         // 确定超时
@@ -2338,13 +2509,6 @@ impl RequestForwarder {
             .map(|u| u.starts_with("socks5"))
             .unwrap_or(false);
 
-        let preserve_exact_header_case = should_preserve_exact_header_case(
-            adapter.name(),
-            provider,
-            resolved_claude_api_format.as_deref(),
-            is_copilot,
-        );
-
         // 发送请求
         let response = if is_socks_proxy || !preserve_exact_header_case {
             // OpenAI / Copilot / Codex 类后端不依赖原始 header 大小写；走 reqwest
@@ -2353,19 +2517,19 @@ impl RequestForwarder {
                 "[Forwarder] Using pooled reqwest client (preserve_exact_header_case={preserve_exact_header_case}, socks_proxy={is_socks_proxy})"
             );
             let client = super::http_client::get();
-            let mut request = client.request(method.clone(), &url);
-            if request_is_streaming {
+            let mut request = client.request(method.clone(), url.as_str());
+            if *request_is_streaming {
                 // reqwest 的 timeout 是整请求超时；流式请求交给 response_processor
                 // 的首包/静默期超时控制，避免长流被总时长误杀。
                 request = request.timeout(std::time::Duration::from_secs(24 * 60 * 60));
             } else if !self.non_streaming_timeout.is_zero() {
                 request = request.timeout(self.non_streaming_timeout);
             }
-            for (key, value) in &ordered_headers {
+            for (key, value) in ordered_headers {
                 request = request.header(key, value);
             }
             let send = request.body(body_bytes).send();
-            let send_result = if request_is_streaming {
+            let send_result = if *request_is_streaming {
                 let header_timeout = if self.streaming_first_byte_timeout.is_zero() {
                     timeout
                 } else {
@@ -2392,9 +2556,9 @@ impl RequestForwarder {
             })?;
             super::hyper_client::send_request(
                 uri,
-                &target_for_log,
+                target_for_log,
                 method.clone(),
-                ordered_headers,
+                ordered_headers.clone(),
                 extensions.clone(),
                 bytes::Bytes::from(body_bytes),
                 timeout,
@@ -2408,13 +2572,13 @@ impl RequestForwarder {
 
         if status.is_success() {
             let mut response = self
-                .prepare_success_response_for_failover(response, request_is_streaming)
+                .prepare_success_response_for_failover(response, *request_is_streaming)
                 .await?;
             // Streaming requests normally return SSE. If a compatible gateway
             // explicitly returns JSON instead, buffer and validate it inside the retry
             // loop as well so a 2xx Anthropic error envelope can still fail over. Do
             // not buffer unknown content types: some gateways omit the SSE header.
-            if codex_responses_to_anthropic && (!request_is_streaming || response.is_json()) {
+            if *codex_responses_to_anthropic && (!*request_is_streaming || response.is_json()) {
                 response = self
                     .validate_codex_anthropic_success_response(response)
                     .await?;
@@ -2422,7 +2586,7 @@ impl RequestForwarder {
                 resolved_claude_api_format.as_deref(),
                 Some("openai_responses")
             ) {
-                if !request_is_streaming || response.is_json() {
+                if !*request_is_streaming || response.is_json() {
                     // Claude→Responses gateways can also return a semantic failure in an
                     // HTTP 2xx Response object. Validate buffered/JSON bodies inside the
                     // retry loop so an early failure can still select another provider.
@@ -2434,7 +2598,7 @@ impl RequestForwarder {
                     response = self.validate_responses_stream_start(response).await?;
                 }
             }
-            Ok((response, resolved_claude_api_format, outbound_model))
+            Ok(response)
         } else {
             let status_code = status.as_u16();
             // 错误响应同样可能被上游压缩（content-encoding）。reqwest 未启用任何
@@ -5333,6 +5497,296 @@ mod tests {
             .collect();
         assert_eq!(forwarded, vec!["Bearer chatgpt-official-token"]);
         assert!(ordered_headers.get("x-api-key").is_none());
+    }
+
+    async fn spawn_mock_upstream(
+        responses: Vec<(axum::http::StatusCode, String)>,
+    ) -> (
+        String,
+        Arc<std::sync::Mutex<Vec<Value>>>,
+        tokio::task::JoinHandle<()>,
+    ) {
+        use axum::{routing::any, Json, Router};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let captured = Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+        let counter = Arc::new(AtomicUsize::new(0));
+        let responses = Arc::new(responses);
+
+        let captured_clone = captured.clone();
+        let counter_clone = counter.clone();
+        let responses_clone = responses.clone();
+
+        let app = Router::new().fallback(any(move |Json(body): Json<Value>| {
+            let captured = captured_clone.clone();
+            let counter = counter_clone.clone();
+            let responses = responses_clone.clone();
+            async move {
+                captured.lock().unwrap().push(body);
+                let idx = counter.fetch_add(1, Ordering::SeqCst);
+                let (status, resp_body) = responses
+                    .get(idx)
+                    .cloned()
+                    .unwrap_or((axum::http::StatusCode::OK, "{}".to_string()));
+                (
+                    status,
+                    [(axum::http::header::CONTENT_TYPE, "application/json")],
+                    resp_body,
+                )
+            }
+        }));
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        (format!("http://{addr}"), captured, handle)
+    }
+
+    #[tokio::test]
+    async fn forward_with_retry_passthrough_rectifier_retries_without_remapping() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let (base_url, captured, _server) = spawn_mock_upstream(vec![
+            (
+                axum::http::StatusCode::BAD_REQUEST,
+                r#"{"error":{"type":"invalid_request_error","message":"Invalid signature in thinking block"}}"#.to_string(),
+            ),
+            (
+                axum::http::StatusCode::OK,
+                r#"{"id":"msg_ok","type":"message","role":"assistant","content":[{"type":"text","text":"ok"}]}"#.to_string(),
+            ),
+        ])
+        .await;
+
+        let mut routes = std::collections::HashMap::new();
+        routes.insert(
+            "claude-sonnet-4-20250514".to_string(),
+            crate::provider::ClaudeDesktopModelRoute {
+                model: "custom-upstream-sonnet-non-claude".to_string(),
+                label_override: None,
+                supports_1m: None,
+            },
+        );
+        let provider = Provider {
+            id: "cd-p1".to_string(),
+            name: "Claude Desktop Mapped".to_string(),
+            settings_config: serde_json::json!({
+                "env": {
+                    "ANTHROPIC_BASE_URL": base_url,
+                    "ANTHROPIC_API_KEY": "sk-test"
+                }
+            }),
+            website_url: None,
+            category: None,
+            created_at: None,
+            sort_index: None,
+            notes: None,
+            meta: Some(crate::provider::ProviderMeta {
+                claude_desktop_model_routes: routes,
+                ..Default::default()
+            }),
+            icon: None,
+            icon_color: None,
+            in_failover_queue: false,
+        };
+
+        let fwd = forwarder_with_rectifier(RectifierConfig::default());
+        let body = serde_json::json!({
+            "model": "claude-sonnet-4-20250514",
+            "max_tokens": 1024,
+            "messages": [
+                {
+                    "role": "assistant",
+                    "content": [
+                        {"type": "thinking", "thinking": "hmm", "signature": "bad-sig"},
+                        {"type": "text", "text": "hi"}
+                    ]
+                },
+                {"role": "user", "content": "continue"}
+            ]
+        });
+
+        let result = fwd
+            .forward_with_retry(
+                &AppType::ClaudeDesktop,
+                http::Method::POST,
+                "/v1/messages",
+                body,
+                http::HeaderMap::new(),
+                Extensions::new(),
+                vec![provider],
+            )
+            .await
+            .map_err(|e| e.error)
+            .expect("thinking signature rectifier retry should succeed without re-running Claude Desktop route mapping");
+
+        assert_eq!(
+            result.outbound_model.as_deref(),
+            Some("custom-upstream-sonnet-non-claude")
+        );
+        let calls = captured.lock().unwrap();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0]["model"], "custom-upstream-sonnet-non-claude");
+        assert_eq!(calls[1]["model"], "custom-upstream-sonnet-non-claude");
+        // Second call must have thinking block rectified out
+        let second_content = calls[1]["messages"][0]["content"].as_array().unwrap();
+        assert!(second_content.iter().all(|b| b["type"] != "thinking"));
+    }
+
+    #[tokio::test]
+    async fn forward_with_retry_bedrock_failover_keeps_second_provider_clean() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let (bedrock_url, bedrock_captured, _s1) = spawn_mock_upstream(vec![(
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            r#"{"error":{"message":"bedrock transient 500"}}"#.to_string(),
+        )])
+        .await;
+        let (fallback_url, fallback_captured, _s2) = spawn_mock_upstream(vec![(
+            axum::http::StatusCode::OK,
+            r#"{"id":"msg_2","type":"message","role":"assistant","content":[{"type":"text","text":"ok"}]}"#.to_string(),
+        )])
+        .await;
+
+        let bedrock_provider = Provider {
+            id: "bedrock-p1".to_string(),
+            name: "Bedrock Primary".to_string(),
+            settings_config: serde_json::json!({
+                "env": {
+                    "ANTHROPIC_BASE_URL": format!("{bedrock_url}/bedrock"),
+                    "ANTHROPIC_API_KEY": "sk-bedrock"
+                }
+            }),
+            website_url: None,
+            category: None,
+            created_at: None,
+            sort_index: None,
+            notes: None,
+            meta: Some(crate::provider::ProviderMeta {
+                provider_type: Some("aws_bedrock".to_string()),
+                ..Default::default()
+            }),
+            icon: None,
+            icon_color: None,
+            in_failover_queue: true,
+        };
+
+        let fallback_provider = Provider {
+            id: "anthropic-p2".to_string(),
+            name: "Anthropic Fallback".to_string(),
+            settings_config: serde_json::json!({
+                "env": {
+                    "ANTHROPIC_BASE_URL": fallback_url,
+                    "ANTHROPIC_API_KEY": "sk-fallback"
+                }
+            }),
+            website_url: None,
+            category: None,
+            created_at: None,
+            sort_index: None,
+            notes: None,
+            meta: None,
+            icon: None,
+            icon_color: None,
+            in_failover_queue: true,
+        };
+
+        let mut fwd = forwarder_with_rectifier(RectifierConfig::default());
+        fwd.max_attempts = 2;
+        fwd.optimizer_config = crate::proxy::types::OptimizerConfig {
+            enabled: true,
+            thinking_optimizer: false,
+            cache_injection: true,
+            ..Default::default()
+        };
+
+        let body = serde_json::json!({
+            "model": "claude-sonnet-4-20250514",
+            "max_tokens": 1024,
+            "system": "You are a helpful assistant.",
+            "messages": [{"role": "user", "content": "hello"}]
+        });
+
+        let result = fwd
+            .forward_with_retry(
+                &AppType::Claude,
+                http::Method::POST,
+                "/v1/messages",
+                body,
+                http::HeaderMap::new(),
+                Extensions::new(),
+                vec![bedrock_provider, fallback_provider],
+            )
+            .await
+            .map_err(|e| e.error)
+            .expect("failover to second provider should succeed");
+
+        assert_eq!(result.provider.id, "anthropic-p2");
+        let b_calls = bedrock_captured.lock().unwrap();
+        let f_calls = fallback_captured.lock().unwrap();
+        assert_eq!(b_calls.len(), 1);
+        assert_eq!(f_calls.len(), 1);
+        // Fallback provider must not inherit Bedrock cache_control injection
+        assert_eq!(f_calls[0]["system"], "You are a helpful assistant.");
+    }
+
+    #[tokio::test]
+    async fn forward_with_retry_transform_media_retry_retransforms_sanitized_body() {
+        let (base_url, captured, _server) = spawn_mock_upstream(vec![
+            (
+                axum::http::StatusCode::BAD_REQUEST,
+                r#"{"error":{"message":"image_url is not supported by this model"}}"#.to_string(),
+            ),
+            (
+                axum::http::StatusCode::OK,
+                r#"{"id":"chatcmpl-1","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}"#.to_string(),
+            ),
+        ])
+        .await;
+
+        let provider = Provider {
+            id: "oai-transform".to_string(),
+            name: "OpenAI Transform".to_string(),
+            settings_config: serde_json::json!({
+                "env": {
+                    "ANTHROPIC_BASE_URL": base_url,
+                    "ANTHROPIC_API_KEY": "sk-oai"
+                }
+            }),
+            website_url: None,
+            category: None,
+            created_at: None,
+            sort_index: None,
+            notes: None,
+            meta: Some(crate::provider::ProviderMeta {
+                api_format: Some("openai_chat".to_string()),
+                ..Default::default()
+            }),
+            icon: None,
+            icon_color: None,
+            in_failover_queue: false,
+        };
+
+        let fwd = forwarder_with_rectifier(RectifierConfig::default());
+        let body = body_with_image("gpt-4o-mini");
+
+        fwd.forward_with_retry(
+            &AppType::Claude,
+            http::Method::POST,
+            "/v1/messages",
+            body,
+            http::HeaderMap::new(),
+            Extensions::new(),
+            vec![provider],
+        )
+        .await
+        .map_err(|e| e.error)
+        .expect("transform provider media fallback retry should succeed");
+
+        let calls = captured.lock().unwrap();
+        assert_eq!(calls.len(), 2);
+        let second_serialized = serde_json::to_string(&calls[1]).unwrap();
+        assert!(second_serialized.contains(crate::proxy::media_sanitizer::UNSUPPORTED_IMAGE_MARKER));
     }
 }
 

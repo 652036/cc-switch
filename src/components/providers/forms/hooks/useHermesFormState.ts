@@ -4,8 +4,10 @@ import { useProvidersQuery } from "@/lib/query/queries";
 import {
   HERMES_DEFAULT_API_MODE,
   type HermesApiMode,
-  type HermesModel,
-  type HermesProviderSettingsConfig,
+} from "@/config/hermesApiModes";
+import type {
+  HermesModel,
+  HermesProviderSettingsConfig,
 } from "@/config/hermesProviderPresets";
 
 interface UseHermesFormStateParams {

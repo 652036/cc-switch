@@ -132,22 +132,24 @@ export const GeminiCommonConfigModal: React.FC<
           </div>
         )}
 
-        <JsonEditor
-          ariaLabel={t("geminiConfig.editCommonConfigTitle", {
-            defaultValue: "Edit Gemini common configuration",
-          })}
-          ariaInvalid={Boolean(error)}
-          ariaDescribedBy={error ? "gemini-common-modal-error" : undefined}
-          value={draftValue}
-          onChange={setDraftValue}
-          placeholder={`{
+        {isOpen && (
+          <JsonEditor
+            ariaLabel={t("geminiConfig.editCommonConfigTitle", {
+              defaultValue: "Edit Gemini common configuration",
+            })}
+            ariaInvalid={Boolean(error)}
+            ariaDescribedBy={error ? "gemini-common-modal-error" : undefined}
+            value={draftValue}
+            onChange={setDraftValue}
+            placeholder={`{
   "GEMINI_MODEL": "gemini-3.6-flash"
 }`}
-          darkMode={isDarkMode}
-          rows={16}
-          showValidation={true}
-          language="json"
-        />
+            darkMode={isDarkMode}
+            rows={16}
+            showValidation={true}
+            language="json"
+          />
+        )}
 
         {error && (
           <FormErrorText id="gemini-common-modal-error" className="text-sm">
