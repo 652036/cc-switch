@@ -1576,6 +1576,7 @@ pub fn run() {
             commands::switch_proxy_provider,
             // Proxy failover commands
             commands::get_provider_health,
+            commands::get_app_provider_health,
             commands::reset_circuit_breaker,
             commands::get_circuit_breaker_config,
             commands::update_circuit_breaker_config,

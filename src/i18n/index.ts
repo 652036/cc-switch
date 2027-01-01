@@ -1,7 +1,6 @@
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 
-import en from "./locales/en.json";
 import {
   DEFAULT_LANGUAGE,
   HTML_LANG_MAP,
@@ -13,9 +12,10 @@ import {
 export { HTML_LANG_MAP, resolveHtmlLang, syncDocumentMetadata, type Language };
 
 const localeLoaders: Record<
-  Exclude<Language, "en">,
+  Language,
   () => Promise<{ default: Record<string, unknown> }>
 > = {
+  en: () => import("./locales/en.json"),
   zh: () => import("./locales/zh.json"),
   "zh-TW": () => import("./locales/zh-TW.json"),
   ja: () => import("./locales/ja.json"),
@@ -50,17 +50,12 @@ function normalizeLocaleKey(language?: string): Language {
 
 export function isLocaleLoaded(language: string): boolean {
   const normalized = normalizeLocaleKey(language);
-  return (
-    normalized === "en" || i18n.hasResourceBundle(normalized, "translation")
-  );
+  return i18n.hasResourceBundle(normalized, "translation");
 }
 
 export async function ensureLocaleLoaded(language: string): Promise<void> {
   const normalized = normalizeLocaleKey(language);
-  if (
-    normalized === "en" ||
-    i18n.hasResourceBundle(normalized, "translation")
-  ) {
+  if (i18n.hasResourceBundle(normalized, "translation")) {
     return;
   }
 
@@ -141,11 +136,7 @@ const getInitialLanguage = (): Language => {
 
 const initialLanguage = getInitialLanguage();
 
-const resources = {
-  en: {
-    translation: en,
-  },
-};
+const resources = {};
 
 i18n.use(initReactI18next).init({
   resources,
@@ -191,15 +182,25 @@ export const i18nReady: Promise<void> = (async () => {
   try {
     await ensureLocaleLoaded(initialLanguage);
   } catch (error) {
-    // English is bundled. A missing lazy chunk must not block bootstrap
-    // or overwrite the user's preferred language for the next launch.
+    // A missing lazy chunk must not block bootstrap or overwrite the user's
+    // preferred language for the next launch; fall back to English on demand.
     console.warn("[i18n] Failed to load the startup locale", error);
     startupLanguage = "en";
+    if (initialLanguage !== "en") {
+      try {
+        await ensureLocaleLoaded("en");
+      } catch (fallbackError) {
+        console.warn(
+          "[i18n] Failed to load fallback English locale",
+          fallbackError,
+        );
+      }
+    }
   }
 
   // Adding a bundle does not refresh i18next's resolvedLanguage. Re-resolve
   // the startup locale unless a newer language request has taken precedence.
-  if (changeLanguageRequestId === 0 && initialLanguage !== "en") {
+  if (changeLanguageRequestId === 0) {
     await originalChangeLanguage(startupLanguage);
   }
   syncDocumentMetadata(i18n.resolvedLanguage || i18n.language);

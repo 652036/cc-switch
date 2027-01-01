@@ -602,6 +602,10 @@ impl Database {
                         }
                         Self::set_user_version(conn, 21)?;
                     }
+                    21 => {
+                        Self::create_request_logs_usage_indexes_if_supported(conn)?;
+                        Self::set_user_version(conn, 22)?;
+                    }
                     _ => {
                         return Err(AppError::Database(format!(
                             "未知的数据库版本 {version}，无法迁移到 {SCHEMA_VERSION}"
@@ -3727,6 +3731,57 @@ impl Database {
                 [],
             )
             .map_err(|e| AppError::Database(format!("创建使用量应用时间索引失败: {e}")))?;
+        }
+
+        if Self::has_column(conn, "proxy_request_logs", "provider_id")?
+            && has_app_type
+            && has_created_at
+        {
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_request_logs_provider_app_created_at
+                 ON proxy_request_logs(provider_id, app_type, created_at)",
+                [],
+            )
+            .map_err(|e| AppError::Database(format!("创建供应商限额时间索引失败: {e}")))?;
+        }
+
+        let backfill_columns = [
+            "request_id",
+            "total_cost_usd",
+            "data_source",
+            "app_type",
+            "input_cost_usd",
+            "output_cost_usd",
+            "cache_read_cost_usd",
+            "cache_creation_cost_usd",
+            "input_tokens",
+            "output_tokens",
+            "cache_read_tokens",
+            "cache_creation_tokens",
+        ];
+        let mut has_backfill_columns = true;
+        for column in backfill_columns {
+            if !Self::has_column(conn, "proxy_request_logs", column)? {
+                has_backfill_columns = false;
+                break;
+            }
+        }
+        if has_backfill_columns {
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_request_logs_cost_backfill_candidates
+                 ON proxy_request_logs(request_id)
+                 WHERE (CAST(total_cost_usd AS REAL) <= 0
+                        OR (data_source = 'grok_session' AND app_type = 'grokbuild'
+                            AND CAST(total_cost_usd AS REAL) > 0
+                            AND CAST(input_cost_usd AS REAL) = 0
+                            AND CAST(output_cost_usd AS REAL) = 0
+                            AND CAST(cache_read_cost_usd AS REAL) = 0
+                            AND CAST(cache_creation_cost_usd AS REAL) = 0))
+                   AND (input_tokens > 0 OR output_tokens > 0
+                        OR cache_read_tokens > 0 OR cache_creation_tokens > 0)",
+                [],
+            )
+            .map_err(|e| AppError::Database(format!("创建成本回填候选索引失败: {e}")))?;
         }
 
         // Temporary-session queries probe for a persisted thread for every OTel

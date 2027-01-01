@@ -6,7 +6,7 @@ import { providersApi } from "@/lib/api";
 import { getOpenCodeModels } from "@/lib/api/model-fetch";
 import { useProvidersQuery } from "@/lib/query/queries";
 import type { OpenCodeProviderConfig } from "@/types";
-import { OPENCODE_PRESET_MODEL_VARIANTS } from "@/config/opencodeProviderPresets";
+import { OPENCODE_PRESET_MODEL_VARIANTS } from "@/config/opencodeModelVariants";
 import { parseOpencodeConfigStrict } from "../helpers/opencodeFormUtils";
 
 const EMPTY_DISCOVERED_MODELS: Awaited<ReturnType<typeof getOpenCodeModels>> =

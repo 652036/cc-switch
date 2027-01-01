@@ -211,6 +211,14 @@ pub(crate) fn build_local_snapshot(
     })
 }
 
+pub(crate) async fn build_local_snapshot_offloaded(
+    db: std::sync::Arc<crate::database::Database>,
+) -> Result<LocalSnapshot, AppError> {
+    tokio::task::spawn_blocking(move || build_local_snapshot(&db))
+        .await
+        .map_err(|e| AppError::Message(format!("Sync snapshot build task failed: {e}")))?
+}
+
 // ─── Manifest handling ───────────────────────────────────────
 
 /// Compute a deterministic snapshot identity from artifact hashes.
@@ -354,6 +362,19 @@ pub(crate) fn verify_artifact(
     Ok(())
 }
 
+pub(crate) async fn verify_artifact_offloaded(
+    bytes: Vec<u8>,
+    artifact_name: &'static str,
+    meta: ArtifactMeta,
+) -> Result<Vec<u8>, AppError> {
+    tokio::task::spawn_blocking(move || {
+        verify_artifact(&bytes, artifact_name, &meta)?;
+        Ok(bytes)
+    })
+    .await
+    .map_err(|e| AppError::Message(format!("Sync artifact verify task failed: {e}")))?
+}
+
 // ─── Snapshot application ────────────────────────────────────
 
 fn require_managed_skill_storage_for_restore(
@@ -414,6 +435,16 @@ pub(crate) fn apply_snapshot(
     }
 
     Ok(())
+}
+
+pub(crate) async fn apply_snapshot_offloaded(
+    db: std::sync::Arc<crate::database::Database>,
+    db_sql: Vec<u8>,
+    skills_zip: Vec<u8>,
+) -> Result<(), AppError> {
+    tokio::task::spawn_blocking(move || apply_snapshot(&db, &db_sql, &skills_zip))
+        .await
+        .map_err(|e| AppError::Message(format!("Sync snapshot apply task failed: {e}")))?
 }
 
 // ─── Utilities ───────────────────────────────────────────────
@@ -778,5 +809,51 @@ mod tests {
             size: data.len() as u64,
         };
         assert!(verify_artifact(data, "test.bin", &meta).is_ok());
+    }
+
+    #[test]
+    fn offloaded_snapshot_and_verify_do_not_block_async_worker() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("build current_thread runtime");
+
+        rt.block_on(async {
+            let payload = vec![0xABu8; 4 * 1024 * 1024];
+            let meta = ArtifactMeta {
+                sha256: sha256_hex(&payload),
+                size: payload.len() as u64,
+            };
+
+            let ticks = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let ticks_clone = std::sync::Arc::clone(&ticks);
+            let timer = tokio::spawn(async move {
+                let mut interval = tokio::time::interval(std::time::Duration::from_millis(2));
+                for _ in 0..20 {
+                    interval.tick().await;
+                    ticks_clone.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
+            });
+
+            let verified = verify_artifact_offloaded(payload, REMOTE_DB_SQL, meta)
+                .await
+                .expect("offloaded verify should succeed");
+            assert_eq!(verified.len(), 4 * 1024 * 1024);
+
+            let db = std::sync::Arc::new(
+                crate::database::Database::memory().expect("in-memory database"),
+            );
+            let snapshot = build_local_snapshot_offloaded(db)
+                .await
+                .expect("offloaded snapshot build should succeed");
+            assert!(!snapshot.db_sql.is_empty());
+            assert!(!snapshot.manifest_bytes.is_empty());
+
+            timer.await.expect("timer task should complete");
+            assert!(
+                ticks.load(std::sync::atomic::Ordering::SeqCst) >= 20,
+                "async timer ticks must progress on 1-worker runtime during offloaded sync work"
+            );
+        });
     }
 }

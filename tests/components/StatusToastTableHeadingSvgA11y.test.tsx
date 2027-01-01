@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 
 vi.mock("@/lib/updater", () => ({
   APP_UPDATES_ENABLED: true,
@@ -74,7 +74,7 @@ describe("Shared status region, persistent toasts, named tables, heading hierarc
     expect(screen.getByRole("status")).toBeInTheDocument();
   });
 
-  it("scopes SVG IDs uniquely across multiple ProviderIcon instances", () => {
+  it("scopes SVG IDs uniquely across multiple ProviderIcon instances", async () => {
     const scoped = scopeSvgIds(
       '<svg><defs><linearGradient id="g1" /><clipPath id="c1" /></defs><g clip-path="url(#c1)" fill="url(#g1)"><use href="#g1" xlink:href="#c1" /></g></svg>',
       "pi-test",
@@ -94,11 +94,13 @@ describe("Shared status region, persistent toasts, named tables, heading hierarc
       </div>,
     );
 
-    const ids = Array.from(container.querySelectorAll("[id]")).map((el) =>
-      el.getAttribute("id"),
-    );
-    expect(ids.length).toBeGreaterThan(0);
-    expect(new Set(ids).size).toBe(ids.length);
+    await waitFor(() => {
+      const ids = Array.from(container.querySelectorAll("[id]")).map((el) =>
+        el.getAttribute("id"),
+      );
+      expect(ids.length).toBeGreaterThan(0);
+      expect(new Set(ids).size).toBe(ids.length);
+    });
   });
 
   it("enforces 0 hardcoded numeric toast duration overrides across src/", () => {

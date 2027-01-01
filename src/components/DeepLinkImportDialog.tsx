@@ -1,6 +1,7 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { DeepLinkImportRequest, deeplinkApi } from "@/lib/api/deeplink";
+import type { IncomingDeepLinkRequest } from "./DeepLinkListener";
 import { parseDeepLinkConfigPreview } from "@/utils/deepLinkConfigPreview";
 import {
   Dialog,
@@ -33,7 +34,20 @@ interface DeeplinkError {
   error: string;
 }
 
-export function DeepLinkImportDialog() {
+export interface DeepLinkImportDialogProps {
+  /**
+   * When mounted lazily by `DeepLinkListener`, the parent owns the Tauri event
+   * listeners and forwards incoming payloads through `incomingRequest`.
+   * Defaults to `true` so direct mounts (including tests) keep listening.
+   */
+  listenEvents?: boolean;
+  incomingRequest?: IncomingDeepLinkRequest | null;
+}
+
+export function DeepLinkImportDialog({
+  listenEvents = true,
+  incomingRequest = null,
+}: DeepLinkImportDialogProps = {}) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [request, setRequest] = useState<DeepLinkImportRequest | null>(null);
@@ -61,36 +75,51 @@ export function DeepLinkImportDialog() {
     );
   };
 
+  const processImportPayload = useCallback(
+    async (payload: DeepLinkImportRequest) => {
+      // Activation is always a separate decision in this dialog.
+      setActivatePromptAfterImport(false);
+      setActivateProvider(false);
+
+      // If config is present, merge it to get the complete configuration
+      if (payload.config || payload.configUrl) {
+        try {
+          const mergedRequest = await deeplinkApi.mergeDeeplinkConfig(payload);
+          setRequest(mergedRequest);
+        } catch (error) {
+          console.error("Failed to merge config:", error);
+          toast.error(t("deeplink.configMergeError"), {
+            description: error instanceof Error ? error.message : String(error),
+          });
+          // Fall back to original request
+          setRequest(payload);
+        }
+      } else {
+        setRequest(payload);
+      }
+
+      setIsOpen(true);
+    },
+    [t],
+  );
+
   useEffect(() => {
+    if (!incomingRequest) {
+      return;
+    }
+    void processImportPayload(incomingRequest.payload);
+  }, [incomingRequest, processImportPayload]);
+
+  useEffect(() => {
+    if (!listenEvents) {
+      return;
+    }
+
     // Listen for deep link import events
     const unlistenImport = listen<DeepLinkImportRequest>(
       "deeplink-import",
       async (event) => {
-        // Activation is always a separate decision in this dialog.
-        setActivatePromptAfterImport(false);
-        setActivateProvider(false);
-
-        // If config is present, merge it to get the complete configuration
-        if (event.payload.config || event.payload.configUrl) {
-          try {
-            const mergedRequest = await deeplinkApi.mergeDeeplinkConfig(
-              event.payload,
-            );
-            setRequest(mergedRequest);
-          } catch (error) {
-            console.error("Failed to merge config:", error);
-            toast.error(t("deeplink.configMergeError"), {
-              description:
-                error instanceof Error ? error.message : String(error),
-            });
-            // Fall back to original request
-            setRequest(event.payload);
-          }
-        } else {
-          setRequest(event.payload);
-        }
-
-        setIsOpen(true);
+        await processImportPayload(event.payload);
       },
     );
 
@@ -106,7 +135,7 @@ export function DeepLinkImportDialog() {
       unlistenImport.then((fn) => fn());
       unlistenError.then((fn) => fn());
     };
-  }, [t]);
+  }, [listenEvents, processImportPayload, t]);
 
   const handleImport = async () => {
     if (!request) return;

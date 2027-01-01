@@ -752,6 +752,47 @@ impl Database {
         }
     }
 
+    /// 批量获取指定应用下所有已持久化的 Provider 健康状态（单次 SQLite SELECT）
+    pub async fn get_app_provider_health(
+        &self,
+        app_type: &str,
+    ) -> Result<Vec<ProviderHealth>, AppError> {
+        let app_type_owned = app_type.to_string();
+
+        self.spawn_read(move |conn| {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT provider_id, app_type, is_healthy, consecutive_failures,
+                            last_success_at, last_failure_at, last_error, updated_at
+                     FROM provider_health
+                     WHERE app_type = ?1",
+                )
+                .map_err(|e| AppError::Database(e.to_string()))?;
+
+            let rows = stmt
+                .query_map(rusqlite::params![app_type_owned], |row| {
+                    Ok(ProviderHealth {
+                        provider_id: row.get(0)?,
+                        app_type: row.get(1)?,
+                        is_healthy: row.get::<_, i64>(2)? != 0,
+                        consecutive_failures: row.get::<_, i64>(3)? as u32,
+                        last_success_at: row.get(4)?,
+                        last_failure_at: row.get(5)?,
+                        last_error: row.get(6)?,
+                        updated_at: row.get(7)?,
+                    })
+                })
+                .map_err(|e| AppError::Database(e.to_string()))?;
+
+            let mut results = Vec::new();
+            for row in rows {
+                results.push(row.map_err(|e| AppError::Database(e.to_string()))?);
+            }
+            Ok(results)
+        })
+        .await
+    }
+
     /// 更新Provider健康状态
     ///
     /// 使用默认阈值（5）判断是否健康，建议使用 `update_provider_health_with_threshold` 传入配置的阈值
@@ -1207,6 +1248,66 @@ mod tests {
             .await?;
         let persisted = db.get_provider_health("missing-provider", "claude").await?;
         assert_ne!(persisted.updated_at, "1970-01-01T00:00:00Z");
+
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_get_app_provider_health_returns_all_rows_for_single_app() -> Result<(), AppError>
+    {
+        let db = Database::memory()?;
+
+        for (id, app) in [
+            ("claude-1", "claude"),
+            ("claude-2", "claude"),
+            ("codex-1", "codex"),
+        ] {
+            let provider = crate::provider::Provider::with_id(
+                id.to_string(),
+                format!("Provider {id}"),
+                serde_json::json!({}),
+                None,
+            );
+            db.save_provider(app, &provider)?;
+        }
+
+        db.update_provider_health("claude-1", "claude", true, None)
+            .await?;
+        db.update_provider_health_with_threshold(
+            "claude-2",
+            "claude",
+            false,
+            Some("upstream 502".to_string()),
+            1,
+        )
+        .await?;
+        db.update_provider_health("codex-1", "codex", true, None)
+            .await?;
+
+        let claude_health = db.get_app_provider_health("claude").await?;
+        assert_eq!(claude_health.len(), 2);
+
+        let p1 = claude_health
+            .iter()
+            .find(|h| h.provider_id == "claude-1")
+            .expect("claude-1 health row should be returned");
+        assert!(p1.is_healthy);
+        assert_eq!(p1.consecutive_failures, 0);
+
+        let p2 = claude_health
+            .iter()
+            .find(|h| h.provider_id == "claude-2")
+            .expect("claude-2 health row should be returned");
+        assert!(!p2.is_healthy);
+        assert_eq!(p2.consecutive_failures, 1);
+        assert_eq!(p2.last_error.as_deref(), Some("upstream 502"));
+
+        let codex_health = db.get_app_provider_health("codex").await?;
+        assert_eq!(codex_health.len(), 1);
+        assert_eq!(codex_health[0].provider_id, "codex-1");
+
+        let gemini_health = db.get_app_provider_health("gemini").await?;
+        assert!(gemini_health.is_empty());
 
         Ok(())
     }

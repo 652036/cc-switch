@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ProviderForm,
   type ProviderFormValues,
@@ -191,6 +191,10 @@ function renderClaudeCodexForm(onSubmit: (values: ProviderFormValues) => void) {
 }
 
 describe("ProviderForm Codex Official managed account", () => {
+  beforeAll(async () => {
+    await import("@/components/providers/forms/CodexFormFields");
+  }, 15000);
+
   beforeEach(() => {
     authState.codexReauthRequired = false;
     toastMocks.error.mockReset();
@@ -200,9 +204,19 @@ describe("ProviderForm Codex Official managed account", () => {
     const onSubmit = vi.fn();
     renderCodexForm(onSubmit);
 
-    fireEvent.click(screen.getByRole("button", { name: /OpenAI Official/ }));
     fireEvent.click(
-      await screen.findByRole("button", { name: "select-managed-account" }),
+      await screen.findByRole(
+        "button",
+        { name: /OpenAI Official/ },
+        { timeout: 5000 },
+      ),
+    );
+    fireEvent.click(
+      await screen.findByRole(
+        "button",
+        { name: "select-managed-account" },
+        { timeout: 5000 },
+      ),
     );
     fireEvent.click(screen.getByRole("button", { name: "save-provider" }));
 
@@ -233,9 +247,19 @@ describe("ProviderForm Codex Official managed account", () => {
     const onSubmit = vi.fn();
     renderCodexForm(onSubmit);
 
-    fireEvent.click(screen.getByRole("button", { name: /OpenAI Official/ }));
+    fireEvent.click(
+      await screen.findByRole(
+        "button",
+        { name: /OpenAI Official/ },
+        { timeout: 5000 },
+      ),
+    );
     expect(
-      await screen.findByRole("button", { name: "select-native-login" }),
+      await screen.findByRole(
+        "button",
+        { name: "select-native-login" },
+        { timeout: 5000 },
+      ),
     ).toBeInTheDocument();
     expect(screen.getByTestId("allow-unbound-selection")).toHaveTextContent(
       "true",
@@ -257,9 +281,19 @@ describe("ProviderForm Codex Official managed account", () => {
     const onSubmit = vi.fn();
     renderCodexForm(onSubmit);
 
-    fireEvent.click(screen.getByRole("button", { name: /OpenAI Official/ }));
     fireEvent.click(
-      await screen.findByRole("button", { name: "select-managed-account" }),
+      await screen.findByRole(
+        "button",
+        { name: /OpenAI Official/ },
+        { timeout: 5000 },
+      ),
+    );
+    fireEvent.click(
+      await screen.findByRole(
+        "button",
+        { name: "select-managed-account" },
+        { timeout: 5000 },
+      ),
     );
     fireEvent.click(
       screen.getByRole("button", { name: "invalidate-selected-account" }),
@@ -301,7 +335,11 @@ describe("ProviderForm Codex Official managed account", () => {
     );
 
     expect(
-      screen.getByRole("button", { name: "select-managed-account" }),
+      await screen.findByRole(
+        "button",
+        { name: "select-managed-account" },
+        { timeout: 5000 },
+      ),
     ).toBeEnabled();
     expect(
       screen.getByRole("button", { name: "select-native-login" }),
@@ -430,7 +468,11 @@ describe("ProviderForm Codex Official managed account", () => {
     );
 
     expect(
-      screen.getByRole("button", { name: "select-native-login" }),
+      await screen.findByRole(
+        "button",
+        { name: "select-native-login" },
+        { timeout: 5000 },
+      ),
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "save-provider" }));
@@ -490,9 +532,19 @@ describe("ProviderForm Codex Official managed account", () => {
     const onSubmit = vi.fn();
     renderCodexForm(onSubmit);
 
-    fireEvent.click(screen.getByRole("button", { name: /OpenAI Official/ }));
     fireEvent.click(
-      await screen.findByRole("button", { name: "select-managed-account" }),
+      await screen.findByRole(
+        "button",
+        { name: /OpenAI Official/ },
+        { timeout: 5000 },
+      ),
+    );
+    fireEvent.click(
+      await screen.findByRole(
+        "button",
+        { name: "select-managed-account" },
+        { timeout: 5000 },
+      ),
     );
     fireEvent.click(screen.getByRole("button", { name: "save-provider" }));
 

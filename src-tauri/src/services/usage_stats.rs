@@ -8,7 +8,7 @@ use crate::proxy::usage::calculator::ModelPricing;
 use crate::services::sql_helpers::{
     fresh_input_sql, INPUT_TOKEN_SEMANTICS_FRESH, INPUT_TOKEN_SEMANTICS_TOTAL,
 };
-use chrono::{Local, NaiveDate, TimeZone, Timelike};
+use chrono::{Datelike, Local, NaiveDate, TimeZone, Timelike};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -290,6 +290,25 @@ fn dedup_app_type_match_sql(left: &str, right: &str) -> String {
 /// [`dedup_app_type_match_sql`]，额度检查（`check_provider_limits`）仍保留原始精确比较。
 fn folded_app_type_sql(column: &str) -> String {
     format!("CASE WHEN {column} = 'claude-desktop' THEN 'claude' ELSE {column} END")
+}
+
+/// SARGable filter predicate equivalent to `folded_app_type_sql(column) = app_type`.
+/// Preserves index seeks on `(app_type, created_at DESC)` while still folding
+/// `claude-desktop` into `claude` and returning zero rows for direct `claude-desktop` filters.
+fn push_folded_app_type_filter(
+    conditions: &mut Vec<String>,
+    params: &mut Vec<Box<dyn rusqlite::ToSql>>,
+    column: &str,
+    app_type: &str,
+) {
+    if app_type == "claude" {
+        conditions.push(format!("{column} IN ('claude', 'claude-desktop')"));
+    } else if app_type == "claude-desktop" {
+        conditions.push("1 = 0".to_string());
+    } else {
+        conditions.push(format!("{column} = ?"));
+        params.push(Box::new(app_type.to_string()));
+    }
 }
 
 /// SQL 片段：把日志/汇总行 LEFT JOIN 到 providers 表以取得供应商名称。
@@ -649,6 +668,63 @@ fn local_day_start_rfc3339(day: NaiveDate) -> String {
     local_midnight.to_rfc3339()
 }
 
+fn local_day_start_timestamp(day: NaiveDate) -> i64 {
+    if let Some(naive) = day.and_hms_opt(0, 0, 0) {
+        match Local.from_local_datetime(&naive) {
+            chrono::LocalResult::Single(dt) => return dt.timestamp(),
+            chrono::LocalResult::Ambiguous(earliest, _) => return earliest.timestamp(),
+            chrono::LocalResult::None => {
+                // Handle spring-forward DST midnight gap by advancing to the first valid local minute.
+                for minute in 1..=180u32 {
+                    if let Some(candidate) = day.and_hms_opt(minute / 60, minute % 60, 0) {
+                        match Local.from_local_datetime(&candidate) {
+                            chrono::LocalResult::Single(dt) => return dt.timestamp(),
+                            chrono::LocalResult::Ambiguous(earliest, _) => {
+                                return earliest.timestamp()
+                            }
+                            chrono::LocalResult::None => continue,
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Local::now().timestamp()
+}
+
+struct ProviderLimitBounds {
+    day_start_ts: i64,
+    day_end_ts: i64,
+    month_start_ts: i64,
+    month_end_ts: i64,
+    today_date: String,
+    month_start_date: String,
+    next_month_start_date: String,
+}
+
+impl ProviderLimitBounds {
+    fn for_local_time(now: chrono::DateTime<Local>) -> Self {
+        let today = now.date_naive();
+        let tomorrow = today.succ_opt().unwrap_or(today);
+        let month_start = NaiveDate::from_ymd_opt(today.year(), today.month(), 1).unwrap_or(today);
+        let next_month_start = if today.month() == 12 {
+            NaiveDate::from_ymd_opt(today.year() + 1, 1, 1).unwrap_or(tomorrow)
+        } else {
+            NaiveDate::from_ymd_opt(today.year(), today.month() + 1, 1).unwrap_or(tomorrow)
+        };
+
+        Self {
+            day_start_ts: local_day_start_timestamp(today),
+            day_end_ts: local_day_start_timestamp(tomorrow),
+            month_start_ts: local_day_start_timestamp(month_start),
+            month_end_ts: local_day_start_timestamp(next_month_start),
+            today_date: today.format("%Y-%m-%d").to_string(),
+            month_start_date: month_start.format("%Y-%m-%d").to_string(),
+            next_month_start_date: next_month_start.format("%Y-%m-%d").to_string(),
+        }
+    }
+}
+
 impl Database {
     /// 获取使用量汇总
     pub fn get_usage_summary(
@@ -692,8 +768,7 @@ impl Database {
             params_vec.push(Box::new(end));
         }
         if let Some(at) = app_type {
-            conditions.push(format!("{} = ?", folded_app_type_sql("l.app_type")));
-            params_vec.push(Box::new(at.to_string()));
+            push_folded_app_type_filter(&mut conditions, &mut params_vec, "l.app_type", at);
         }
         push_provider_model_filters(
             &mut conditions,
@@ -727,8 +802,12 @@ impl Database {
             &rollup_bounds,
         );
         if let Some(at) = app_type {
-            rollup_conditions.push(format!("{} = ?", folded_app_type_sql("r.app_type")));
-            rollup_params.push(Box::new(at.to_string()));
+            push_folded_app_type_filter(
+                &mut rollup_conditions,
+                &mut rollup_params,
+                "r.app_type",
+                at,
+            );
         }
         push_provider_model_filters(
             &mut rollup_conditions,
@@ -1054,8 +1133,12 @@ impl Database {
             let mut extra_conditions: Vec<String> = Vec::new();
             let mut extra_params: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
             if let Some(at) = app_type {
-                extra_conditions.push(format!("{} = ?", folded_app_type_sql("l.app_type")));
-                extra_params.push(Box::new(at.to_string()));
+                push_folded_app_type_filter(
+                    &mut extra_conditions,
+                    &mut extra_params,
+                    "l.app_type",
+                    at,
+                );
             }
             push_provider_model_filters(
                 &mut extra_conditions,
@@ -1167,8 +1250,7 @@ impl Database {
         let mut extra_conditions: Vec<String> = Vec::new();
         let mut extra_params: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
         if let Some(at) = app_type {
-            extra_conditions.push(format!("{} = ?", folded_app_type_sql("l.app_type")));
-            extra_params.push(Box::new(at.to_string()));
+            push_folded_app_type_filter(&mut extra_conditions, &mut extra_params, "l.app_type", at);
         }
         push_provider_model_filters(
             &mut extra_conditions,
@@ -1250,8 +1332,12 @@ impl Database {
             &rollup_bounds,
         );
         if let Some(at) = app_type {
-            rollup_conditions.push(format!("{} = ?", folded_app_type_sql("r.app_type")));
-            rollup_params.push(Box::new(at.to_string()));
+            push_folded_app_type_filter(
+                &mut rollup_conditions,
+                &mut rollup_params,
+                "r.app_type",
+                at,
+            );
         }
         push_provider_model_filters(
             &mut rollup_conditions,
@@ -1400,8 +1486,12 @@ impl Database {
             detail_params.push(Box::new(end));
         }
         if let Some(at) = app_type {
-            detail_conditions.push(format!("{} = ?", folded_app_type_sql("l.app_type")));
-            detail_params.push(Box::new(at.to_string()));
+            push_folded_app_type_filter(
+                &mut detail_conditions,
+                &mut detail_params,
+                "l.app_type",
+                at,
+            );
         }
         push_provider_model_filters(
             &mut detail_conditions,
@@ -1427,8 +1517,12 @@ impl Database {
             &rollup_bounds,
         );
         if let Some(at) = app_type {
-            rollup_conditions.push(format!("{} = ?", folded_app_type_sql("r.app_type")));
-            rollup_params.push(Box::new(at.to_string()));
+            push_folded_app_type_filter(
+                &mut rollup_conditions,
+                &mut rollup_params,
+                "r.app_type",
+                at,
+            );
         }
         push_provider_model_filters(
             &mut rollup_conditions,
@@ -1562,8 +1656,12 @@ impl Database {
             detail_params.push(Box::new(end));
         }
         if let Some(at) = app_type {
-            detail_conditions.push(format!("{} = ?", folded_app_type_sql("l.app_type")));
-            detail_params.push(Box::new(at.to_string()));
+            push_folded_app_type_filter(
+                &mut detail_conditions,
+                &mut detail_params,
+                "l.app_type",
+                at,
+            );
         }
         push_provider_model_filters(
             &mut detail_conditions,
@@ -1594,8 +1692,12 @@ impl Database {
             &rollup_bounds,
         );
         if let Some(at) = app_type {
-            rollup_conditions.push(format!("{} = ?", folded_app_type_sql("r.app_type")));
-            rollup_params.push(Box::new(at.to_string()));
+            push_folded_app_type_filter(
+                &mut rollup_conditions,
+                &mut rollup_params,
+                "r.app_type",
+                at,
+            );
         }
         push_provider_model_filters(
             &mut rollup_conditions,
@@ -1694,104 +1796,126 @@ impl Database {
         page: u32,
         page_size: u32,
     ) -> Result<PaginatedLogs, AppError> {
-        let conn = lock_conn!(self.conn);
+        let (total, mut logs) = self.with_read_snapshot(|conn| {
+            let mut conditions = vec![effective_usage_log_filter("l")];
+            let mut params: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
 
-        let mut conditions = vec![effective_usage_log_filter("l")];
-        let mut params: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
-
-        if let Some(ref app_type) = filters.app_type {
-            // 仅过滤口径折叠 claude-desktop→claude；行投影仍返回原始 app_type，
-            // 详情面板据此展示真实入口（路由接管账单审计需要）。
-            conditions.push(format!("{} = ?", folded_app_type_sql("l.app_type")));
-            params.push(Box::new(app_type.clone()));
-        }
-        // 与 Dashboard 顶部下拉筛选同口径：Provider 按展示名精确匹配（会话占位
-        // 行如 "Claude (Session)" 也能命中），模型按有效计价模型匹配。
-        push_provider_model_filters(
-            &mut conditions,
-            &mut params,
-            "l",
-            "p",
-            filters.provider_name.as_deref(),
-            filters.model.as_deref(),
-        );
-        for (column, value) in [
-            ("l.service_tier", &filters.service_tier),
-            ("l.reasoning_effort", &filters.reasoning_effort),
-        ] {
-            if let Some(value) = value {
-                if value == "unknown" {
-                    conditions.push(format!("{column} IS NULL"));
-                } else if column == "l.service_tier" && value == "fast" {
-                    conditions.push("(l.service_tier = 'fast' OR (l.service_tier = 'priority' AND l.model NOT LIKE 'claude-%'))".to_string());
-                } else {
-                    conditions.push(format!("{column} = ?"));
-                    params.push(Box::new(value.clone()));
+            if let Some(ref app_type) = filters.app_type {
+                // 仅过滤口径折叠 claude-desktop→claude；行投影仍返回原始 app_type，
+                // 详情面板据此展示真实入口（路由接管账单审计需要）。
+                push_folded_app_type_filter(&mut conditions, &mut params, "l.app_type", app_type);
+            }
+            // 与 Dashboard 顶部下拉筛选同口径：Provider 按展示名精确匹配（会话占位
+            // 行如 "Claude (Session)" 也能命中），模型按有效计价模型匹配。
+            push_provider_model_filters(
+                &mut conditions,
+                &mut params,
+                "l",
+                "p",
+                filters.provider_name.as_deref(),
+                filters.model.as_deref(),
+            );
+            for (column, value) in [
+                ("l.service_tier", &filters.service_tier),
+                ("l.reasoning_effort", &filters.reasoning_effort),
+            ] {
+                if let Some(value) = value {
+                    if value == "unknown" {
+                        conditions.push(format!("{column} IS NULL"));
+                    } else if column == "l.service_tier" && value == "fast" {
+                        conditions.push("(l.service_tier = 'fast' OR (l.service_tier = 'priority' AND l.model NOT LIKE 'claude-%'))".to_string());
+                    } else {
+                        conditions.push(format!("{column} = ?"));
+                        params.push(Box::new(value.clone()));
+                    }
                 }
             }
-        }
-        if let Some(status) = filters.status_code {
-            conditions.push("l.status_code = ?".to_string());
-            params.push(Box::new(status as i64));
-        }
-        if let Some(start) = filters.start_date {
-            conditions.push("l.created_at >= ?".to_string());
-            params.push(Box::new(start));
-        }
-        if let Some(end) = filters.end_date {
-            conditions.push("l.created_at <= ?".to_string());
-            params.push(Box::new(end));
-        }
+            if let Some(status) = filters.status_code {
+                conditions.push("l.status_code = ?".to_string());
+                params.push(Box::new(status as i64));
+            }
+            if let Some(start) = filters.start_date {
+                conditions.push("l.created_at >= ?".to_string());
+                params.push(Box::new(start));
+            }
+            if let Some(end) = filters.end_date {
+                conditions.push("l.created_at <= ?".to_string());
+                params.push(Box::new(end));
+            }
 
-        let where_clause = if conditions.is_empty() {
-            String::new()
-        } else {
-            format!("WHERE {}", conditions.join(" AND "))
-        };
+            let where_clause = if conditions.is_empty() {
+                String::new()
+            } else {
+                format!("WHERE {}", conditions.join(" AND "))
+            };
 
-        // 获取总数
-        let count_sql = format!(
-            "SELECT COUNT(*) FROM proxy_request_logs l
-             LEFT JOIN providers p ON l.provider_id = p.id AND l.app_type = p.app_type
-             {where_clause}"
-        );
-        let count_params: Vec<&dyn rusqlite::ToSql> = params.iter().map(|p| p.as_ref()).collect();
-        let total: u32 = conn.query_row(&count_sql, count_params.as_slice(), |row| {
-            row.get::<_, i64>(0).map(|v| v as u32)
+            let count_join = if filters.provider_name.is_some() {
+                providers_join("l", "p")
+            } else {
+                String::new()
+            };
+
+            // 获取总数
+            let count_sql = format!(
+                "SELECT COUNT(*) FROM proxy_request_logs l
+                 {count_join}
+                 {where_clause}"
+            );
+            let count_params: Vec<&dyn rusqlite::ToSql> =
+                params.iter().map(|p| p.as_ref()).collect();
+            let total: u32 = conn.query_row(&count_sql, count_params.as_slice(), |row| {
+                row.get::<_, i64>(0).map(|v| v as u32)
+            })?;
+
+            // 获取数据
+            let offset = page * page_size;
+            params.push(Box::new(page_size as i64));
+            params.push(Box::new(offset as i64));
+
+            let logs_pname = provider_name_coalesce("l", "p");
+            let sql = format!(
+                "SELECT l.request_id, l.provider_id, {logs_pname} as provider_name, l.app_type, l.model,
+                        l.request_model, l.cost_multiplier,
+                        l.input_tokens, l.output_tokens, l.cache_read_tokens, l.cache_creation_tokens,
+                        l.input_cost_usd, l.output_cost_usd, l.cache_read_cost_usd, l.cache_creation_cost_usd, l.total_cost_usd,
+                        l.is_streaming, l.latency_ms, l.first_token_ms, l.duration_ms,
+                        l.status_code, l.error_message, l.created_at, l.data_source, l.pricing_model,
+                        l.input_token_semantics, l.service_tier, l.service_tier_source, l.reasoning_effort
+                 FROM proxy_request_logs l
+                 LEFT JOIN providers p ON l.provider_id = p.id AND l.app_type = p.app_type
+                 {where_clause}
+                 ORDER BY l.created_at DESC
+                 LIMIT ? OFFSET ?"
+            );
+
+            let mut stmt = conn.prepare(&sql)?;
+            let params_refs: Vec<&dyn rusqlite::ToSql> =
+                params.iter().map(|p| p.as_ref()).collect();
+            let rows = stmt.query_map(params_refs.as_slice(), row_to_request_log_detail)?;
+
+            let mut logs = Vec::new();
+            for row in rows {
+                logs.push(row?);
+            }
+
+            Ok((total, logs))
         })?;
 
-        // 获取数据
-        let offset = page * page_size;
-        params.push(Box::new(page_size as i64));
-        params.push(Box::new(offset as i64));
-
-        let logs_pname = provider_name_coalesce("l", "p");
-        let sql = format!(
-            "SELECT l.request_id, l.provider_id, {logs_pname} as provider_name, l.app_type, l.model,
-                    l.request_model, l.cost_multiplier,
-                    l.input_tokens, l.output_tokens, l.cache_read_tokens, l.cache_creation_tokens,
-                    l.input_cost_usd, l.output_cost_usd, l.cache_read_cost_usd, l.cache_creation_cost_usd, l.total_cost_usd,
-                    l.is_streaming, l.latency_ms, l.first_token_ms, l.duration_ms,
-                    l.status_code, l.error_message, l.created_at, l.data_source, l.pricing_model,
-                    l.input_token_semantics, l.service_tier, l.service_tier_source, l.reasoning_effort
-             FROM proxy_request_logs l
-             LEFT JOIN providers p ON l.provider_id = p.id AND l.app_type = p.app_type
-             {where_clause}
-             ORDER BY l.created_at DESC
-             LIMIT ? OFFSET ?"
-        );
-
-        let mut stmt = conn.prepare(&sql)?;
-        let params_refs: Vec<&dyn rusqlite::ToSql> = params.iter().map(|p| p.as_ref()).collect();
-        let rows = stmt.query_map(params_refs.as_slice(), row_to_request_log_detail)?;
-
-        let mut logs = Vec::new();
-        let mut pricing_cache = HashMap::new();
-
-        for row in rows {
-            let mut log = row?;
-            Self::maybe_backfill_log_costs(&conn, &mut log, &mut pricing_cache)?;
-            logs.push(log);
+        if logs.iter().any(Self::log_needs_cost_backfill) {
+            self.with_write_conn(|conn| {
+                let tx = conn
+                    .unchecked_transaction()
+                    .map_err(|e| AppError::Database(format!("启动日志成本回填事务失败: {e}")))?;
+                let mut pricing_cache = HashMap::new();
+                for log in &mut logs {
+                    if Self::log_needs_cost_backfill(log) {
+                        Self::maybe_backfill_log_costs(&tx, log, &mut pricing_cache)?;
+                    }
+                }
+                tx.commit()
+                    .map_err(|e| AppError::Database(format!("提交日志成本回填事务失败: {e}")))?;
+                Ok(())
+            })?;
         }
 
         Ok(PaginatedLogs {
@@ -1807,32 +1931,40 @@ impl Database {
         &self,
         request_id: &str,
     ) -> Result<Option<RequestLogDetail>, AppError> {
-        let conn = lock_conn!(self.conn);
+        let mut detail = self.with_read_conn(|conn| {
+            let detail_pname = provider_name_coalesce("l", "p");
+            let detail_sql = format!(
+                "SELECT l.request_id, l.provider_id, {detail_pname} as provider_name, l.app_type, l.model,
+                        l.request_model, l.cost_multiplier,
+                        input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens,
+                        input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_creation_cost_usd, total_cost_usd,
+                        is_streaming, latency_ms, first_token_ms, duration_ms,
+                        status_code, error_message, l.created_at, l.data_source, l.pricing_model,
+                        l.input_token_semantics, l.service_tier, l.service_tier_source, l.reasoning_effort
+                 FROM proxy_request_logs l
+                 LEFT JOIN providers p ON l.provider_id = p.id AND l.app_type = p.app_type
+                 WHERE l.request_id = ?"
+            );
+            let result = conn.query_row(&detail_sql, [request_id], row_to_request_log_detail);
 
-        let detail_pname = provider_name_coalesce("l", "p");
-        let detail_sql = format!(
-            "SELECT l.request_id, l.provider_id, {detail_pname} as provider_name, l.app_type, l.model,
-                    l.request_model, l.cost_multiplier,
-                    input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens,
-                    input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_creation_cost_usd, total_cost_usd,
-                    is_streaming, latency_ms, first_token_ms, duration_ms,
-                    status_code, error_message, l.created_at, l.data_source, l.pricing_model,
-                    l.input_token_semantics, l.service_tier, l.service_tier_source, l.reasoning_effort
-             FROM proxy_request_logs l
-             LEFT JOIN providers p ON l.provider_id = p.id AND l.app_type = p.app_type
-             WHERE l.request_id = ?"
-        );
-        let result = conn.query_row(&detail_sql, [request_id], row_to_request_log_detail);
-
-        match result {
-            Ok(mut detail) => {
-                let mut pricing_cache = HashMap::new();
-                Self::maybe_backfill_log_costs(&conn, &mut detail, &mut pricing_cache)?;
-                Ok(Some(detail))
+            match result {
+                Ok(detail) => Ok(Some(detail)),
+                Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+                Err(e) => Err(AppError::Database(e.to_string())),
             }
-            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
-            Err(e) => Err(AppError::Database(e.to_string())),
+        })?;
+
+        if let Some(ref mut log) = detail {
+            if Self::log_needs_cost_backfill(log) {
+                self.with_write_conn(|conn| {
+                    let mut pricing_cache = HashMap::new();
+                    Self::maybe_backfill_log_costs(conn, log, &mut pricing_cache)?;
+                    Ok(())
+                })?;
+            }
         }
+
+        Ok(detail)
     }
 
     /// 检查 Provider 使用限额
@@ -1876,43 +2008,47 @@ impl Database {
             })
             .unwrap_or((None, None));
 
-        // 计算今日使用量 (detail logs + rollup)
-        let daily_usage: f64 = conn
-            .query_row(
-                "SELECT COALESCE(SUM(cost), 0) FROM (
-                    SELECT CAST(total_cost_usd AS REAL) as cost
-                    FROM proxy_request_logs
-                    WHERE provider_id = ? AND app_type = ?
-                      AND date(datetime(created_at, 'unixepoch', 'localtime')) = date('now', 'localtime')
-                    UNION ALL
-                    SELECT CAST(total_cost_usd AS REAL)
-                    FROM usage_daily_rollups
-                    WHERE provider_id = ? AND app_type = ?
-                      AND date = date('now', 'localtime')
-                )",
-                params![provider_id, app_type, provider_id, app_type],
-                |row| row.get(0),
-            )
-            .unwrap_or(0.0);
+        let bounds = ProviderLimitBounds::for_local_time(Local::now());
 
-        // 计算本月使用量 (detail logs + rollup)
-        let monthly_usage: f64 = conn
+        // 单次范围查询同时计算今日与本月使用量 (detail logs + rollup)
+        let (daily_usage, monthly_usage): (f64, f64) = conn
             .query_row(
-                "SELECT COALESCE(SUM(cost), 0) FROM (
-                    SELECT CAST(total_cost_usd AS REAL) as cost
-                    FROM proxy_request_logs
-                    WHERE provider_id = ? AND app_type = ?
-                      AND strftime('%Y-%m', datetime(created_at, 'unixepoch', 'localtime')) = strftime('%Y-%m', 'now', 'localtime')
-                    UNION ALL
-                    SELECT CAST(total_cost_usd AS REAL)
-                    FROM usage_daily_rollups
-                    WHERE provider_id = ? AND app_type = ?
-                      AND strftime('%Y-%m', date) = strftime('%Y-%m', 'now', 'localtime')
-                )",
-                params![provider_id, app_type, provider_id, app_type],
-                |row| row.get(0),
+                "SELECT COALESCE(SUM(daily_cost), 0.0), COALESCE(SUM(monthly_cost), 0.0)
+                 FROM (
+                     SELECT
+                         CASE WHEN created_at >= ?3 AND created_at < ?4
+                             THEN CAST(total_cost_usd AS REAL)
+                             ELSE 0.0
+                         END AS daily_cost,
+                         CAST(total_cost_usd AS REAL) AS monthly_cost
+                     FROM proxy_request_logs
+                     WHERE provider_id = ?1 AND app_type = ?2
+                       AND created_at >= ?5 AND created_at < ?6
+                     UNION ALL
+                     SELECT
+                         CASE WHEN date = ?7
+                             THEN CAST(total_cost_usd AS REAL)
+                             ELSE 0.0
+                         END AS daily_cost,
+                         CAST(total_cost_usd AS REAL) AS monthly_cost
+                     FROM usage_daily_rollups
+                     WHERE provider_id = ?1 AND app_type = ?2
+                       AND date >= ?8 AND date < ?9
+                 )",
+                params![
+                    provider_id,
+                    app_type,
+                    bounds.day_start_ts,
+                    bounds.day_end_ts,
+                    bounds.month_start_ts,
+                    bounds.month_end_ts,
+                    bounds.today_date,
+                    bounds.month_start_date,
+                    bounds.next_month_start_date,
+                ],
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
-            .unwrap_or(0.0);
+            .unwrap_or((0.0, 0.0));
 
         let daily_exceeded = limit_daily
             .map(|limit| daily_usage >= limit)
@@ -2031,6 +2167,32 @@ impl Database {
         }
 
         Ok(updated)
+    }
+
+    /// Pure in-memory precondition check matching `maybe_backfill_log_costs`.
+    fn log_needs_cost_backfill(log: &RequestLogDetail) -> bool {
+        let existing_cost = rust_decimal::Decimal::from_str(&log.total_cost_usd)
+            .unwrap_or(rust_decimal::Decimal::ZERO);
+        let has_cost = existing_cost > rust_decimal::Decimal::ZERO;
+        let has_usage = log.input_tokens > 0
+            || log.output_tokens > 0
+            || log.cache_read_tokens > 0
+            || log.cache_creation_tokens > 0;
+        let components_only = has_cost
+            && log.data_source.as_deref() == Some("grok_session")
+            && log.app_type == "grokbuild"
+            && [
+                &log.input_cost_usd,
+                &log.output_cost_usd,
+                &log.cache_read_cost_usd,
+                &log.cache_creation_cost_usd,
+            ]
+            .iter()
+            .all(|value| {
+                rust_decimal::Decimal::from_str(value)
+                    .is_ok_and(|cost| cost == rust_decimal::Decimal::ZERO)
+            });
+        has_usage && (!has_cost || components_only)
     }
 
     /// 尝试为单条 log 回填成本字段。返回是否实际写入（true=已 UPDATE，false=跳过）。
@@ -4828,5 +4990,254 @@ mod tests {
         assert!(result.is_none(), "不应该匹配不存在的模型");
 
         Ok(())
+    }
+
+    #[test]
+    fn test_sargable_app_filter_and_count_join_query_plans() -> Result<(), AppError> {
+        let db = Database::memory()?;
+        db.with_read_conn(|conn| {
+            for app in ["codex", "claude"] {
+                let mut conditions = vec![effective_usage_log_filter("l")];
+                let mut params: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
+                push_folded_app_type_filter(&mut conditions, &mut params, "l.app_type", app);
+                let where_clause = format!("WHERE {}", conditions.join(" AND "));
+
+                let count_sql = format!(
+                    "EXPLAIN QUERY PLAN SELECT COUNT(*) FROM proxy_request_logs l {where_clause}"
+                );
+                let param_refs: Vec<&dyn rusqlite::ToSql> =
+                    params.iter().map(|p| p.as_ref()).collect();
+                let mut stmt = conn.prepare(&count_sql)?;
+                let details: Vec<String> = stmt
+                    .query_map(param_refs.as_slice(), |row| row.get::<_, String>(3))?
+                    .collect::<Result<_, _>>()?;
+                let joined = details.join("\n");
+                assert!(
+                    joined.contains("idx_request_logs_app_created_at"),
+                    "expected idx_request_logs_app_created_at for {app} count, got:\n{joined}"
+                );
+                assert!(
+                    !joined.contains("providers"),
+                    "expected no providers join in count query when provider_name is None, got:\n{joined}"
+                );
+
+                let page_sql = format!(
+                    "EXPLAIN QUERY PLAN SELECT l.request_id
+                     FROM proxy_request_logs l
+                     LEFT JOIN providers p ON l.provider_id = p.id AND l.app_type = p.app_type
+                     {where_clause}
+                     ORDER BY l.created_at DESC
+                     LIMIT 20 OFFSET 0"
+                );
+                let mut page_stmt = conn.prepare(&page_sql)?;
+                let page_details: Vec<String> = page_stmt
+                    .query_map(param_refs.as_slice(), |row| row.get::<_, String>(3))?
+                    .collect::<Result<_, _>>()?;
+                let page_joined = page_details.join("\n");
+                assert!(
+                    page_joined.contains("idx_request_logs_app_created_at"),
+                    "expected idx_request_logs_app_created_at for {app} page, got:\n{page_joined}"
+                );
+            }
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn test_wal_read_pool_does_not_block_on_write_mutex() -> Result<(), AppError> {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db_path = dir.path().join("wal_usage_reads.db");
+        let db = std::sync::Arc::new(Database::init_at_path(db_path)?);
+        let now = chrono::Utc::now().timestamp();
+
+        db.with_write_conn(|conn| {
+            conn.execute(
+                "INSERT INTO proxy_request_logs (
+                    request_id, provider_id, app_type, model,
+                    input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens,
+                    input_cost_usd, output_cost_usd, cache_read_cost_usd, cache_creation_cost_usd, total_cost_usd,
+                    latency_ms, status_code, created_at, data_source
+                 ) VALUES (?1, ?2, ?3, ?4, 100, 50, 0, 0, '0.001000', '0.002000', '0.000000', '0.000000', '0.003000', 10, 200, ?5, 'proxy')",
+                params!["req-wal-1", "p1", "claude", "claude-sonnet-4-5-20250929", now],
+            )?;
+            Ok(())
+        })?;
+
+        // Hold the write mutex on the current thread; WAL read pool queries on another thread must complete without waiting.
+        let _write_guard = lock_conn!(db.conn);
+        let db_clone = db.clone();
+        let handle = std::thread::spawn(move || -> Result<(), AppError> {
+            let logs = db_clone.get_request_logs(&LogFilters::default(), 0, 10)?;
+            assert_eq!(logs.total, 1);
+            assert_eq!(logs.data.len(), 1);
+
+            let detail = db_clone.get_request_detail("req-wal-1")?;
+            assert!(detail.is_some());
+
+            let breakdown = crate::services::session_usage::get_data_source_breakdown(&db_clone)?;
+            assert_eq!(breakdown.len(), 1);
+            Ok(())
+        });
+
+        handle.join().expect("reader thread should not panic")?;
+        Ok(())
+    }
+
+    #[test]
+    fn test_backfill_partial_index_used_for_fresh_and_v21_migrated_db() -> Result<(), AppError> {
+        let explain_backfill = |conn: &Connection| -> Result<String, AppError> {
+            let sql = "EXPLAIN QUERY PLAN
+                SELECT request_id
+                FROM proxy_request_logs
+                WHERE (CAST(total_cost_usd AS REAL) <= 0
+                       OR (data_source = 'grok_session' AND app_type = 'grokbuild'
+                           AND CAST(total_cost_usd AS REAL) > 0
+                           AND CAST(input_cost_usd AS REAL) = 0
+                           AND CAST(output_cost_usd AS REAL) = 0
+                           AND CAST(cache_read_cost_usd AS REAL) = 0
+                           AND CAST(cache_creation_cost_usd AS REAL) = 0))
+                  AND (input_tokens > 0 OR output_tokens > 0
+                       OR cache_read_tokens > 0 OR cache_creation_tokens > 0)";
+            let mut stmt = conn.prepare(sql)?;
+            let lines: Vec<String> = stmt
+                .query_map([], |row| row.get::<_, String>(3))?
+                .collect::<Result<_, _>>()?;
+            Ok(lines.join("\n"))
+        };
+
+        // 1. Fresh database
+        let fresh_db = Database::memory()?;
+        fresh_db.with_read_conn(|conn| {
+            let plan = explain_backfill(conn)?;
+            assert!(
+                plan.contains("USING INDEX idx_request_logs_cost_backfill_candidates")
+                    || plan
+                        .contains("USING COVERING INDEX idx_request_logs_cost_backfill_candidates"),
+                "expected partial backfill index on fresh DB, got:\n{plan}"
+            );
+            Ok(())
+        })?;
+
+        // 2. Migrated v21 -> v22 file-backed database
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db_path = dir.path().join("migrate_v21_v22.db");
+        {
+            let db = Database::init_at_path(db_path.clone())?;
+            db.with_write_conn(|conn| {
+                conn.execute(
+                    "DROP INDEX IF EXISTS idx_request_logs_cost_backfill_candidates",
+                    [],
+                )?;
+                conn.execute(
+                    "DROP INDEX IF EXISTS idx_request_logs_provider_app_created_at",
+                    [],
+                )?;
+                conn.execute("PRAGMA user_version = 21;", [])?;
+                Ok(())
+            })?;
+        }
+        let migrated_db = Database::init_at_path(db_path)?;
+        migrated_db.with_read_conn(|conn| {
+            let version: i32 = conn.query_row("PRAGMA user_version;", [], |row| row.get(0))?;
+            assert_eq!(version, crate::database::SCHEMA_VERSION);
+            let plan = explain_backfill(conn)?;
+            assert!(
+                plan.contains("USING INDEX idx_request_logs_cost_backfill_candidates")
+                    || plan
+                        .contains("USING COVERING INDEX idx_request_logs_cost_backfill_candidates"),
+                "expected partial backfill index on migrated v21->v22 DB, got:\n{plan}"
+            );
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn test_check_provider_limits_indexed_range_and_boundaries() -> Result<(), AppError> {
+        let db = Database::memory()?;
+        let now = Local::now();
+        let bounds = ProviderLimitBounds::for_local_time(now);
+
+        db.with_write_conn(|conn| {
+            conn.execute(
+                "INSERT INTO providers (id, app_type, name, settings_config, meta)
+                 VALUES (?1, ?2, ?3, '{}', ?4)",
+                params![
+                    "prov-limit",
+                    "claude",
+                    "Limit Provider",
+                    r#"{"limitDailyUsd":"10.00","limitMonthlyUsd":"25.00"}"#
+                ],
+            )?;
+
+            // Today log: 6.00 (counts in both daily and monthly)
+            conn.execute(
+                "INSERT INTO proxy_request_logs (
+                    request_id, provider_id, app_type, model,
+                    input_tokens, output_tokens, total_cost_usd, latency_ms, status_code, created_at
+                 ) VALUES ('r-today', 'prov-limit', 'claude', 'm', 10, 10, '6.000000', 10, 200, ?1)",
+                params![bounds.day_start_ts + 60],
+            )?;
+            // Previous month log: 100.00 (excluded from both)
+            conn.execute(
+                "INSERT INTO proxy_request_logs (
+                    request_id, provider_id, app_type, model,
+                    input_tokens, output_tokens, total_cost_usd, latency_ms, status_code, created_at
+                 ) VALUES ('r-prev-month', 'prov-limit', 'claude', 'm', 10, 10, '100.000000', 10, 200, ?1)",
+                params![bounds.month_start_ts - 60],
+            )?;
+            // Today rollup: 5.00 (counts in both daily and monthly -> daily = 11.00 >= 10.00)
+            conn.execute(
+                "INSERT INTO usage_daily_rollups (
+                    date, app_type, provider_id, model, request_model, pricing_model,
+                    request_count, success_count, input_tokens, output_tokens,
+                    cache_read_tokens, cache_creation_tokens, total_cost_usd, avg_latency_ms
+                 ) VALUES (?1, 'claude', 'prov-limit', 'm', 'm', 'm', 1, 1, 10, 10, 0, 0, '5.000000', 10)",
+                params![bounds.today_date],
+            )?;
+            Ok(())
+        })?;
+
+        let status = db.check_provider_limits("prov-limit", "claude")?;
+        assert_eq!(status.daily_usage, "11.000000");
+        assert_eq!(status.monthly_usage, "11.000000");
+        assert_eq!(status.daily_limit.as_deref(), Some("10.00"));
+        assert_eq!(status.monthly_limit.as_deref(), Some("25.00"));
+        assert!(status.daily_exceeded);
+        assert!(!status.monthly_exceeded);
+
+        // Missing provider limits returns zero totals and exceeded = false
+        let missing = db.check_provider_limits("no-such-provider", "claude")?;
+        assert_eq!(missing.daily_usage, "0.000000");
+        assert_eq!(missing.monthly_usage, "0.000000");
+        assert!(missing.daily_limit.is_none());
+        assert!(!missing.daily_exceeded);
+
+        // Verify EXPLAIN QUERY PLAN uses idx_request_logs_provider_app_created_at
+        db.with_read_conn(|conn| {
+            let mut stmt = conn.prepare(
+                "EXPLAIN QUERY PLAN
+                 SELECT CAST(total_cost_usd AS REAL)
+                 FROM proxy_request_logs
+                 WHERE provider_id = ?1 AND app_type = ?2
+                   AND created_at >= ?3 AND created_at < ?4",
+            )?;
+            let plan: Vec<String> = stmt
+                .query_map(
+                    params![
+                        "prov-limit",
+                        "claude",
+                        bounds.month_start_ts,
+                        bounds.month_end_ts
+                    ],
+                    |row| row.get::<_, String>(3),
+                )?
+                .collect::<Result<_, _>>()?;
+            let joined = plan.join("\n");
+            assert!(
+                joined.contains("idx_request_logs_provider_app_created_at"),
+                "expected idx_request_logs_provider_app_created_at in plan, got:\n{joined}"
+            );
+            Ok(())
+        })
     }
 }

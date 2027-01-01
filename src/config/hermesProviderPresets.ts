@@ -5,28 +5,12 @@
 import type { ProviderCategory } from "../types";
 import type { PresetTheme, TemplateValueConfig } from "./claudeProviderPresets";
 
-/**
- * Marker field and source values that `hermes_config.rs::get_providers`
- * injects onto each settings payload. Kept in sync with the Rust constants
- * `PROVIDER_SOURCE_FIELD` / `PROVIDER_SOURCE_CUSTOM_LIST` / `PROVIDER_SOURCE_DICT`.
- */
-export const HERMES_PROVIDER_SOURCE_FIELD = "_cc_source";
-export const HERMES_PROVIDER_SOURCE_CUSTOM_LIST = "custom_providers";
-export const HERMES_PROVIDER_SOURCE_DICT = "providers_dict";
-
-/**
- * True when the provider was sourced from Hermes' v12+ `providers:` dict —
- * CC Switch renders those read-only and routes edits to Hermes Web UI.
- */
-export function isHermesReadOnlyProvider(settingsConfig: unknown): boolean {
-  if (!settingsConfig || typeof settingsConfig !== "object") {
-    return false;
-  }
-  const marker = (settingsConfig as Record<string, unknown>)[
-    HERMES_PROVIDER_SOURCE_FIELD
-  ];
-  return marker === HERMES_PROVIDER_SOURCE_DICT;
-}
+export {
+  HERMES_PROVIDER_SOURCE_FIELD,
+  HERMES_PROVIDER_SOURCE_CUSTOM_LIST,
+  HERMES_PROVIDER_SOURCE_DICT,
+  isHermesReadOnlyProvider,
+} from "./hermesProviderSource";
 
 /**
  * A model entry under a Hermes custom_provider.
@@ -69,32 +53,12 @@ export interface HermesSuggestedDefaults {
   };
 }
 
-/** Hermes custom_provider protocol mode. Always written explicitly. */
-export type HermesApiMode =
-  | "chat_completions"
-  | "anthropic_messages"
-  | "codex_responses"
-  | "bedrock_converse";
-
-/** Default mode used when a provider has no stored value yet. */
-export const HERMES_DEFAULT_API_MODE: HermesApiMode = "chat_completions";
-
-/** Dropdown options for the API Mode selector. `labelKey` is looked up in i18n. */
-export const hermesApiModes: Array<{
-  value: HermesApiMode;
-  labelKey: string;
-}> = [
-  { value: "chat_completions", labelKey: "hermes.form.apiModeChatCompletions" },
-  {
-    value: "anthropic_messages",
-    labelKey: "hermes.form.apiModeAnthropicMessages",
-  },
-  { value: "codex_responses", labelKey: "hermes.form.apiModeCodexResponses" },
-  {
-    value: "bedrock_converse",
-    labelKey: "hermes.form.apiModeBedrockConverse",
-  },
-];
+import type { HermesApiMode } from "./hermesApiModes";
+export {
+  HERMES_DEFAULT_API_MODE,
+  hermesApiModes,
+  type HermesApiMode,
+} from "./hermesApiModes";
 
 export interface HermesProviderPreset {
   name: string;

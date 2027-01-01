@@ -5,6 +5,7 @@
 
 use once_cell::sync::OnceCell;
 use reqwest::Client;
+use std::collections::HashMap;
 use std::env;
 use std::net::IpAddr;
 use std::sync::RwLock;
@@ -12,6 +13,22 @@ use std::time::Duration;
 
 /// 全局 HTTP 客户端实例
 static GLOBAL_CLIENT: OnceCell<RwLock<Client>> = OnceCell::new();
+
+/// 按 HTTPS 主机白名单缓存的 HTTP 客户端实例（代理配置变更时清空）
+static ALLOWLIST_CLIENTS: OnceCell<RwLock<HashMap<&'static [&'static str], Client>>> =
+    OnceCell::new();
+
+fn allowlist_clients_cache() -> &'static RwLock<HashMap<&'static [&'static str], Client>> {
+    ALLOWLIST_CLIENTS.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+fn clear_allowlist_client_cache() {
+    if let Some(lock) = ALLOWLIST_CLIENTS.get() {
+        if let Ok(mut cache) = lock.write() {
+            cache.clear();
+        }
+    }
+}
 
 /// 当前代理 URL（用于日志和状态查询）
 static CURRENT_PROXY_URL: OnceCell<RwLock<Option<String>>> = OnceCell::new();
@@ -68,6 +85,7 @@ pub fn init(proxy_url: Option<&str>) -> Result<(), String> {
 
     // 初始化代理 URL 记录
     let _ = CURRENT_PROXY_URL.set(RwLock::new(effective_url.map(|s| s.to_string())));
+    clear_allowlist_client_cache();
 
     log::info!(
         "[GlobalProxy] Initialized: {}",
@@ -129,6 +147,7 @@ pub fn apply_proxy(proxy_url: Option<&str>) -> Result<(), String> {
     }
 
     super::hyper_client::clear_raw_connection_pool();
+    clear_allowlist_client_cache();
 
     log::info!(
         "[GlobalProxy] Applied: {}",
@@ -175,6 +194,7 @@ pub fn update_proxy(proxy_url: Option<&str>) -> Result<(), String> {
     }
 
     super::hyper_client::clear_raw_connection_pool();
+    clear_allowlist_client_cache();
 
     log::info!(
         "[GlobalProxy] Updated: {}",
@@ -329,10 +349,23 @@ pub(crate) fn build_https_allowlist_redirect_policy(
 pub(crate) fn build_client_with_https_allowlist(
     allowed_hosts: &'static [&'static str],
 ) -> Result<Client, String> {
-    build_client_with_redirect_policy(build_https_allowlist_redirect_policy(
+    let cache = allowlist_clients_cache();
+    if let Ok(guard) = cache.read() {
+        if let Some(client) = guard.get(allowed_hosts) {
+            return Ok(client.clone());
+        }
+    }
+
+    let client = build_client_with_redirect_policy(build_https_allowlist_redirect_policy(
         allowed_hosts,
         DEFAULT_MAX_REDIRECT_HOPS,
-    ))
+    ))?;
+
+    if let Ok(mut guard) = cache.write() {
+        guard.insert(allowed_hosts, client.clone());
+    }
+
+    Ok(client)
 }
 
 /// 构建带自定义重定向策略的 HTTP 客户端，复用当前全局代理配置
@@ -864,5 +897,42 @@ mod tests {
         );
 
         proxy_handle.abort();
+    }
+
+    #[test]
+    fn test_allowlist_client_cache_reuses_and_invalidates_on_proxy_update() {
+        static TEST_HOSTS: &[&str] = &["github.com", "codeload.github.com"];
+        clear_allowlist_client_cache();
+
+        let _c1 = build_client_with_https_allowlist(TEST_HOSTS).expect("first build");
+        {
+            let guard = allowlist_clients_cache().read().expect("cache read");
+            assert!(
+                guard.contains_key(TEST_HOSTS),
+                "expected allowlist client to be cached"
+            );
+        }
+
+        let _c2 = build_client_with_https_allowlist(TEST_HOSTS).expect("cached build");
+        {
+            let guard = allowlist_clients_cache().read().expect("cache read");
+            assert_eq!(guard.len(), 1);
+        }
+
+        // Updating proxy must invalidate the cached allowlist client.
+        apply_proxy(None).expect("apply direct proxy");
+        {
+            let guard = allowlist_clients_cache().read().expect("cache read");
+            assert!(
+                guard.is_empty(),
+                "expected allowlist cache to clear after apply_proxy"
+            );
+        }
+
+        let _c3 = build_client_with_https_allowlist(TEST_HOSTS).expect("rebuild after invalidate");
+        {
+            let guard = allowlist_clients_cache().read().expect("cache read");
+            assert_eq!(guard.len(), 1);
+        }
     }
 }

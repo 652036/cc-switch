@@ -131,21 +131,23 @@ export const CodexCommonConfigModal: React.FC<CodexCommonConfigModalProps> = ({
           </div>
         )}
 
-        <JsonEditor
-          ariaLabel={t("codexConfig.editCommonConfigTitle")}
-          ariaInvalid={Boolean(error)}
-          ariaDescribedBy={error ? "codex-common-modal-error" : undefined}
-          height="clamp(180px, 50vh, 560px)"
-          value={draftValue}
-          onChange={setDraftValue}
-          placeholder={`# Common Codex config
+        {isOpen && (
+          <JsonEditor
+            ariaLabel={t("codexConfig.editCommonConfigTitle")}
+            ariaInvalid={Boolean(error)}
+            ariaDescribedBy={error ? "codex-common-modal-error" : undefined}
+            height="clamp(180px, 50vh, 560px)"
+            value={draftValue}
+            onChange={setDraftValue}
+            placeholder={`# Common Codex config
 
 # Add your common TOML configuration here`}
-          darkMode={isDarkMode}
-          rows={16}
-          showValidation={false}
-          language="javascript"
-        />
+            darkMode={isDarkMode}
+            rows={16}
+            showValidation={false}
+            language="javascript"
+          />
+        )}
 
         {error && (
           <FormErrorText id="codex-common-modal-error" className="text-sm">

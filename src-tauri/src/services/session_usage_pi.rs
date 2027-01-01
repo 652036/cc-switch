@@ -184,9 +184,13 @@ fn sync_pi_files_with_cursors(
         files_scanned: files.len().min(u32::MAX as usize) as u32,
         ..Default::default()
     };
+    let mut pricing_cache: std::collections::HashMap<
+        String,
+        Option<crate::proxy::usage::calculator::ModelPricing>,
+    > = std::collections::HashMap::new();
 
     for file_path in files {
-        match sync_single_pi_file(db, file_path, cursors) {
+        match sync_single_pi_file(db, file_path, cursors, &mut pricing_cache) {
             Ok(file_result) => result.merge(file_result),
             Err(error) => {
                 let message = format!("{}: {error}", file_path.display());
@@ -211,6 +215,10 @@ fn sync_single_pi_file(
     db: &Database,
     file_path: &Path,
     cursors: &std::collections::HashMap<String, crate::services::session_usage::SyncCursor>,
+    pricing_cache: &mut std::collections::HashMap<
+        String,
+        Option<crate::proxy::usage::calculator::ModelPricing>,
+    >,
 ) -> Result<SessionSyncResult, AppError> {
     let metadata = fs::symlink_metadata(file_path)
         .map_err(|error| AppError::Config(format!("无法读取 Pi 会话文件元数据: {error}")))?;
@@ -268,7 +276,7 @@ fn sync_single_pi_file(
         .map_err(|error| AppError::Database(format!("启动 Pi 用量导入事务失败: {error}")))?;
     let mut result = SessionSyncResult::default();
     for record in &parsed.records {
-        if insert_pi_record(&tx, record)? {
+        if insert_pi_record(&tx, record, pricing_cache)? {
             result.imported = result.imported.saturating_add(1);
         } else {
             result.skipped = result.skipped.saturating_add(1);
@@ -796,41 +804,56 @@ fn hash_field(hasher: &mut Sha256, value: &[u8]) {
     hasher.update(value);
 }
 
-fn insert_pi_record(conn: &rusqlite::Connection, record: &PiUsageRecord) -> Result<bool, AppError> {
-    let request_seen: bool = conn
-        .query_row(
-            PI_REQUEST_DEDUP_SQL,
-            rusqlite::params![DATA_SOURCE, record.request_id],
-            |row| row.get(0),
-        )
-        .map_err(|error| AppError::Database(format!("查询 Pi 用量去重账本失败: {error}")))?;
-    let already_seen = request_seen
-        || conn
-            .query_row(
-                if record.has_entry_id {
-                    PI_LEGACY_SEMANTIC_DEDUP_SQL
-                } else {
-                    PI_SEMANTIC_DEDUP_SQL
-                },
-                rusqlite::params![DATA_SOURCE, record.semantic_id],
-                |row| row.get(0),
-            )
-            .map_err(|error| AppError::Database(format!("查询 Pi 用量去重账本失败: {error}")))?;
+fn insert_pi_record(
+    conn: &rusqlite::Connection,
+    record: &PiUsageRecord,
+    pricing_cache: &mut std::collections::HashMap<
+        String,
+        Option<crate::proxy::usage::calculator::ModelPricing>,
+    >,
+) -> Result<bool, AppError> {
+    let request_seen: bool = {
+        let mut stmt = conn
+            .prepare_cached(PI_REQUEST_DEDUP_SQL)
+            .map_err(|error| AppError::Database(format!("准备 Pi 用量去重查询失败: {error}")))?;
+        stmt.query_row(rusqlite::params![DATA_SOURCE, record.request_id], |row| {
+            row.get(0)
+        })
+        .map_err(|error| AppError::Database(format!("查询 Pi 用量去重账本失败: {error}")))?
+    };
+    let already_seen = request_seen || {
+        let sql = if record.has_entry_id {
+            PI_LEGACY_SEMANTIC_DEDUP_SQL
+        } else {
+            PI_SEMANTIC_DEDUP_SQL
+        };
+        let mut stmt = conn
+            .prepare_cached(sql)
+            .map_err(|error| AppError::Database(format!("准备 Pi 用量去重查询失败: {error}")))?;
+        stmt.query_row(rusqlite::params![DATA_SOURCE, record.semantic_id], |row| {
+            row.get(0)
+        })
+        .map_err(|error| AppError::Database(format!("查询 Pi 用量去重账本失败: {error}")))?
+    };
     if already_seen {
         return Ok(false);
     }
-    conn.execute(
-        "INSERT OR IGNORE INTO session_usage_dedup
-         (data_source, request_id, semantic_id, has_entry_id)
-         VALUES (?1, ?2, ?3, ?4)",
-        rusqlite::params![
+    {
+        let mut stmt = conn
+            .prepare_cached(
+                "INSERT OR IGNORE INTO session_usage_dedup
+                 (data_source, request_id, semantic_id, has_entry_id)
+                 VALUES (?1, ?2, ?3, ?4)",
+            )
+            .map_err(|error| AppError::Database(format!("准备 Pi 用量去重写入失败: {error}")))?;
+        stmt.execute(rusqlite::params![
             DATA_SOURCE,
             record.request_id,
             record.semantic_id,
             i64::from(record.has_entry_id),
-        ],
-    )
-    .map_err(|error| AppError::Database(format!("写入 Pi 用量去重账本失败: {error}")))?;
+        ])
+        .map_err(|error| AppError::Database(format!("写入 Pi 用量去重账本失败: {error}")))?;
+    }
 
     let usage = TokenUsage {
         input_tokens: record.input_tokens,
@@ -841,9 +864,12 @@ fn insert_pi_record(conn: &rusqlite::Connection, record: &PiUsageRecord) -> Resu
         message_id: None,
     };
     let costs = record.costs.reported().or_else(|| {
-        find_model_pricing(conn, &record.model).map(|pricing| {
+        let pricing = pricing_cache
+            .entry(record.model.clone())
+            .or_insert_with(|| find_model_pricing(conn, &record.model));
+        pricing.as_ref().map(|pricing| {
             let calculated =
-                CostCalculator::calculate_for_app(APP_TYPE, &usage, &pricing, Decimal::ONE);
+                CostCalculator::calculate_for_app(APP_TYPE, &usage, pricing, Decimal::ONE);
             (
                 calculated.input_cost,
                 calculated.output_cost,
@@ -862,20 +888,24 @@ fn insert_pi_record(conn: &rusqlite::Connection, record: &PiUsageRecord) -> Resu
             Decimal::ZERO,
         ));
 
-    conn.execute(
-        "INSERT OR IGNORE INTO proxy_request_logs (
-            request_id, provider_id, app_type, model, request_model, pricing_model,
-            input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens,
-            input_token_semantics,
-            input_cost_usd, output_cost_usd, cache_read_cost_usd,
-            cache_creation_cost_usd, total_cost_usd,
-            latency_ms, first_token_ms, status_code, error_message, session_id,
-            provider_type, is_streaming, cost_multiplier, created_at, data_source
-        ) VALUES (
-            ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13,
-            ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26
-        )",
-        rusqlite::params![
+    let mut insert_stmt = conn
+        .prepare_cached(
+            "INSERT OR IGNORE INTO proxy_request_logs (
+                request_id, provider_id, app_type, model, request_model, pricing_model,
+                input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens,
+                input_token_semantics,
+                input_cost_usd, output_cost_usd, cache_read_cost_usd,
+                cache_creation_cost_usd, total_cost_usd,
+                latency_ms, first_token_ms, status_code, error_message, session_id,
+                provider_type, is_streaming, cost_multiplier, created_at, data_source
+            ) VALUES (
+                ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13,
+                ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26
+            )",
+        )
+        .map_err(|error| AppError::Database(format!("准备 Pi 会话用量写入失败: {error}")))?;
+    insert_stmt
+        .execute(rusqlite::params![
             record.request_id,
             record.provider_id,
             APP_TYPE,
@@ -902,10 +932,9 @@ fn insert_pi_record(conn: &rusqlite::Connection, record: &PiUsageRecord) -> Resu
             "1.0",
             record.created_at,
             DATA_SOURCE,
-        ],
-    )
-    .map(|changed| changed > 0)
-    .map_err(|error| AppError::Database(format!("插入 Pi 会话用量失败: {error}")))
+        ])
+        .map(|changed| changed > 0)
+        .map_err(|error| AppError::Database(format!("插入 Pi 会话用量失败: {error}")))
 }
 
 #[cfg(test)]

@@ -1350,8 +1350,11 @@ fn test_migrate_v20_to_v21_creates_provider_endpoints_index() {
     .expect("drop index");
     Database::set_user_version(&conn, 20).expect("set v20");
 
-    Database::apply_schema_migrations_on_conn(&conn).expect("migrate v20 -> v21");
-    assert_eq!(Database::get_user_version(&conn).expect("version"), 21);
+    Database::apply_schema_migrations_on_conn(&conn).expect("migrate v20 -> current");
+    assert_eq!(
+        Database::get_user_version(&conn).expect("version"),
+        SCHEMA_VERSION
+    );
 
     let index_exists: i64 = conn
         .query_row(

@@ -3764,6 +3764,50 @@ pub struct ToolInstallationReport {
     anchored: bool,
 }
 
+async fn run_single_tool_probe<T, F>(
+    tool: &'static str,
+    probe: std::sync::Arc<F>,
+) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: Fn(&'static str) -> T + Send + Sync + 'static,
+{
+    let permit = LOCAL_TOOL_PROBE_SEMAPHORE
+        .clone()
+        .acquire_owned()
+        .await
+        .map_err(|e| format!("probe task join error: {e}"))?;
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        probe(tool)
+    })
+    .await
+    .map_err(|e| format!("probe task join error: {e}"))
+}
+
+async fn run_bounded_tool_probes<T, F>(
+    requested: Vec<&'static str>,
+    probe: F,
+) -> Result<Vec<T>, String>
+where
+    T: Send + 'static,
+    F: Fn(&'static str) -> T + Send + Sync + 'static,
+{
+    use futures::stream::{self, StreamExt};
+
+    let probe = std::sync::Arc::new(probe);
+    let futures: Vec<_> = requested
+        .into_iter()
+        .map(|tool| run_single_tool_probe(tool, std::sync::Arc::clone(&probe)))
+        .collect();
+    let results = stream::iter(futures)
+        .buffered(MAX_CONCURRENT_TOOL_PROBES)
+        .collect::<Vec<_>>()
+        .await;
+
+    results.into_iter().collect()
+}
+
 /// 探测各工具的安装分布：枚举所有安装、标记冲突、生成锚定升级命令。只读、无副作用。
 /// 诊断按钮、升级前确认、升级后补诊共用此命令，各取所需字段——避免对同一份枚举结果
 /// 散落多套下游判定。
@@ -3775,26 +3819,20 @@ pub async fn probe_tool_installations(
     if requested.is_empty() {
         return Err("No supported tools selected".to_string());
     }
-    tokio::task::spawn_blocking(move || {
-        requested
-            .into_iter()
-            .map(|tool| {
-                let installs = enumerate_tool_installations(tool);
-                let (command, needs_confirmation, anchored) = plan_command_for(tool, &installs);
-                let is_conflict = is_conflicting(&installs);
-                ToolInstallationReport {
-                    tool: tool.to_string(),
-                    installs,
-                    is_conflict,
-                    needs_confirmation,
-                    command,
-                    anchored,
-                }
-            })
-            .collect()
+    run_bounded_tool_probes(requested, |tool| {
+        let installs = enumerate_tool_installations(tool);
+        let (command, needs_confirmation, anchored) = plan_command_for(tool, &installs);
+        let is_conflict = is_conflicting(&installs);
+        ToolInstallationReport {
+            tool: tool.to_string(),
+            installs,
+            is_conflict,
+            needs_confirmation,
+            command,
+            anchored,
+        }
     })
     .await
-    .map_err(|e| format!("probe task join error: {e}"))
 }
 
 #[cfg(target_os = "windows")]
@@ -7475,6 +7513,57 @@ mod tests {
         assert!(
             batch.contains("del \"C:\\Users\\A&B\\%%TEMP%%\\claude.json\" >nul 2>&1\r\n"),
             "double-quoted del arg must NOT caret-escape &: {batch}"
+        );
+    }
+
+    #[tokio::test]
+    async fn probe_tool_installations_runs_bounded_concurrently_in_valid_tools_order() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        use std::time::{Duration, Instant};
+
+        let active = Arc::new(AtomicUsize::new(0));
+        let max_seen = Arc::new(AtomicUsize::new(0));
+        let active_clone = Arc::clone(&active);
+        let max_seen_clone = Arc::clone(&max_seen);
+
+        // Pass tools in reverse order to confirm normalize_requested_tools preserves VALID_TOOLS order.
+        let requested = normalize_requested_tools(
+            &VALID_TOOLS
+                .iter()
+                .rev()
+                .map(|t| t.to_string())
+                .collect::<Vec<_>>(),
+        );
+        assert_eq!(requested, VALID_TOOLS.to_vec());
+
+        let start = Instant::now();
+        let results = run_bounded_tool_probes(requested, move |tool| {
+            let current = active_clone.fetch_add(1, Ordering::SeqCst) + 1;
+            max_seen_clone.fetch_max(current, Ordering::SeqCst);
+            // Reverse sleep so earlier tools finish later; output must still stay in VALID_TOOLS order.
+            let sleep_ms = if tool == "claude" { 60 } else { 40 };
+            std::thread::sleep(Duration::from_millis(sleep_ms));
+            active_clone.fetch_sub(1, Ordering::SeqCst);
+            tool
+        })
+        .await
+        .expect("bounded probes should succeed");
+        let elapsed = start.elapsed();
+
+        assert_eq!(results, VALID_TOOLS.to_vec());
+        let peak = max_seen.load(Ordering::SeqCst);
+        assert!(
+            peak >= 2,
+            "expected concurrent execution across tools, peak concurrency was {peak}"
+        );
+        assert!(
+            peak <= MAX_CONCURRENT_TOOL_PROBES,
+            "concurrency {peak} exceeded MAX_CONCURRENT_TOOL_PROBES ({MAX_CONCURRENT_TOOL_PROBES})"
+        );
+        assert!(
+            elapsed < Duration::from_millis(300),
+            "8x40ms probes should run concurrently well under serial 320ms, took {elapsed:?}"
         );
     }
 }

@@ -1,5 +1,4 @@
-import { useCallback, useMemo } from "react";
-import FlexSearch from "flexsearch";
+import { useCallback, useMemo, useRef } from "react";
 import type { SessionMeta } from "@/types";
 
 interface UseSessionSearchOptions {
@@ -11,61 +10,79 @@ interface UseSessionSearchResult {
   search: (query: string) => SessionMeta[];
 }
 
+function buildSearchableMetadata(session: SessionMeta): string {
+  return [
+    session.sessionId,
+    session.title,
+    session.summary,
+    session.projectDir,
+    session.sourcePath,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
+}
+
 /**
- * 使用 FlexSearch 实现会话全文搜索
- * 索引会话元数据（标题、摘要、项目目录等）
+ * 惰性元数据搜索（仅在非空查询时按需构建小写检索缓存）
+ * 索引会话元数据（ID、标题、摘要、项目目录、源路径）
  */
 export function useSessionSearch({
   sessions,
   providerFilter,
 }: UseSessionSearchOptions): UseSessionSearchResult {
-  const filteredByProvider = useMemo(() => {
-    if (providerFilter === "all") return sessions;
-    return sessions.filter((s) => s.providerId === providerFilter);
+  const sortedFilteredByProvider = useMemo(() => {
+    const filtered =
+      providerFilter === "all"
+        ? [...sessions]
+        : sessions.filter((s) => s.providerId === providerFilter);
+    filtered.sort((a, b) => {
+      const aTs = a.lastActiveAt ?? a.createdAt ?? 0;
+      const bTs = b.lastActiveAt ?? b.createdAt ?? 0;
+      return bTs - aTs;
+    });
+    return filtered;
   }, [sessions, providerFilter]);
 
-  const index = useMemo(() => {
-    const nextIndex = new FlexSearch.Index({
-      tokenize: "full",
-      resolution: 9,
-    });
-
-    filteredByProvider.forEach((session, idx) => {
-      const metaContent = [
-        session.sessionId,
-        session.title,
-        session.summary,
-        session.projectDir,
-        session.sourcePath,
-      ]
-        .filter(Boolean)
-        .join(" ");
-
-      nextIndex.add(idx, metaContent);
-    });
-
-    return nextIndex;
-  }, [filteredByProvider]);
+  const metadataCacheRef = useRef<{
+    sessions: SessionMeta[];
+    entries: Map<SessionMeta, string>;
+  } | null>(null);
 
   const search = useCallback(
     (query: string): SessionMeta[] => {
       const needle = query.trim();
-
       if (!needle) {
-        return [...filteredByProvider].sort((a, b) => {
-          const aTs = a.lastActiveAt ?? a.createdAt ?? 0;
-          const bTs = b.lastActiveAt ?? b.createdAt ?? 0;
-          return bTs - aTs;
-        });
+        return sortedFilteredByProvider;
       }
 
-      const results = index.search(needle, {
-        limit: filteredByProvider.length,
-      }) as number[];
+      let cache = metadataCacheRef.current;
+      if (!cache || cache.sessions !== sessions) {
+        const entries = new Map<SessionMeta, string>();
+        for (const session of sessions) {
+          entries.set(session, buildSearchableMetadata(session));
+        }
+        cache = { sessions, entries };
+        metadataCacheRef.current = cache;
+      }
 
-      return results.map((idx) => filteredByProvider[idx]);
+      const tokens = needle.toLowerCase().split(/\s+/).filter(Boolean);
+      if (tokens.length === 0) {
+        return sortedFilteredByProvider;
+      }
+
+      const { entries } = cache;
+      return sortedFilteredByProvider.filter((session) => {
+        const haystack = entries.get(session) ?? "";
+        for (let i = 0; i < tokens.length; i++) {
+          if (!haystack.includes(tokens[i])) {
+            return false;
+          }
+        }
+        return true;
+      });
     },
-    [index, filteredByProvider],
+    [sessions, sortedFilteredByProvider],
   );
 
   return { search };

@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { failoverApi } from "@/lib/api/failover";
+import type { ProviderHealth } from "@/types/proxy";
 import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
 import { extractErrorMessage } from "@/utils/errorUtils";
@@ -20,6 +21,35 @@ export function useProviderHealth(
     queryKey: ["providerHealth", providerId, appType],
     queryFn: () => failoverApi.getProviderHealth(providerId, appType),
     enabled: enabled && !!providerId && !!appType,
+    refetchInterval: 5000, // 每 5 秒刷新一次
+    retry: false,
+  });
+}
+
+export function createDefaultProviderHealth(
+  providerId: string,
+  appType: string,
+): ProviderHealth {
+  return {
+    provider_id: providerId,
+    app_type: appType,
+    is_healthy: true,
+    consecutive_failures: 0,
+    last_success_at: null,
+    last_failure_at: null,
+    last_error: null,
+    updated_at: "1970-01-01T00:00:00Z",
+  };
+}
+
+/**
+ * 批量获取指定应用下所有已持久化的供应商健康状态
+ */
+export function useAppProviderHealth(appType: string, enabled = true) {
+  return useQuery({
+    queryKey: ["appProviderHealth", appType],
+    queryFn: () => failoverApi.getAppProviderHealth(appType),
+    enabled: enabled && !!appType,
     refetchInterval: 5000, // 每 5 秒刷新一次
     retry: false,
   });
@@ -46,6 +76,9 @@ export function useResetCircuitBreaker() {
       // 刷新健康状态
       queryClient.invalidateQueries({
         queryKey: ["providerHealth", variables.providerId, variables.appType],
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["appProviderHealth", variables.appType],
       });
       // 刷新供应商列表（因为可能发生了自动恢复切换）
       queryClient.invalidateQueries({
@@ -174,6 +207,9 @@ export function useRemoveFromFailoverQueue() {
       // 清除该供应商的健康状态缓存（退出队列后不再需要健康监控）
       queryClient.invalidateQueries({
         queryKey: ["providerHealth", variables.providerId, variables.appType],
+      });
+      queryClient.invalidateQueries({
+        queryKey: ["appProviderHealth", variables.appType],
       });
       // 清除该供应商的熔断器统计缓存
       queryClient.invalidateQueries({

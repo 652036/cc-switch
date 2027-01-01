@@ -66,19 +66,23 @@ export const useProvidersQuery = (
     // 这样可以自动反映后端熔断器自动禁用代理目标的变更
     refetchInterval: isProxyRunning ? 10000 : false,
     queryFn: async () => {
-      let providers: Record<string, Provider> = {};
-      let currentProviderId = "";
+      const [providersResult, currentResult] = await Promise.allSettled([
+        providersApi.getAll(appId),
+        providersApi.getCurrent(appId),
+      ]);
 
-      try {
-        providers = await providersApi.getAll(appId);
-      } catch (error) {
-        console.error("获取供应商列表失败:", error);
+      let providers: Record<string, Provider> = {};
+      if (providersResult.status === "fulfilled") {
+        providers = providersResult.value;
+      } else {
+        console.error("获取供应商列表失败:", providersResult.reason);
       }
 
-      try {
-        currentProviderId = await providersApi.getCurrent(appId);
-      } catch (error) {
-        console.error("获取当前供应商失败:", error);
+      let currentProviderId = "";
+      if (currentResult.status === "fulfilled") {
+        currentProviderId = currentResult.value;
+      } else {
+        console.error("获取当前供应商失败:", currentResult.reason);
       }
 
       return {

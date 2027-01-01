@@ -335,24 +335,28 @@ export function CommonConfigEditor({
               <p className="text-xs mt-1">{t("commonConfig.emptyHint")}</p>
             </div>
           )}
-          <JsonEditor
-            value={commonConfigSnippet}
-            onChange={onCommonConfigSnippetChange}
-            ariaLabel={t("claudeConfig.editCommonConfigTitle")}
-            ariaInvalid={Boolean(commonConfigError)}
-            ariaDescribedBy={
-              commonConfigError ? "claude-common-config-modal-error" : undefined
-            }
-            placeholder={`{
+          {isModalOpen && (
+            <JsonEditor
+              value={commonConfigSnippet}
+              onChange={onCommonConfigSnippetChange}
+              ariaLabel={t("claudeConfig.editCommonConfigTitle")}
+              ariaInvalid={Boolean(commonConfigError)}
+              ariaDescribedBy={
+                commonConfigError
+                  ? "claude-common-config-modal-error"
+                  : undefined
+              }
+              placeholder={`{
   "env": {
     "ANTHROPIC_BASE_URL": "https://your-api-endpoint.com"
   }
 }`}
-            darkMode={isDarkMode}
-            rows={16}
-            showValidation={true}
-            language="json"
-          />
+              darkMode={isDarkMode}
+              rows={16}
+              showValidation={true}
+              language="json"
+            />
+          )}
           {commonConfigError && (
             <FormErrorText
               id="claude-common-config-modal-error"

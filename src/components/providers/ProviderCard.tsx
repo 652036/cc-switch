@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect } from "react";
+import { memo, useMemo, useState, useEffect } from "react";
 import {
   AlertTriangle,
   GripVertical,
@@ -12,6 +12,7 @@ import type {
   DraggableSyntheticListeners,
 } from "@dnd-kit/core";
 import type { OpenClawProviderConfig, Provider } from "@/types";
+import type { ProviderHealth } from "@/types/proxy";
 import type { AppId } from "@/lib/api";
 import { authApi } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -24,7 +25,7 @@ import CopilotQuotaFooter from "@/components/CopilotQuotaFooter";
 import CodexOauthQuotaFooter from "@/components/CodexOauthQuotaFooter";
 import XaiOauthQuotaFooter from "@/components/XaiOauthQuotaFooter";
 import { PROVIDER_TYPES, TEMPLATE_TYPES } from "@/config/constants";
-import { isHermesReadOnlyProvider } from "@/config/hermesProviderPresets";
+import { isHermesReadOnlyProvider } from "@/config/hermesProviderSource";
 import { ProviderHealthBadge } from "@/components/providers/ProviderHealthBadge";
 import { FailoverPriorityBadge } from "@/components/providers/FailoverPriorityBadge";
 import {
@@ -85,6 +86,8 @@ interface ProviderCardProps {
   onMoveDown?: () => void;
   canMoveUp?: boolean;
   canMoveDown?: boolean;
+  health?: ProviderHealth | null;
+  disableHealthPolling?: boolean;
 }
 
 /** 判断是否为官方供应商（无自定义 base URL / API key，直连官方 API） */
@@ -170,7 +173,7 @@ const extractApiUrl = (provider: Provider, fallbackText: string) => {
   return fallbackText;
 };
 
-export function ProviderCard({
+export const ProviderCard = memo(function ProviderCard({
   provider,
   isCurrent,
   appId,
@@ -206,6 +209,8 @@ export function ProviderCard({
   onMoveDown,
   canMoveUp,
   canMoveDown,
+  health: batchedHealth,
+  disableHealthPolling = false,
 }: ProviderCardProps) {
   const { t } = useTranslation();
   const codexOfficialIdentity = resolveCodexOfficialIdentity(appId, provider);
@@ -246,16 +251,20 @@ export function ProviderCard({
     provider,
   );
   const shouldPollHealth =
+    !disableHealthPolling &&
+    batchedHealth === undefined &&
     isProxyAppId(appId) &&
     isProxyRunning &&
     !supportsOfficialRouting &&
     isInFailoverQueue;
 
-  const { data: health } = useProviderHealth(
+  const { data: polledHealth } = useProviderHealth(
     provider.id,
     appId,
     shouldPollHealth,
   );
+  const health =
+    batchedHealth !== undefined ? (batchedHealth ?? undefined) : polledHealth;
 
   const fallbackUrlText = t("provider.notConfigured", {
     defaultValue: "未配置接口地址",
@@ -781,4 +790,4 @@ export function ProviderCard({
       )}
     </div>
   );
-}
+});

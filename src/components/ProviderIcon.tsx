@@ -1,13 +1,24 @@
-import React, { useId, useMemo } from "react";
-import {
-  getIcon,
-  hasIcon,
-  getIconMetadata,
-  getIconUrl,
-  isUrlIcon,
-  scopeSvgIds,
-} from "@/icons/extracted";
+import React, { useEffect, useId, useMemo, useState } from "react";
+import { scopeSvgIds } from "@/icons/scopeSvgIds";
 import { cn } from "@/lib/utils";
+
+type ExtractedIconsModule = typeof import("@/icons/extracted");
+
+let cachedIconsModule: ExtractedIconsModule | null = null;
+let iconsModulePromise: Promise<ExtractedIconsModule> | null = null;
+
+function loadIconsModule(): Promise<ExtractedIconsModule> {
+  if (cachedIconsModule) {
+    return Promise.resolve(cachedIconsModule);
+  }
+  if (!iconsModulePromise) {
+    iconsModulePromise = import("@/icons/extracted").then((mod) => {
+      cachedIconsModule = mod;
+      return mod;
+    });
+  }
+  return iconsModulePromise;
+}
 
 interface ProviderIconProps {
   icon?: string; // 图标名称
@@ -26,6 +37,29 @@ export const ProviderIcon: React.FC<ProviderIconProps> = ({
   className,
   showFallback = true,
 }) => {
+  const [iconsModule, setIconsModule] = useState<ExtractedIconsModule | null>(
+    cachedIconsModule,
+  );
+
+  useEffect(() => {
+    if (!icon || iconsModule) {
+      return;
+    }
+    let cancelled = false;
+    void loadIconsModule()
+      .then((mod) => {
+        if (!cancelled) {
+          setIconsModule(mod);
+        }
+      })
+      .catch(() => {
+        // Keep fallback behavior if the async chunk fails to load.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [icon, iconsModule]);
+
   const rawInstanceId = useId();
   const svgIdPrefix = useMemo(
     () => `pi-${rawInstanceId.replace(/[^a-zA-Z0-9_-]/g, "")}`,
@@ -34,19 +68,24 @@ export const ProviderIcon: React.FC<ProviderIconProps> = ({
 
   // 获取内联 SVG 字符串（为内部 id 添加实例唯一前缀，避免重复 DOM ID）
   const iconSvg = useMemo(() => {
-    if (icon && !isUrlIcon(icon) && hasIcon(icon)) {
-      return scopeSvgIds(getIcon(icon), svgIdPrefix);
+    if (
+      icon &&
+      iconsModule &&
+      !iconsModule.isUrlIcon(icon) &&
+      iconsModule.hasIcon(icon)
+    ) {
+      return scopeSvgIds(iconsModule.getIcon(icon), svgIdPrefix);
     }
     return "";
-  }, [icon, svgIdPrefix]);
+  }, [icon, iconsModule, svgIdPrefix]);
 
   // 获取图标 URL（URL_ICONS 列表中的 SVG / 光栅图片）
   const iconUrl = useMemo(() => {
-    if (icon && isUrlIcon(icon)) {
-      return getIconUrl(icon);
+    if (icon && iconsModule && iconsModule.isUrlIcon(icon)) {
+      return iconsModule.getIconUrl(icon);
     }
     return "";
-  }, [icon]);
+  }, [icon, iconsModule]);
 
   // 计算尺寸样式
   const sizeStyle = useMemo(() => {
@@ -64,14 +103,28 @@ export const ProviderIcon: React.FC<ProviderIconProps> = ({
     if (color && typeof color === "string" && color.trim() !== "") {
       return color;
     }
-    if (icon) {
-      const metadata = getIconMetadata(icon);
+    if (icon && iconsModule) {
+      const metadata = iconsModule.getIconMetadata(icon);
       if (metadata?.defaultColor && metadata.defaultColor !== "currentColor") {
         return metadata.defaultColor;
       }
     }
     return undefined;
-  }, [color, icon]);
+  }, [color, icon, iconsModule]);
+
+  // 图标注册表异步加载中时渲染固定尺寸透明占位符，避免布局偏移
+  if (icon && !iconsModule) {
+    return (
+      <span
+        aria-hidden="true"
+        className={cn(
+          "inline-flex items-center justify-center flex-shrink-0",
+          className,
+        )}
+        style={sizeStyle}
+      />
+    );
+  }
 
   // 内联 SVG 渲染（支持 CSS currentColor 着色）
   if (iconSvg) {

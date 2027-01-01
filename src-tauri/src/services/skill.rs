@@ -1248,12 +1248,15 @@ impl SkillService {
     /// 检查所有已安装 Skill 的更新
     ///
     /// 仅检查有 repo_owner 的 Skill（本地 Skill 跳过），
-    /// 按仓库分组下载，避免重复下载同一仓库。
+    /// 按仓库分组并发下载（受并发上限约束），避免重复下载同一仓库。
     pub async fn check_updates(&self, db: &Arc<Database>) -> Result<Vec<SkillUpdateInfo>> {
-        let skills = db.get_all_installed_skills()?;
-        let mut updates = Vec::new();
+        use futures::stream::{self, StreamExt};
 
-        // 按 (owner, name, branch) 分组
+        const MAX_CONCURRENT_UPDATE_CHECKS: usize = 4;
+
+        let skills = db.get_all_installed_skills()?;
+
+        // 按 (owner, name, branch) 分组并排序以保证输出顺序稳定
         let mut repo_groups: HashMap<(String, String, String), Vec<InstalledSkill>> =
             HashMap::new();
 
@@ -1270,94 +1273,134 @@ impl SkillService {
                 .push(skill);
         }
 
-        let ssot_dir = Self::get_ssot_dir()?;
-
-        for ((owner, name, branch), group_skills) in &repo_groups {
-            let repo = SkillRepo {
-                owner: owner.clone(),
-                name: name.clone(),
-                branch: branch.clone(),
-                enabled: true,
-            };
-
-            // 下载仓库 ZIP
-            let (temp_guard, _used_branch) = match timeout(
-                std::time::Duration::from_secs(60),
-                self.download_repo(&repo),
-            )
-            .await
-            {
-                Ok(Ok(result)) => result,
-                Ok(Err(e)) => {
-                    log::warn!("检查更新时下载 {}/{} 失败: {e}", owner, name);
-                    continue;
-                }
-                Err(_) => {
-                    log::warn!("检查更新时下载 {}/{} 超时", owner, name);
-                    continue;
-                }
-            };
-            let temp_dir = temp_guard.path();
-
-            // 扫描仓库中的所有 Skill 目录
-            let mut remote_skills: Vec<DiscoverableSkill> = Vec::new();
-            let _ = self.scan_dir_recursive(temp_dir, temp_dir, &repo, &mut remote_skills);
-
-            // Remote I/O is complete. Stabilize the local DB + SSOT while hashes
-            // are read and any missing hash metadata is backfilled.
-            let _state_guard = skill_state_read_guard();
-
-            for skill in group_skills {
-                // 在远程仓库中找到匹配的 Skill 目录
-                let remote_match = remote_skills.iter().find(|rs| {
-                    // 匹配方式：安装名称的最后一段
-                    let remote_install_name =
-                        rs.directory.rsplit('/').next().unwrap_or(&rs.directory);
-                    remote_install_name.eq_ignore_ascii_case(&skill.directory)
-                });
-
-                let remote_skill_dir = match remote_match {
-                    Some(rs) => match Self::resolve_skill_source_dir(temp_dir, &rs.directory) {
-                        Some(path) => path,
-                        None => continue,
-                    },
-                    None => continue,
-                };
-
-                let remote_hash = match Self::compute_dir_hash(&remote_skill_dir) {
-                    Ok(h) => h,
-                    Err(e) => {
-                        log::warn!("计算远程哈希失败 {}: {e}", skill.id);
-                        continue;
-                    }
-                };
-
-                let local_hash = match Self::local_hash_for_update_check(
-                    &ssot_dir,
-                    &skill.directory,
-                    skill.content_hash.as_deref(),
-                ) {
-                    Some((h, freshly_computed)) => {
-                        if freshly_computed {
-                            let _ = db.update_skill_hash(&skill.id, &h, 0);
-                        }
-                        Some(h)
-                    }
-                    None => None,
-                };
-
-                if local_hash.as_deref() != Some(&remote_hash) {
-                    updates.push(SkillUpdateInfo {
-                        id: skill.id.clone(),
-                        name: skill.name.clone(),
-                        current_hash: local_hash,
-                        remote_hash,
-                    });
-                }
-            }
+        let mut ordered_groups: Vec<((String, String, String), Vec<InstalledSkill>)> =
+            repo_groups.into_iter().collect();
+        ordered_groups.sort_by(|(a, _), (b, _)| a.cmp(b));
+        for (_, group_skills) in &mut ordered_groups {
+            group_skills.sort_by(|a, b| a.id.cmp(&b.id));
         }
 
+        let ssot_dir = Self::get_ssot_dir()?;
+
+        let mut indexed_results: Vec<(usize, Vec<SkillUpdateInfo>)> =
+            stream::iter(ordered_groups.into_iter().enumerate())
+                .map(|(idx, ((owner, name, branch), group_skills))| {
+                    let db = Arc::clone(db);
+                    let ssot_dir = ssot_dir.clone();
+                    async move {
+                        let repo = SkillRepo {
+                            owner: owner.clone(),
+                            name: name.clone(),
+                            branch: branch.clone(),
+                            enabled: true,
+                        };
+
+                        // 下载仓库 ZIP
+                        let (temp_guard, _used_branch) = match timeout(
+                            std::time::Duration::from_secs(60),
+                            self.download_repo(&repo),
+                        )
+                        .await
+                        {
+                            Ok(Ok(result)) => result,
+                            Ok(Err(e)) => {
+                                log::warn!("检查更新时下载 {}/{} 失败: {e}", owner, name);
+                                return (idx, Vec::new());
+                            }
+                            Err(_) => {
+                                log::warn!("检查更新时下载 {}/{} 超时", owner, name);
+                                return (idx, Vec::new());
+                            }
+                        };
+
+                        let group_updates = self.evaluate_repo_update_group(
+                            &db,
+                            &ssot_dir,
+                            &repo,
+                            temp_guard.path(),
+                            &group_skills,
+                        );
+                        (idx, group_updates)
+                    }
+                })
+                .buffer_unordered(MAX_CONCURRENT_UPDATE_CHECKS)
+                .collect()
+                .await;
+
+        indexed_results.sort_by_key(|(idx, _)| *idx);
+        let updates = indexed_results
+            .into_iter()
+            .flat_map(|(_, group_updates)| group_updates)
+            .collect();
+
         Ok(updates)
+    }
+
+    fn evaluate_repo_update_group(
+        &self,
+        db: &Arc<Database>,
+        ssot_dir: &Path,
+        repo: &SkillRepo,
+        temp_dir: &Path,
+        group_skills: &[InstalledSkill],
+    ) -> Vec<SkillUpdateInfo> {
+        // 扫描仓库中的所有 Skill 目录
+        let mut remote_skills: Vec<DiscoverableSkill> = Vec::new();
+        let _ = self.scan_dir_recursive(temp_dir, temp_dir, repo, &mut remote_skills);
+
+        // Remote I/O is complete. Stabilize the local DB + SSOT while hashes
+        // are read and any missing hash metadata is backfilled.
+        let _state_guard = skill_state_read_guard();
+
+        let mut updates = Vec::new();
+        for skill in group_skills {
+            // 在远程仓库中找到匹配的 Skill 目录
+            let remote_match = remote_skills.iter().find(|rs| {
+                // 匹配方式：安装名称的最后一段
+                let remote_install_name = rs.directory.rsplit('/').next().unwrap_or(&rs.directory);
+                remote_install_name.eq_ignore_ascii_case(&skill.directory)
+            });
+
+            let remote_skill_dir = match remote_match {
+                Some(rs) => match Self::resolve_skill_source_dir(temp_dir, &rs.directory) {
+                    Some(path) => path,
+                    None => continue,
+                },
+                None => continue,
+            };
+
+            let remote_hash = match Self::compute_dir_hash(&remote_skill_dir) {
+                Ok(h) => h,
+                Err(e) => {
+                    log::warn!("计算远程哈希失败 {}: {e}", skill.id);
+                    continue;
+                }
+            };
+
+            let local_hash = match Self::local_hash_for_update_check(
+                ssot_dir,
+                &skill.directory,
+                skill.content_hash.as_deref(),
+            ) {
+                Some((h, freshly_computed)) => {
+                    if freshly_computed {
+                        let _ = db.update_skill_hash(&skill.id, &h, 0);
+                    }
+                    Some(h)
+                }
+                None => None,
+            };
+
+            if local_hash.as_deref() != Some(&remote_hash) {
+                updates.push(SkillUpdateInfo {
+                    id: skill.id.clone(),
+                    name: skill.name.clone(),
+                    current_hash: local_hash,
+                    remote_hash,
+                });
+            }
+        }
+        updates
     }
 
     /// 持久化更新后的 Skill 元数据，并重新读取数据库中的权威应用启用状态。
