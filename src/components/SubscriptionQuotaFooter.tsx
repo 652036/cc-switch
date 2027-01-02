@@ -46,9 +46,9 @@ export const TIER_I18N_KEYS: Record<string, string> = {
 
 /** 根据使用百分比返回颜色 class */
 export function utilizationColor(utilization: number): string {
-  if (utilization >= 90) return "text-red-500 dark:text-red-400";
-  if (utilization >= 70) return "text-orange-500 dark:text-orange-400";
-  return "text-green-600 dark:text-green-400";
+  if (utilization >= 90) return "text-status-danger";
+  if (utilization >= 70) return "text-status-warning";
+  return "text-status-success";
 }
 
 /** 计算倒计时的纯时间字符串，如 "2h30m"、"3d12h" */
@@ -131,8 +131,8 @@ export const SubscriptionQuotaView: React.FC<SubscriptionQuotaViewProps> = ({
   if (quota.credentialStatus === "expired" && !quota.success) {
     if (inline) {
       return (
-        <div className="inline-flex items-center gap-2 text-xs rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/20 px-3 py-2 shadow-sm">
-          <div className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400">
+        <div className="inline-flex items-center gap-2 text-xs rounded-lg border border-status-warning/20 bg-status-warning-surface px-3 py-2 shadow-sm">
+          <div className="flex items-center gap-1.5 text-status-warning">
             <AlertCircle size={12} />
             <span>{t("subscription.expired")}</span>
           </div>
@@ -155,13 +155,13 @@ export const SubscriptionQuotaView: React.FC<SubscriptionQuotaViewProps> = ({
       );
     }
     return (
-      <div className="mt-3 rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/20 px-4 py-3 shadow-sm">
+      <div className="mt-3 rounded-xl border border-status-warning/20 bg-status-warning-surface px-4 py-3 shadow-sm">
         <div className="flex items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400">
+          <div className="flex items-center gap-2 text-status-warning">
             <AlertCircle size={14} />
             <div>
               <span className="font-medium">{t("subscription.expired")}</span>
-              <span className="ml-2 text-amber-500/70 dark:text-amber-400/70">
+              <span className="ml-2 text-status-warning">
                 {t("subscription.expiredHint", { tool: appIdForExpiredHint })}
               </span>
             </div>
@@ -171,7 +171,7 @@ export const SubscriptionQuotaView: React.FC<SubscriptionQuotaViewProps> = ({
             size="icon-xs"
             onClick={() => refetch()}
             disabled={loading}
-            className="hover:bg-amber-100 dark:hover:bg-amber-800/30 flex-shrink-0"
+            className="hover:bg-status-warning/10 flex-shrink-0"
             label={t("subscription.refresh")}
             title={t("subscription.refresh")}
           >
@@ -191,7 +191,7 @@ export const SubscriptionQuotaView: React.FC<SubscriptionQuotaViewProps> = ({
     if (inline) {
       return (
         <div className="inline-flex items-center gap-2 text-xs rounded-lg border border-border-default bg-card px-3 py-2 shadow-sm">
-          <div className="flex items-center gap-1.5 text-red-500 dark:text-red-400">
+          <div className="flex items-center gap-1.5 text-status-danger">
             <AlertCircle size={12} />
             <span>{t("subscription.queryFailed")}</span>
           </div>
@@ -216,7 +216,7 @@ export const SubscriptionQuotaView: React.FC<SubscriptionQuotaViewProps> = ({
     return (
       <div className="mt-3 rounded-xl border border-border-default bg-card px-4 py-3 shadow-sm">
         <div className="flex items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-2 text-red-500 dark:text-red-400">
+          <div className="flex items-center gap-2 text-status-danger">
             <AlertCircle size={14} />
             <span>{quota.error || t("subscription.queryFailed")}</span>
           </div>

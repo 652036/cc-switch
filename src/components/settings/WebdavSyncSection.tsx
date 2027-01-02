@@ -1002,10 +1002,10 @@ export function WebdavSyncSection({
       </header>
 
       {/* ─── Sync type selector ───────────────────────────── */}
-      <div className="flex items-center gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
         <label
           id={syncTypeLabelId}
-          className="w-40 text-xs font-medium text-foreground shrink-0"
+          className="sm:w-40 text-xs font-medium text-foreground shrink-0"
         >
           {t("settings.syncType.label")}
         </label>
@@ -1015,7 +1015,7 @@ export function WebdavSyncSection({
           disabled={isLoading || isS3Loading}
         >
           <SelectTrigger
-            className="text-xs flex-1"
+            className="text-xs flex-1 min-w-0"
             aria-labelledby={syncTypeLabelId}
           >
             <SelectValue />
@@ -1035,10 +1035,10 @@ export function WebdavSyncSection({
           {/* Config fields */}
           <div className="space-y-3">
             {/* Service preset selector */}
-            <div className="flex items-center gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
               <label
                 id={webdavPresetLabelId}
-                className="w-40 text-xs font-medium text-foreground shrink-0"
+                className="sm:w-40 text-xs font-medium text-foreground shrink-0"
               >
                 {t("settings.webdavSync.presets.label")}
               </label>
@@ -1048,7 +1048,7 @@ export function WebdavSyncSection({
                 disabled={isLoading}
               >
                 <SelectTrigger
-                  className="text-xs flex-1"
+                  className="text-xs flex-1 min-w-0"
                   aria-labelledby={webdavPresetLabelId}
                 >
                   <SelectValue />
@@ -1064,10 +1064,10 @@ export function WebdavSyncSection({
             </div>
 
             {/* Server URL */}
-            <div className="flex items-center gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
               <label
                 htmlFor={webdavBaseUrlId}
-                className="w-40 text-xs font-medium text-foreground shrink-0"
+                className="sm:w-40 text-xs font-medium text-foreground shrink-0"
               >
                 {t("settings.webdavSync.baseUrl")}
               </label>
@@ -1083,10 +1083,10 @@ export function WebdavSyncSection({
             </div>
 
             {/* Username */}
-            <div className="flex items-center gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
               <label
                 htmlFor={webdavUsernameId}
-                className="w-40 text-xs font-medium text-foreground shrink-0"
+                className="sm:w-40 text-xs font-medium text-foreground shrink-0"
               >
                 {t("settings.webdavSync.username")}
               </label>
@@ -1101,10 +1101,10 @@ export function WebdavSyncSection({
             </div>
 
             {/* Password */}
-            <div className="flex items-center gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
               <label
                 htmlFor={webdavPasswordId}
-                className="w-40 text-xs font-medium text-foreground shrink-0"
+                className="sm:w-40 text-xs font-medium text-foreground shrink-0"
               >
                 {t("settings.webdavSync.password")}
               </label>
@@ -1122,15 +1122,15 @@ export function WebdavSyncSection({
 
             {/* Preset hint */}
             {activePreset?.hint && (
-              <div className="flex items-start gap-2 pl-44 text-xs text-muted-foreground">
+              <div className="flex items-start gap-2 sm:pl-44 text-xs text-muted-foreground">
                 <Info className="h-3.5 w-3.5 shrink-0 mt-0.5" />
                 <span>{t(activePreset.hint)}</span>
               </div>
             )}
 
             {/* Remote Root */}
-            <div className="flex items-center gap-4">
-              <div className="w-40 shrink-0">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+              <div className="sm:w-40 shrink-0">
                 <label
                   htmlFor={webdavRemoteRootId}
                   className="block text-xs font-medium text-foreground"
@@ -1156,8 +1156,8 @@ export function WebdavSyncSection({
             </div>
 
             {/* Profile */}
-            <div className="flex items-center gap-4">
-              <div className="w-40 shrink-0">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+              <div className="sm:w-40 shrink-0">
                 <label
                   htmlFor={webdavProfileId}
                   className="block text-xs font-medium text-foreground"
@@ -1182,8 +1182,8 @@ export function WebdavSyncSection({
               />
             </div>
 
-            <div className="flex items-start gap-4">
-              <div className="w-40 shrink-0">
+            <div className="flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-4">
+              <div className="sm:w-40 shrink-0">
                 <label
                   htmlFor={webdavAutoSyncId}
                   className="block text-xs font-medium text-foreground cursor-pointer"
@@ -1255,13 +1255,13 @@ export function WebdavSyncSection({
 
             {/* Save status indicator */}
             {dirty && (
-              <span className="inline-flex items-center gap-1.5 text-xs text-amber-500 dark:text-amber-400 animate-in fade-in duration-200">
-                <span className="h-1.5 w-1.5 rounded-full bg-amber-500 dark:bg-amber-400" />
+              <span className="inline-flex items-center gap-1.5 text-xs text-status-warning animate-in fade-in duration-200">
+                <span className="h-1.5 w-1.5 rounded-full bg-status-warning" />
                 {t("settings.webdavSync.unsaved")}
               </span>
             )}
             {!dirty && justSaved && (
-              <span className="inline-flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400 animate-in fade-in duration-200">
+              <span className="inline-flex items-center gap-1.5 text-xs text-status-success animate-in fade-in duration-200">
                 <Check className="h-3 w-3" />
                 {t("settings.webdavSync.saved")}
               </span>
@@ -1317,10 +1317,10 @@ export function WebdavSyncSection({
         <div className="space-y-4 rounded-lg border border-border bg-muted/40 p-6">
           <div className="space-y-3">
             {/* S3 preset selector */}
-            <div className="flex items-center gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
               <label
                 id={s3PresetLabelId}
-                className="w-40 text-xs font-medium text-foreground shrink-0"
+                className="sm:w-40 text-xs font-medium text-foreground shrink-0"
               >
                 {t("settings.s3Sync.presets.label")}
               </label>
@@ -1330,7 +1330,7 @@ export function WebdavSyncSection({
                 disabled={isS3Loading}
               >
                 <SelectTrigger
-                  className="text-xs flex-1"
+                  className="text-xs flex-1 min-w-0"
                   aria-labelledby={s3PresetLabelId}
                 >
                   <SelectValue />
@@ -1347,17 +1347,17 @@ export function WebdavSyncSection({
 
             {/* Preset hint */}
             {activeS3Preset?.hint && (
-              <div className="flex items-start gap-2 pl-44 text-xs text-muted-foreground">
+              <div className="flex items-start gap-2 sm:pl-44 text-xs text-muted-foreground">
                 <Info className="h-3.5 w-3.5 shrink-0 mt-0.5" />
                 <span>{t(activeS3Preset.hint)}</span>
               </div>
             )}
 
             {/* Region */}
-            <div className="flex items-center gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
               <label
                 htmlFor={s3RegionId}
-                className="w-40 text-xs font-medium text-foreground shrink-0"
+                className="sm:w-40 text-xs font-medium text-foreground shrink-0"
               >
                 {t("settings.s3Sync.region")}
               </label>
@@ -1375,10 +1375,10 @@ export function WebdavSyncSection({
             </div>
 
             {/* Bucket */}
-            <div className="flex items-center gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
               <label
                 htmlFor={s3BucketId}
-                className="w-40 text-xs font-medium text-foreground shrink-0"
+                className="sm:w-40 text-xs font-medium text-foreground shrink-0"
               >
                 {t("settings.s3Sync.bucket")}
               </label>
@@ -1396,10 +1396,10 @@ export function WebdavSyncSection({
             </div>
 
             {/* Access Key ID */}
-            <div className="flex items-center gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
               <label
                 htmlFor={s3AccessKeyIdInputId}
-                className="w-40 text-xs font-medium text-foreground shrink-0"
+                className="sm:w-40 text-xs font-medium text-foreground shrink-0"
               >
                 {t("settings.s3Sync.accessKeyId")}
               </label>
@@ -1417,10 +1417,10 @@ export function WebdavSyncSection({
             </div>
 
             {/* Secret Access Key */}
-            <div className="flex items-center gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
               <label
                 htmlFor={s3SecretAccessKeyId}
-                className="w-40 text-xs font-medium text-foreground shrink-0"
+                className="sm:w-40 text-xs font-medium text-foreground shrink-0"
               >
                 {t("settings.s3Sync.secretAccessKey")}
               </label>
@@ -1441,8 +1441,8 @@ export function WebdavSyncSection({
             </div>
 
             {/* Endpoint (optional) */}
-            <div className="flex items-center gap-4">
-              <div className="w-40 shrink-0">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+              <div className="sm:w-40 shrink-0">
                 <label
                   htmlFor={s3EndpointId}
                   className="block text-xs font-medium text-foreground"
@@ -1471,8 +1471,8 @@ export function WebdavSyncSection({
             </div>
 
             {/* Remote Root */}
-            <div className="flex items-center gap-4">
-              <div className="w-40 shrink-0">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+              <div className="sm:w-40 shrink-0">
                 <label
                   htmlFor={s3RemoteRootId}
                   className="block text-xs font-medium text-foreground"
@@ -1501,8 +1501,8 @@ export function WebdavSyncSection({
             </div>
 
             {/* Profile */}
-            <div className="flex items-center gap-4">
-              <div className="w-40 shrink-0">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+              <div className="sm:w-40 shrink-0">
                 <label
                   htmlFor={s3ProfileId}
                   className="block text-xs font-medium text-foreground"
@@ -1531,8 +1531,8 @@ export function WebdavSyncSection({
             </div>
 
             {/* Auto Sync toggle */}
-            <div className="flex items-start gap-4">
-              <div className="w-40 shrink-0">
+            <div className="flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-4">
+              <div className="sm:w-40 shrink-0">
                 <label
                   htmlFor={s3AutoSyncId}
                   className="block text-xs font-medium text-foreground cursor-pointer"
@@ -1562,8 +1562,8 @@ export function WebdavSyncSection({
             </div>
 
             {/* Enabled toggle */}
-            <div className="flex items-start gap-4">
-              <div className="w-40 shrink-0">
+            <div className="flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-4">
+              <div className="sm:w-40 shrink-0">
                 <label
                   htmlFor={s3EnabledId}
                   className="block text-xs font-medium text-foreground cursor-pointer"
@@ -1640,13 +1640,13 @@ export function WebdavSyncSection({
 
             {/* Save status indicator */}
             {s3Dirty && (
-              <span className="inline-flex items-center gap-1.5 text-xs text-amber-500 dark:text-amber-400 animate-in fade-in duration-200">
-                <span className="h-1.5 w-1.5 rounded-full bg-amber-500 dark:bg-amber-400" />
+              <span className="inline-flex items-center gap-1.5 text-xs text-status-warning animate-in fade-in duration-200">
+                <span className="h-1.5 w-1.5 rounded-full bg-status-warning" />
                 {t("settings.s3Sync.unsaved")}
               </span>
             )}
             {!s3Dirty && s3JustSaved && (
-              <span className="inline-flex items-center gap-1.5 text-xs text-emerald-600 dark:text-emerald-400 animate-in fade-in duration-200">
+              <span className="inline-flex items-center gap-1.5 text-xs text-status-success animate-in fade-in duration-200">
                 <Check className="h-3 w-3" />
                 {t("settings.s3Sync.saved")}
               </span>
@@ -1767,7 +1767,7 @@ export function WebdavSyncSection({
                   </p>
                 )}
                 {remoteInfo && remoteIsLegacy && (
-                  <p className="font-medium text-amber-600 dark:text-amber-400">
+                  <p className="font-medium text-status-warning">
                     {t("settings.webdavSync.confirmUpload.legacyNotice")}
                   </p>
                 )}
@@ -1837,7 +1837,7 @@ export function WebdavSyncSection({
                   </dl>
                 )}
                 {remoteInfo?.layout === "legacy" && (
-                  <p className="font-medium text-amber-600 dark:text-amber-400">
+                  <p className="font-medium text-status-warning">
                     {t("settings.webdavSync.confirmDownload.legacyNotice")}
                   </p>
                 )}

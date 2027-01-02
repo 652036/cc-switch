@@ -342,6 +342,7 @@ export function OpenClawFormFields({
                       variant="ghost"
                       onClick={() => toggleModelAdvanced(modelKey)}
                       aria-expanded={isExpanded}
+                      aria-controls={`openclaw-model-details-${modelKey}`}
                       label={t("openclaw.toggleModelDetails", {
                         defaultValue: "展开或收起模型详情",
                       })}
@@ -400,7 +401,10 @@ export function OpenClawFormFields({
                   </div>
 
                   {isExpanded && (
-                    <div className="ml-9 grid gap-3 border-l-2 border-muted pl-4 sm:grid-cols-2 animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none">
+                    <div
+                      id={`openclaw-model-details-${modelKey}`}
+                      className="ml-9 grid gap-3 border-l-2 border-muted pl-4 sm:grid-cols-2 animate-in fade-in-0 slide-in-from-top-1 duration-200 motion-reduce:animate-none"
+                    >
                       <div className="flex min-h-9 flex-wrap items-center gap-x-8 gap-y-2 sm:col-span-2">
                         <div className="flex items-center gap-2.5">
                           <FormLabel

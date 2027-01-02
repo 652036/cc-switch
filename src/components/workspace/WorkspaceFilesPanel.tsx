@@ -86,7 +86,7 @@ const WorkspaceFilesPanel: React.FC = () => {
     <div className="px-6 pt-4 pb-8">
       <button
         type="button"
-        className="text-sm text-muted-foreground mb-6 cursor-pointer hover:text-foreground transition-colors inline-flex items-center gap-1 rounded-sm focus-ring"
+        className="hit-target-24 text-sm text-muted-foreground mb-6 cursor-pointer hover:text-foreground transition-colors inline-flex items-center gap-1 rounded-sm focus-ring"
         onClick={() => workspaceApi.openDirectory("workspace")}
         title={t("workspace.openDirectory")}
       >

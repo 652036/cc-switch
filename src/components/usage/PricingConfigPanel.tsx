@@ -256,7 +256,7 @@ export function PricingConfigPanel() {
             iconClassName="h-4 w-4 text-muted-foreground"
           />
         ) : (
-          <div className="rounded-md border border-border/50 overflow-hidden">
+          <div className="rounded-md border border-border/50 overflow-x-auto">
             <Table>
               <TableCaption className="sr-only">
                 {t("settings.globalProxy.pricingDefaultsTitle")}
@@ -324,7 +324,7 @@ export function PricingConfigPanel() {
                         disabled={isSaving}
                       >
                         <SelectTrigger
-                          className="h-7 w-28"
+                          className="min-h-7 h-auto min-w-0 w-28"
                           aria-label={`${t(`apps.${app}`)} ${t("settings.globalProxy.pricingModelSourceLabel")}`}
                         >
                           <SelectValue />

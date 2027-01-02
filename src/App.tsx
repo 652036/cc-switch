@@ -1621,10 +1621,16 @@ function App() {
                       <Download className="w-4 h-4 mr-2" />
                       {t("skills.import")}
                       {hasUnmanagedSkills && (
-                        <span
-                          className="absolute top-1 right-1 h-2 w-2 rounded-full bg-green-500"
-                          aria-hidden="true"
-                        />
+                        <>
+                          <span
+                            className="absolute top-1 right-1 h-2 w-2 rounded-full bg-status-success ring-1 ring-background forced-colors:bg-[Highlight]"
+                            aria-hidden="true"
+                          />
+                          <span className="sr-only">
+                            {" "}
+                            ({t("skills.unmanagedAvailable")})
+                          </span>
+                        </>
                       )}
                     </Button>
                     <Button

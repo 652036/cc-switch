@@ -1,4 +1,4 @@
-import { memo, useState } from "react";
+import { memo, useId, useState } from "react";
 import { ChevronDown, ChevronUp, Copy } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -35,6 +35,7 @@ export const SessionMessageItem = memo(function SessionMessageItem({
 }: SessionMessageItemProps) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
+  const contentId = useId();
 
   const isLong = message.content.length > COLLAPSE_THRESHOLD;
   const hasSearchMatch =
@@ -88,7 +89,10 @@ export const SessionMessageItem = memo(function SessionMessageItem({
           </span>
         )}
       </div>
-      <div className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-sm leading-relaxed min-w-0">
+      <div
+        id={contentId}
+        className="whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-sm leading-relaxed min-w-0"
+      >
         {searchQuery
           ? highlightText(displayContent, searchQuery)
           : displayContent}
@@ -97,8 +101,9 @@ export const SessionMessageItem = memo(function SessionMessageItem({
         <button
           type="button"
           aria-expanded={expanded}
+          aria-controls={contentId}
           onClick={() => setExpanded((v) => !v)}
-          className="flex items-center gap-1 mt-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
+          className="hit-target-24 flex items-center gap-1 mt-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
         >
           {expanded ? (
             <>
@@ -113,7 +118,7 @@ export const SessionMessageItem = memo(function SessionMessageItem({
               {t("sessionManager.expandContent", {
                 defaultValue: "展开完整内容",
               })}
-              <span className="text-muted-foreground/60">
+              <span className="text-muted-foreground">
                 ({Math.round(message.content.length / 1000)}k)
               </span>
             </>

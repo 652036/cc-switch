@@ -5,6 +5,7 @@ import { FormProvider, useForm } from "react-hook-form";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import {
   Table,
   TableBody,
@@ -15,6 +16,9 @@ import {
 } from "@/components/ui/table";
 import { LocalProxyRequestOverridesField } from "@/components/providers/forms/LocalProxyRequestOverridesField";
 import { PricingConfigPanel } from "@/components/usage/PricingConfigPanel";
+import { AppToggleGroup } from "@/components/common/AppToggleGroup";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import MarkdownEditor from "@/components/MarkdownEditor";
 
 vi.mock("@/lib/query/usage", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/query/usage")>();
@@ -109,11 +113,12 @@ function hasAncestorTag(node: ts.Node, tags: Set<string>): boolean {
 }
 
 describe("Accessible name AST regression guard & scoped table primitives", () => {
-  describe("TypeScript AST guard across src/components/**/*.tsx", () => {
+  describe("TypeScript AST guard across src/components/**/*.tsx and src/App.tsx", () => {
     const componentsRoot = path.resolve(process.cwd(), "src/components");
-    const files = walkTsxFiles(componentsRoot);
+    const appFile = path.resolve(process.cwd(), "src/App.tsx");
+    const files = [...walkTsxFiles(componentsRoot), appFile];
 
-    it("has zero unlabeled Input/Textarea/Switch/ImeSafeInput/DeferredKeyInput/ComboboxTrigger/role=combobox elements", () => {
+    it("has zero unlabeled form/combobox/editor controls", () => {
       const violations: string[] = [];
       const guardedControlTags = new Set([
         "Input",
@@ -122,6 +127,11 @@ describe("Accessible name AST regression guard & scoped table primitives", () =>
         "ImeSafeInput",
         "DeferredKeyInput",
         "ComboboxTrigger",
+        "SelectTrigger",
+        "Checkbox",
+        "RadioGroupItem",
+        "Slider",
+        "MarkdownEditor",
       ]);
 
       for (const file of files) {
@@ -186,7 +196,9 @@ describe("Accessible name AST regression guard & scoped table primitives", () =>
 
               const hasAria =
                 Boolean(getJsxAttr(attrs, "aria-label")) ||
-                Boolean(getJsxAttr(attrs, "aria-labelledby"));
+                Boolean(getJsxAttr(attrs, "aria-labelledby")) ||
+                (tag === "MarkdownEditor" &&
+                  Boolean(getJsxAttr(attrs, "ariaLabel")));
               const insideWrapper = hasAncestorTag(
                 node,
                 new Set(["FormControl", "FormFieldRow", "label", "Label"]),
@@ -228,6 +240,104 @@ describe("Accessible name AST regression guard & scoped table primitives", () =>
                   `${relPath}:${line + 1} <${tag}> missing aria-controls`,
                 );
               }
+            }
+          }
+          ts.forEachChild(node, visit);
+        };
+        visit(sf);
+      }
+
+      expect(violations).toEqual([]);
+    });
+
+    it("requires aria-controls on disclosure triggers using aria-expanded", () => {
+      const violations: string[] = [];
+
+      for (const file of files) {
+        const relPath = path.relative(process.cwd(), file).replace(/\\/g, "/");
+        if (relPath.startsWith("src/components/ui/")) continue;
+        const source = fs.readFileSync(file, "utf8");
+        const sf = ts.createSourceFile(
+          file,
+          source,
+          ts.ScriptTarget.Latest,
+          true,
+          ts.ScriptKind.TSX,
+        );
+
+        const visit = (node: ts.Node) => {
+          if (
+            ts.isJsxOpeningElement(node) ||
+            ts.isJsxSelfClosingElement(node)
+          ) {
+            const attrs = node.attributes;
+            if (
+              getJsxAttr(attrs, "aria-expanded") &&
+              !getJsxAttr(attrs, "aria-controls")
+            ) {
+              const { line } = sf.getLineAndCharacterOfPosition(
+                node.getStart(sf),
+              );
+              violations.push(
+                `${relPath}:${line + 1} <${getJsxTagName(node)}> has aria-expanded without aria-controls`,
+              );
+            }
+          }
+          ts.forEachChild(node, visit);
+        };
+        visit(sf);
+      }
+
+      expect(violations).toEqual([]);
+    });
+
+    it("requires aria-pressed on credential visibility toggle buttons rendering Eye/EyeOff", () => {
+      const violations: string[] = [];
+      const buttonTags = new Set(["button", "Button", "IconButton"]);
+
+      const containsEyeIcon = (node: ts.Node, sf: ts.SourceFile): boolean => {
+        let found = false;
+        const walk = (n: ts.Node) => {
+          if (found) return;
+          if (ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) {
+            const name = n.tagName.getText(sf);
+            if (name === "Eye" || name === "EyeOff") {
+              found = true;
+              return;
+            }
+          }
+          ts.forEachChild(n, walk);
+        };
+        walk(node);
+        return found;
+      };
+
+      for (const file of files) {
+        const relPath = path.relative(process.cwd(), file).replace(/\\/g, "/");
+        if (relPath.startsWith("src/components/ui/")) continue;
+        const source = fs.readFileSync(file, "utf8");
+        const sf = ts.createSourceFile(
+          file,
+          source,
+          ts.ScriptTarget.Latest,
+          true,
+          ts.ScriptKind.TSX,
+        );
+
+        const visit = (node: ts.Node) => {
+          if (ts.isJsxElement(node)) {
+            const tag = getJsxTagName(node.openingElement);
+            if (
+              buttonTags.has(tag) &&
+              containsEyeIcon(node, sf) &&
+              !getJsxAttr(node.openingElement.attributes, "aria-pressed")
+            ) {
+              const { line } = sf.getLineAndCharacterOfPosition(
+                node.getStart(sf),
+              );
+              violations.push(
+                `${relPath}:${line + 1} <${tag}> with Eye/EyeOff missing aria-pressed`,
+              );
             }
           }
           ts.forEachChild(node, visit);
@@ -371,6 +481,91 @@ describe("Accessible name AST regression guard & scoped table primitives", () =>
       for (const input of inputs) {
         expect(input).toHaveAccessibleName();
       }
+    });
+  });
+
+  describe("AppToggleGroup aria-disabled behavior", () => {
+    it("uses aria-disabled instead of native disabled and ignores clicks when disabled", async () => {
+      const user = userEvent.setup();
+      const onToggle = vi.fn();
+      render(
+        <TooltipProvider>
+          <AppToggleGroup
+            apps={{ claude: true, codex: false, gemini: false, opencode: false }}
+            onToggle={onToggle}
+            disabled={true}
+          />
+        </TooltipProvider>,
+      );
+
+      const claudeBtn = screen.getByRole("button", { name: "Claude" });
+      expect(claudeBtn).not.toBeDisabled();
+      expect(claudeBtn).toHaveAttribute("aria-disabled", "true");
+      await user.click(claudeBtn);
+      expect(onToggle).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("MarkdownEditor dynamic ariaInvalid and ariaDescribedBy", () => {
+    it("updates aria-invalid and aria-describedby via Compartment without recreating editor", () => {
+      const { container, rerender } = render(
+        <MarkdownEditor
+          value="hello"
+          onChange={vi.fn()}
+          ariaLabel="Prompt editor"
+          ariaInvalid={false}
+        />,
+      );
+
+      const contentEl = container.querySelector(".cm-content");
+      expect(contentEl).not.toBeNull();
+      expect(contentEl).not.toHaveAttribute("aria-invalid", "true");
+
+      rerender(
+        <MarkdownEditor
+          value="hello"
+          onChange={vi.fn()}
+          ariaLabel="Prompt editor"
+          ariaInvalid={true}
+          ariaDescribedBy="prompt-error-id"
+        />,
+      );
+
+      const contentElAfter = container.querySelector(".cm-content");
+      expect(contentElAfter).toBe(contentEl);
+      expect(contentElAfter).toHaveAttribute("aria-invalid", "true");
+      expect(contentElAfter).toHaveAttribute(
+        "aria-describedby",
+        "prompt-error-id",
+      );
+    });
+  });
+
+  describe("Reduced-motion and error toast duration guards", () => {
+    it("wraps app roots with MotionConfig reducedMotion='user' and pauses utility animations", () => {
+      const mainSource = fs.readFileSync(
+        path.resolve(process.cwd(), "src/main.tsx"),
+        "utf8",
+      );
+      expect(mainSource).toContain('reducedMotion="user"');
+
+      const css = fs.readFileSync(
+        path.resolve(process.cwd(), "src/index.css"),
+        "utf8",
+      );
+      expect(css).toContain("@media (prefers-reduced-motion: reduce)");
+      expect(css).toContain(".animate-spin");
+      expect(css).toContain(".animate-pulse");
+      expect(css).toContain(".animate-pulse-slow");
+      expect(css).toContain(".animate-slide-down");
+    });
+
+    it("does not hardcode duration: 8000 on toast.error in useStreamCheck", () => {
+      const source = fs.readFileSync(
+        path.resolve(process.cwd(), "src/hooks/useStreamCheck.ts"),
+        "utf8",
+      );
+      expect(source).not.toContain("duration: 8000");
     });
   });
 });

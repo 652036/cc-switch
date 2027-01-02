@@ -55,6 +55,7 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
   const docsInputId = `${idPrefix}-docs`;
   const configLabelId = `${idPrefix}-config-label`;
   const configErrorId = `${idPrefix}-config-error`;
+  const metadataSectionId = `${idPrefix}-metadata`;
   const { formatTomlError, validateTomlConfig, validateJsonConfig } =
     useMcpValidation();
 
@@ -466,33 +467,35 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
                   {t("mcp.presets.title")}
                 </label>
                 <div className="flex flex-wrap gap-2">
-                  <button
+                  <Button
                     type="button"
+                    variant={selectedPreset === -1 ? "mcp" : "secondary"}
                     onClick={applyCustom}
-                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+                    className={
                       selectedPreset === -1
-                        ? "bg-emerald-500 text-white dark:bg-emerald-600"
+                        ? ""
                         : "bg-accent text-muted-foreground hover:bg-accent/80"
-                    }`}
+                    }
                   >
                     {t("presetSelector.custom")}
-                  </button>
+                  </Button>
                   {mcpPresets.map((preset, idx) => {
                     const descriptionKey = `mcp.presets.${preset.id}.description`;
                     return (
-                      <button
+                      <Button
                         key={preset.id}
                         type="button"
+                        variant={selectedPreset === idx ? "mcp" : "secondary"}
                         onClick={() => applyPreset(idx)}
-                        className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+                        className={
                           selectedPreset === idx
-                            ? "bg-emerald-500 text-white dark:bg-emerald-600"
+                            ? ""
                             : "bg-accent text-muted-foreground hover:bg-accent/80"
-                        }`}
+                        }
                         title={t(descriptionKey)}
                       >
                         {preset.id}
-                      </button>
+                      </Button>
                     );
                   })}
                 </div>
@@ -506,14 +509,15 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
                   htmlFor={titleInputId}
                   className="block text-sm font-medium text-foreground"
                 >
-                  {t("mcp.form.title")} <span className="text-red-500">*</span>
+                  {t("mcp.form.title")}{" "}
+                  <span className="text-status-danger">*</span>
                 </label>
                 {!isEditing && idError && (
                   <span
                     id={titleErrorId}
                     role="alert"
                     aria-atomic="true"
-                    className="text-xs text-red-500 dark:text-red-400"
+                    className="text-xs text-status-danger"
                   >
                     {idError}
                   </span>
@@ -658,13 +662,15 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
             <div>
               <button
                 type="button"
+                aria-expanded={showMetadata}
+                aria-controls={metadataSectionId}
                 onClick={() => setShowMetadata(!showMetadata)}
-                className="flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors"
+                className="hit-target-24 gap-2 text-sm font-medium text-muted-foreground hover:text-foreground transition-colors"
               >
                 {showMetadata ? (
-                  <ChevronUp size={16} />
+                  <ChevronUp size={16} aria-hidden="true" />
                 ) : (
-                  <ChevronDown size={16} />
+                  <ChevronDown size={16} aria-hidden="true" />
                 )}
                 {t("mcp.form.additionalInfo")}
               </button>
@@ -672,7 +678,7 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
 
             {/* 附加信息区域（可折叠） */}
             {showMetadata && (
-              <>
+              <div id={metadataSectionId} className="space-y-6">
                 <div>
                   <label
                     htmlFor={descriptionInputId}
@@ -736,7 +742,7 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
                     onChange={(e) => setFormDocs(e.target.value)}
                   />
                 </div>
-              </>
+              </div>
             )}
           </div>
 
@@ -753,7 +759,7 @@ const McpFormModal: React.FC<McpFormModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsWizardOpen(true)}
-                  className="text-sm text-blue-500 dark:text-blue-400 hover:text-blue-600 dark:hover:text-blue-300 transition-colors"
+                  className="hit-target-24 text-sm text-status-info hover:underline transition-colors"
                 >
                   {t("mcp.form.useWizard")}
                 </button>

@@ -504,7 +504,7 @@ export function OmoFormFields({
         }
       >
         <SelectTrigger
-          className="w-28 min-w-0 h-8 overflow-hidden text-xs shrink-0"
+          className="min-h-8 h-auto w-28 min-w-0 text-xs shrink-0"
           title={selectedVariantLabel}
           aria-label={selectedVariantLabel}
         >

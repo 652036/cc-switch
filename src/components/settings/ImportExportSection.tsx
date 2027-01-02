@@ -148,7 +148,7 @@ function ImportStatusMessage({
     return (
       <StatusRegion
         politeness="polite"
-        className={`${baseClass} border-blue-500/30 bg-blue-500/10 text-blue-600 dark:text-blue-400`}
+        className={`${baseClass} border-status-info/30 bg-status-info-surface text-status-info`}
       >
         <Loader2
           aria-hidden="true"
@@ -156,9 +156,7 @@ function ImportStatusMessage({
         />
         <div>
           <p className="font-semibold">{t("settings.importing")}</p>
-          <p className="text-blue-600/80 dark:text-blue-400/80">
-            {t("common.loading")}
-          </p>
+          <p className="text-status-info">{t("common.loading")}</p>
         </div>
       </StatusRegion>
     );
@@ -168,7 +166,7 @@ function ImportStatusMessage({
     return (
       <StatusRegion
         politeness="polite"
-        className={`${baseClass} border-green-500/30 bg-green-500/10 text-green-700 dark:text-green-400`}
+        className={`${baseClass} border-status-success/30 bg-status-success-surface text-status-success`}
       >
         <CheckCircle2
           aria-hidden="true"
@@ -177,13 +175,11 @@ function ImportStatusMessage({
         <div className="space-y-1.5">
           <p className="font-semibold">{t("settings.importSuccess")}</p>
           {backupId ? (
-            <p className="text-xs text-green-600/80 dark:text-green-400/80">
+            <p className="text-xs text-status-success">
               {t("settings.backupId")}: {backupId}
             </p>
           ) : null}
-          <p className="text-green-600/80 dark:text-green-400/80">
-            {t("settings.autoReload")}
-          </p>
+          <p className="text-status-success">{t("settings.autoReload")}</p>
         </div>
       </StatusRegion>
     );
@@ -193,7 +189,7 @@ function ImportStatusMessage({
     return (
       <StatusRegion
         politeness="polite"
-        className={`${baseClass} border-yellow-500/30 bg-yellow-500/10 text-yellow-700 dark:text-yellow-400`}
+        className={`${baseClass} border-status-warning/30 bg-status-warning-surface text-status-warning`}
       >
         <AlertCircle
           aria-hidden="true"
@@ -201,7 +197,7 @@ function ImportStatusMessage({
         />
         <div className="space-y-1.5">
           <p className="font-semibold">{t("settings.importPartialSuccess")}</p>
-          <p className="text-yellow-600/80 dark:text-yellow-400/80">
+          <p className="text-status-warning">
             {t("settings.importPartialHint")}
           </p>
         </div>
@@ -214,7 +210,7 @@ function ImportStatusMessage({
   return (
     <StatusRegion
       politeness="assertive"
-      className={`${baseClass} border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400`}
+      className={`${baseClass} border-status-danger/30 bg-status-danger-surface text-status-danger`}
     >
       <AlertCircle
         aria-hidden="true"
@@ -222,7 +218,7 @@ function ImportStatusMessage({
       />
       <div className="space-y-1.5">
         <p className="font-semibold">{t("settings.importFailed")}</p>
-        <p className="text-red-600/80 dark:text-red-400/80">{message}</p>
+        <p className="text-status-danger">{message}</p>
       </div>
     </StatusRegion>
   );

@@ -72,7 +72,7 @@ interface ProviderActionsProps {
 // 的 wrapper 上才会在 hover 时显示（见下方 <span> 包裹）。
 interface MainButtonState {
   disabled: boolean;
-  variant: "default" | "secondary";
+  variant: "default" | "secondary" | "mcp";
   className: string;
   icon: JSX.Element;
   text: string;
@@ -203,9 +203,8 @@ export function ProviderActions({
       }
       return {
         disabled: false,
-        variant: "default" as const,
-        className:
-          "bg-emerald-500 hover:bg-emerald-600 dark:bg-emerald-600 dark:hover:bg-emerald-700",
+        variant: "mcp" as const,
+        className: "",
         icon: <Plus className="h-4 w-4" />,
         text:
           appId === "pi"
@@ -259,10 +258,8 @@ export function ProviderActions({
 
     return {
       disabled: false,
-      variant: "default" as const,
-      className: isProxyTakeover
-        ? "bg-emerald-500 hover:bg-emerald-600 dark:bg-emerald-600 dark:hover:bg-emerald-700"
-        : "",
+      variant: (isProxyTakeover ? "mcp" : "default") as "mcp" | "default",
+      className: "",
       icon: <Play className="h-4 w-4" />,
       text: t("provider.enable"),
     };
@@ -394,7 +391,7 @@ export function ProviderActions({
         </Button>
       </span>
 
-      <div className="flex items-center gap-1">
+      <div className="flex flex-wrap items-center justify-end gap-1">
         {(onMoveUp || onMoveDown) && (
           <>
             <IconButton
@@ -491,10 +488,7 @@ export function ProviderActions({
             onClick={onOpenTerminal}
             label={t("provider.openTerminal", "打开终端")}
             title={t("provider.openTerminal", "打开终端")}
-            className={cn(
-              iconButtonClass,
-              "hover:text-emerald-600 dark:hover:text-emerald-400",
-            )}
+            className={cn(iconButtonClass, "hover:text-status-success")}
           >
             <Terminal className="h-4 w-4" />
           </IconButton>
@@ -508,7 +502,7 @@ export function ProviderActions({
           title={deleteHint}
           className={cn(
             iconButtonClass,
-            canDelete && "hover:text-red-500 dark:hover:text-red-400",
+            canDelete && "hover:text-status-danger",
             !canDelete && "opacity-40 cursor-not-allowed text-muted-foreground",
           )}
         >

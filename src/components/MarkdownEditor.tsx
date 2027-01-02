@@ -1,14 +1,16 @@
-import React, { useRef, useEffect } from "react";
+import React, { useRef, useEffect, useMemo } from "react";
 import { EditorView, basicSetup } from "codemirror";
 import { markdown } from "@codemirror/lang-markdown";
 import { oneDark } from "@codemirror/theme-one-dark";
-import { EditorState } from "@codemirror/state";
+import { Compartment, EditorState } from "@codemirror/state";
 import { placeholder as placeholderExt } from "@codemirror/view";
 
 interface MarkdownEditorProps {
   id?: string;
   ariaLabel?: string;
   ariaLabelledBy?: string;
+  ariaDescribedBy?: string;
+  ariaInvalid?: boolean;
   value: string;
   onChange?: (value: string) => void;
   placeholder?: string;
@@ -23,6 +25,8 @@ const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
   id,
   ariaLabel,
   ariaLabelledBy,
+  ariaDescribedBy,
+  ariaInvalid,
   value,
   onChange,
   placeholder: placeholderText = "",
@@ -34,6 +38,19 @@ const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
 }) => {
   const editorRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
+  const contentAttrsCompartment = useMemo(() => new Compartment(), []);
+  const contentAttributes = useMemo<Record<string, string>>(() => {
+    const attrs: Record<string, string> = {};
+    if (ariaLabel) attrs["aria-label"] = ariaLabel;
+    if (ariaLabelledBy) attrs["aria-labelledby"] = ariaLabelledBy;
+    if (ariaDescribedBy) attrs["aria-describedby"] = ariaDescribedBy;
+    if (ariaInvalid !== undefined) {
+      attrs["aria-invalid"] = ariaInvalid ? "true" : "false";
+    }
+    return attrs;
+  }, [ariaLabel, ariaLabelledBy, ariaDescribedBy, ariaInvalid]);
+  const contentAttributesRef = useRef(contentAttributes);
+  contentAttributesRef.current = contentAttributes;
 
   useEffect(() => {
     if (!editorRef.current) return;
@@ -60,15 +77,10 @@ const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
       "&.cm-focused": {
         outline: "none",
       },
+      ".cm-placeholder": {
+        color: "hsl(var(--muted-foreground))",
+      },
     });
-
-    const contentAttrs: Record<string, string> = {};
-    if (ariaLabel) {
-      contentAttrs["aria-label"] = ariaLabel;
-    }
-    if (ariaLabelledBy) {
-      contentAttrs["aria-labelledby"] = ariaLabelledBy;
-    }
 
     const extensions = [
       basicSetup,
@@ -76,7 +88,9 @@ const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
       baseTheme,
       EditorView.lineWrapping,
       EditorState.readOnly.of(readOnly),
-      EditorView.contentAttributes.of(contentAttrs),
+      contentAttrsCompartment.of(
+        EditorView.contentAttributes.of(contentAttributesRef.current),
+      ),
     ];
 
     if (!readOnly) {
@@ -146,14 +160,22 @@ const MarkdownEditor: React.FC<MarkdownEditorProps> = ({
       viewRef.current = null;
     };
   }, [
-    ariaLabel,
-    ariaLabelledBy,
+    contentAttrsCompartment,
     darkMode,
     readOnly,
     minHeight,
     maxHeight,
     placeholderText,
   ]); // 添加 placeholderText 依赖以支持国际化切换
+
+  useEffect(() => {
+    if (!viewRef.current) return;
+    viewRef.current.dispatch({
+      effects: contentAttrsCompartment.reconfigure(
+        EditorView.contentAttributes.of(contentAttributes),
+      ),
+    });
+  }, [contentAttributes, contentAttrsCompartment]);
 
   // 当 value 从外部改变时更新编辑器内容
   useEffect(() => {

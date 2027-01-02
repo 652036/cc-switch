@@ -235,6 +235,13 @@ html[data-window-active="false"] .status-heartbeat {
   .pi-thinking-popover[data-state] {
     animation: none;
   }
+
+  .animate-spin,
+  .animate-pulse,
+  .animate-pulse-slow,
+  .animate-slide-down {
+    animation: none !important;
+  }
 }
 
 ::-webkit-scrollbar {
@@ -282,6 +289,10 @@ html[data-window-active="false"] .status-heartbeat {
 @layer utilities {
   .focus-ring {
     @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:forced-colors:outline focus-visible:forced-colors:outline-2 focus-visible:forced-colors:outline-offset-2 focus-visible:forced-colors:outline-[Highlight];
+  }
+
+  .menu-item-focus-ring {
+    @apply outline-none focus:ring-2 focus:ring-inset focus:ring-ring focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[selected=true]:ring-2 data-[selected=true]:ring-inset data-[selected=true]:ring-ring focus:forced-colors:outline focus:forced-colors:outline-2 focus:forced-colors:-outline-offset-2 focus:forced-colors:outline-[Highlight] data-[selected=true]:forced-colors:outline data-[selected=true]:forced-colors:outline-2 data-[selected=true]:forced-colors:-outline-offset-2 data-[selected=true]:forced-colors:outline-[Highlight];
   }
 
   .target-min-24 {
@@ -498,5 +509,53 @@ input[type="password"]::-ms-clear {
     background: Highlight;
     color: HighlightText;
     outline-color: Highlight;
+  }
+}
+
+/* Map Sonner richColors semantic variables to WCAG AA status tokens. */
+[data-sonner-toaster][data-sonner-theme="light"],
+[data-sonner-toaster][data-sonner-theme="dark"] {
+  --normal-bg: hsl(var(--background));
+  --normal-border: hsl(var(--border));
+  --normal-text: hsl(var(--foreground));
+
+  --success-bg: hsl(var(--status-success-surface));
+  --success-border: hsl(var(--status-success) / 0.35);
+  --success-text: hsl(var(--status-success));
+
+  --info-bg: hsl(var(--status-info-surface));
+  --info-border: hsl(var(--status-info) / 0.35);
+  --info-text: hsl(var(--status-info));
+
+  --warning-bg: hsl(var(--status-warning-surface));
+  --warning-border: hsl(var(--status-warning) / 0.35);
+  --warning-text: hsl(var(--status-warning));
+
+  --error-bg: hsl(var(--status-danger-surface));
+  --error-border: hsl(var(--status-danger) / 0.35);
+  --error-text: hsl(var(--status-danger));
+}
+
+[data-sonner-toaster] [data-sonner-toast]:focus-visible,
+[data-sonner-toaster]
+  [data-sonner-toast][data-styled="true"]
+  [data-button]:focus-visible,
+[data-sonner-toaster]
+  [data-sonner-toast][data-styled="true"]
+  [data-close-button]:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px hsl(var(--ring));
+}
+
+@media (forced-colors: active) {
+  [data-sonner-toaster] [data-sonner-toast]:focus-visible,
+  [data-sonner-toaster]
+    [data-sonner-toast][data-styled="true"]
+    [data-button]:focus-visible,
+  [data-sonner-toaster]
+    [data-sonner-toast][data-styled="true"]
+    [data-close-button]:focus-visible {
+    outline: 2px solid Highlight;
   }
 }

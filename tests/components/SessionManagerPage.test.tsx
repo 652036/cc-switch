@@ -230,8 +230,9 @@ describe("SessionManagerPage", () => {
 
     renderPage("pi");
 
-    const notice = await screen.findByRole("status");
-    expect(notice).toHaveTextContent(".pi/sessions");
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(".pi/sessions"),
+    );
     expect(discovery).toHaveBeenCalledTimes(1);
     discovery.mockRestore();
   });

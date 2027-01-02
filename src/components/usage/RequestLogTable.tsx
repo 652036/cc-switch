@@ -416,9 +416,9 @@ export function RequestLogTable({
               </Table>
             </div>
 
-            <div className="flex items-center justify-between text-sm text-muted-foreground">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
               <span>{t("usage.totalRecords", { total })}</span>
-              <div className="flex items-center gap-1">
+              <div className="flex flex-wrap items-center gap-1">
                 <IconButton
                   size="sm"
                   variant="outline"
@@ -482,7 +482,7 @@ export function RequestLogTable({
                 >
                   <ChevronRight className="h-4 w-4" />
                 </IconButton>
-                <div className="flex items-center gap-1 ml-2">
+                <div className="flex flex-wrap items-center gap-1 sm:ml-2">
                   <Input
                     type="text"
                     value={pageInput}

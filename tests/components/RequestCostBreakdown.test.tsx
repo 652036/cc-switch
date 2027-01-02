@@ -46,7 +46,7 @@ describe("stored request cost breakdown", () => {
       screen.getByText("500 × $12.500000/M = $0.006250"),
     ).toBeInTheDocument();
     expect(screen.getByText("$0.023250 × 1.5 = $0.034875")).toBeInTheDocument();
-    expect(screen.getByText(/Fast/)).toHaveClass("text-green-700");
+    expect(screen.getByText(/Fast/)).toHaveClass("text-status-success");
   });
   it.each([
     ["0", "usage.costBreakdownUnavailable", "63 × --/M = --"],

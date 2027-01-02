@@ -69,6 +69,8 @@ export const CodexAuthSection: React.FC<CodexAuthSectionProps> = ({
     }
   };
 
+  const errorId = `${htmlFor}-error`;
+
   return (
     <div className="space-y-2">
       <label
@@ -81,6 +83,8 @@ export const CodexAuthSection: React.FC<CodexAuthSectionProps> = ({
       <JsonEditor
         id={htmlFor}
         ariaLabel={label ?? t("codexConfig.authJson")}
+        ariaInvalid={Boolean(error)}
+        ariaDescribedBy={error ? errorId : undefined}
         value={value}
         onChange={handleChange}
         placeholder={placeholder ?? t("codexConfig.authJsonPlaceholder")}
@@ -90,9 +94,7 @@ export const CodexAuthSection: React.FC<CodexAuthSectionProps> = ({
         language="json"
       />
 
-      {error && (
-        <p className="text-xs text-red-500 dark:text-red-400">{error}</p>
-      )}
+      {error && <FormErrorText id={errorId}>{error}</FormErrorText>}
 
       {!error && showHint && (
         <p className="text-xs text-muted-foreground">
@@ -300,7 +302,7 @@ export const CodexConfigSection: React.FC<CodexConfigSectionProps> = ({
         <button
           type="button"
           onClick={onEditCommonConfig}
-          className="text-xs text-blue-500 dark:text-blue-400 hover:underline"
+          className="hit-target-24 text-xs text-blue-500 dark:text-blue-400 hover:underline"
         >
           {t("codexConfig.editCommonConfig")}
         </button>

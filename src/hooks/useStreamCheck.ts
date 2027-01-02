@@ -58,7 +58,6 @@ export function useStreamCheck(appId: AppId) {
                 defaultValue:
                   "无法建立连接（DNS / 连接 / TLS / 超时）。请检查 base_url 与网络。",
               }),
-              duration: 8000,
               closeButton: true,
             },
           );

@@ -53,6 +53,7 @@ const ApiKeyInput: React.FC<ApiKeyInputProps> = ({
           <button
             type="button"
             onClick={toggleShowKey}
+            aria-pressed={showKey}
             className="absolute inset-y-0 right-0 flex items-center px-3 rounded-r-lg text-muted-foreground hover:text-foreground transition-colors focus-ring"
             aria-label={showKey ? t("apiKeyInput.hide") : t("apiKeyInput.show")}
           >

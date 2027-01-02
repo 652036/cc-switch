@@ -155,7 +155,13 @@ describe("WCAG 2.2 AA contrast tokens, semantic badges, and compact targets", ()
   });
 
   it("ensures --ring meets >= 3:1 non-text contrast against light and dark surfaces and global focus-visible uses outline-ring", () => {
-    for (const surface of ["--background", "--card", "--muted"]) {
+    for (const surface of [
+      "--background",
+      "--card",
+      "--muted",
+      "--popover",
+      "--accent",
+    ]) {
       expect(
         contrastRatio(lightVars["--ring"], lightVars[surface]),
         `Light --ring on ${surface}`,
@@ -163,6 +169,17 @@ describe("WCAG 2.2 AA contrast tokens, semantic badges, and compact targets", ()
       expect(
         contrastRatio(darkVars["--ring"], darkVars[surface]),
         `Dark --ring on ${surface}`,
+      ).toBeGreaterThanOrEqual(3);
+    }
+
+    for (const surface of ["--background", "--card"]) {
+      expect(
+        contrastRatio(lightVars["--status-success"], lightVars[surface]),
+        `Light --status-success on ${surface}`,
+      ).toBeGreaterThanOrEqual(3);
+      expect(
+        contrastRatio(darkVars["--status-success"], darkVars[surface]),
+        `Dark --status-success on ${surface}`,
       ).toBeGreaterThanOrEqual(3);
     }
 
@@ -177,6 +194,83 @@ describe("WCAG 2.2 AA contrast tokens, semantic badges, and compact targets", ()
 
     expect(css).toMatch(/\*:\s*focus-visible\s*\{[^}]*outline-ring/s);
     expect(css).not.toMatch(/\*:\s*focus-visible\s*\{[^}]*outline-blue-500/s);
+  });
+
+  it("maps Sonner richColors CSS variables to semantic status tokens and enforces focus-visible rings", () => {
+    expect(css).toContain(
+      '[data-sonner-toaster][data-sonner-theme="light"]',
+    );
+    expect(css).toContain(
+      '[data-sonner-toaster][data-sonner-theme="dark"]',
+    );
+    expect(css).toContain("--success-bg: hsl(var(--status-success-surface));");
+    expect(css).toContain("--success-text: hsl(var(--status-success));");
+    expect(css).toContain("--error-bg: hsl(var(--status-danger-surface));");
+    expect(css).toContain("--error-text: hsl(var(--status-danger));");
+    expect(css).toContain("--warning-bg: hsl(var(--status-warning-surface));");
+    expect(css).toContain("--warning-text: hsl(var(--status-warning));");
+    expect(css).toContain("--info-bg: hsl(var(--status-info-surface));");
+    expect(css).toContain("--info-text: hsl(var(--status-info));");
+    expect(css).toContain("[data-sonner-toast]:focus-visible");
+
+    const sonnerSource = fs.readFileSync(
+      path.resolve(process.cwd(), "src/components/ui/sonner.tsx"),
+      "utf8",
+    );
+    expect(sonnerSource).toContain("focus-ring");
+  });
+
+  it("defines .menu-item-focus-ring and applies it to dropdown, select, and command items", () => {
+    expect(css).toContain(".menu-item-focus-ring");
+    for (const rel of [
+      "src/components/ui/dropdown-menu.tsx",
+      "src/components/ui/select.tsx",
+      "src/components/ui/command.tsx",
+    ]) {
+      const source = fs.readFileSync(path.resolve(process.cwd(), rel), "utf8");
+      expect(source, `${rel} should use menu-item-focus-ring`).toContain(
+        "menu-item-focus-ring",
+      );
+    }
+  });
+
+  it("styles CodeMirror .cm-placeholder with semantic muted-foreground token", () => {
+    for (const rel of [
+      "src/components/JsonEditor.tsx",
+      "src/components/MarkdownEditor.tsx",
+    ]) {
+      const source = fs.readFileSync(path.resolve(process.cwd(), rel), "utf8");
+      expect(source, `${rel} should style .cm-placeholder`).toContain(
+        '".cm-placeholder"',
+      );
+      expect(source, `${rel} should use hsl(var(--muted-foreground))`).toContain(
+        "hsl(var(--muted-foreground))",
+      );
+    }
+  });
+
+  it("prevents regression to raw low-contrast Tailwind status classes or dimmed muted text in audited components", () => {
+    const auditedFiles = [
+      "src/components/SubscriptionQuotaFooter.tsx",
+      "src/components/settings/ImportExportSection.tsx",
+      "src/components/providers/forms/EndpointSpeedTest.tsx",
+      "src/components/mcp/McpWizardModal.tsx",
+      "src/components/mcp/UnifiedMcpPanel.tsx",
+      "src/components/UsageScriptModal.tsx",
+      "src/components/settings/WebdavSyncSection.tsx",
+      "src/components/providers/forms/CopilotAuthSection.tsx",
+      "src/components/providers/ProviderActions.tsx",
+      "src/components/usage/UsageMetadataDisplay.tsx",
+    ];
+    const bannedPattern =
+      /\b(text-emerald-600|text-amber-500|text-red-500|bg-emerald-500|text-muted-foreground\/(?:50|60|70))\b/;
+
+    for (const rel of auditedFiles) {
+      const source = fs.readFileSync(path.resolve(process.cwd(), rel), "utf8");
+      expect(source, `${rel} contains banned low-contrast class`).not.toMatch(
+        bannedPattern,
+      );
+    }
   });
 
   it("renders default Button variant with semantic primary tokens without dark:bg-blue-600 override", () => {

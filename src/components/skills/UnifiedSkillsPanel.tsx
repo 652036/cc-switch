@@ -634,33 +634,29 @@ const UnifiedSkillsPanel = React.forwardRef<
             disabled={interactionBlocked}
           />
         </div>
-        <div
-          className="mb-4 overflow-hidden transition-all duration-300 ease-out"
-          style={{
-            maxWidth: applicableSkillUpdates.length > 0 ? "200px" : "0px",
-            opacity: applicableSkillUpdates.length > 0 ? 1 : 0,
-          }}
-        >
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-7 text-xs gap-1 whitespace-nowrap disabled:opacity-100"
-            onClick={handleUpdateAll}
-            disabled={interactionBlocked}
-          >
-            {isUpdatingAll ? (
-              <Loader2 size={12} className="animate-spin" />
-            ) : (
-              <RefreshCw size={12} />
-            )}
-            {isUpdatingAll
-              ? t("skills.updatingAll")
-              : t("skills.updateAll", {
-                  count: applicableSkillUpdates.length,
-                })}
-          </Button>
-        </div>
+        {applicableSkillUpdates.length > 0 && (
+          <div className="mb-4 max-w-full">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="min-h-7 h-auto max-w-full whitespace-normal text-left text-xs gap-1 disabled:opacity-100"
+              onClick={handleUpdateAll}
+              disabled={interactionBlocked}
+            >
+              {isUpdatingAll ? (
+                <Loader2 size={12} className="shrink-0 animate-spin" />
+              ) : (
+                <RefreshCw size={12} className="shrink-0" />
+              )}
+              {isUpdatingAll
+                ? t("skills.updatingAll")
+                : t("skills.updateAll", {
+                    count: applicableSkillUpdates.length,
+                  })}
+            </Button>
+          </div>
+        )}
       </div>
 
       <ManagementListSearch

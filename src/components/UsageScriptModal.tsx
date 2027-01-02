@@ -955,13 +955,13 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
                     <code className="text-status-success font-mono shrink-0">
                       {"{{baseUrl}}"}
                     </code>
-                    <span className="text-muted-foreground/50">=</span>
+                    <span className="text-muted-foreground">=</span>
                     {effectiveScriptCredentials.baseUrl ? (
                       <code className="text-foreground/70 break-all font-mono">
                         {effectiveScriptCredentials.baseUrl}
                       </code>
                     ) : (
-                      <span className="text-muted-foreground/50 italic">
+                      <span className="text-muted-foreground italic">
                         {t("common.notSet") || "未设置"}
                       </span>
                     )}
@@ -972,7 +972,7 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
                     <code className="text-status-success font-mono shrink-0">
                       {"{{apiKey}}"}
                     </code>
-                    <span className="text-muted-foreground/50">=</span>
+                    <span className="text-muted-foreground">=</span>
                     {effectiveScriptCredentials.apiKey ? (
                       <>
                         {showApiKey ? (
@@ -987,7 +987,8 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
                         <button
                           type="button"
                           onClick={() => setShowApiKey(!showApiKey)}
-                          className="text-muted-foreground hover:text-foreground transition-colors ml-1"
+                          aria-pressed={showApiKey}
+                          className="hit-target-24 text-muted-foreground hover:text-foreground transition-colors ml-1"
                           aria-label={
                             showApiKey
                               ? t("apiKeyInput.hide")
@@ -1002,7 +1003,7 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
                         </button>
                       </>
                     ) : (
-                      <span className="text-muted-foreground/50 italic">
+                      <span className="text-muted-foreground italic">
                         {t("common.notSet") || "未设置"}
                       </span>
                     )}
@@ -1125,7 +1126,8 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
                             <button
                               type="button"
                               onClick={() => setShowApiKey(!showApiKey)}
-                              className="absolute inset-y-0 right-0 flex items-center pr-3 text-muted-foreground hover:text-foreground transition-colors"
+                              aria-pressed={showApiKey}
+                              className="target-min-24 absolute inset-y-0 right-0 flex items-center justify-center px-2.5 text-muted-foreground hover:text-foreground transition-colors"
                               aria-label={
                                 showApiKey
                                   ? t("apiKeyInput.hide")
@@ -1210,7 +1212,8 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
                               onClick={() =>
                                 setShowAccessToken(!showAccessToken)
                               }
-                              className="absolute inset-y-0 right-0 flex items-center pr-3 text-muted-foreground hover:text-foreground transition-colors"
+                              aria-pressed={showAccessToken}
+                              className="target-min-24 absolute inset-y-0 right-0 flex items-center justify-center px-2.5 text-muted-foreground hover:text-foreground transition-colors"
                               aria-label={
                                 showAccessToken
                                   ? t("apiKeyInput.hide")
@@ -1287,7 +1290,8 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setShowApiKey(!showApiKey)}
-                                className="absolute inset-y-0 right-0 flex items-center pr-3 text-muted-foreground hover:text-foreground transition-colors"
+                                aria-pressed={showApiKey}
+                                className="target-min-24 absolute inset-y-0 right-0 flex items-center justify-center px-2.5 text-muted-foreground hover:text-foreground transition-colors"
                                 aria-label={
                                   showApiKey
                                     ? t("apiKeyInput.hide")
@@ -1327,7 +1331,7 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
                         onClick={() =>
                           settingsApi.openExternal(VOLCENGINE_KEY_CONSOLE_URL)
                         }
-                        className="inline-flex items-center gap-1 text-primary hover:text-primary/80 transition-colors break-all align-baseline underline-offset-2 hover:underline"
+                        className="hit-target-24 inline-flex items-center gap-1 text-primary hover:text-primary/80 transition-colors break-all align-baseline underline-offset-2 hover:underline"
                       >
                         {VOLCENGINE_KEY_CONSOLE_URL}
                         <ExternalLink size={12} className="shrink-0" />
@@ -1379,7 +1383,8 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
                           <button
                             type="button"
                             onClick={() => setShowApiKey(!showApiKey)}
-                            className="absolute inset-y-0 right-0 flex items-center pr-3 text-muted-foreground hover:text-foreground transition-colors"
+                            aria-pressed={showApiKey}
+                            className="target-min-24 absolute inset-y-0 right-0 flex items-center justify-center px-2.5 text-muted-foreground hover:text-foreground transition-colors"
                             aria-label={
                               showApiKey
                                 ? t("apiKeyInput.hide")
@@ -1417,7 +1422,7 @@ const UsageScriptModal: React.FC<UsageScriptModalProps> = ({
                         onClick={() =>
                           settingsApi.openExternal(ZHIPU_TEAM_USAGE_URL)
                         }
-                        className="inline-flex items-center gap-1 text-primary hover:text-primary/80 transition-colors break-all align-baseline underline-offset-2 hover:underline"
+                        className="hit-target-24 inline-flex items-center gap-1 text-primary hover:text-primary/80 transition-colors break-all align-baseline underline-offset-2 hover:underline"
                       >
                         {ZHIPU_TEAM_USAGE_URL}
                         <ExternalLink size={12} className="shrink-0" />
