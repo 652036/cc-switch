@@ -356,7 +356,7 @@ const DailyMemoryPanel: React.FC<DailyMemoryPanelProps> = ({
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
-              className="text-sm text-muted-foreground shrink-0 cursor-pointer hover:text-foreground transition-colors inline-flex items-center gap-1 rounded-sm focus-ring"
+              className="hit-target-24 text-sm text-muted-foreground shrink-0 cursor-pointer hover:text-foreground transition-colors inline-flex items-center gap-1 rounded-sm focus-ring"
               onClick={() => workspaceApi.openDirectory("memory")}
               title={t("workspace.openDirectory")}
             >

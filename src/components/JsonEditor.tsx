@@ -207,6 +207,9 @@ const JsonEditor: React.FC<JsonEditorProps> = ({
       ".cm-activeLineGutter": {
         background: "hsl(var(--primary) / 0.08)",
       },
+      ".cm-placeholder": {
+        color: "hsl(var(--muted-foreground))",
+      },
     });
 
     // 使用 theme 定义尺寸和字体样式
@@ -310,6 +313,9 @@ const JsonEditor: React.FC<JsonEditorProps> = ({
           },
           ".cm-activeLineGutter": {
             background: "hsl(var(--primary) / 0.08)",
+          },
+          ".cm-placeholder": {
+            color: "hsl(var(--muted-foreground))",
           },
         }),
       );

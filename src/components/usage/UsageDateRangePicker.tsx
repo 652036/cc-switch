@@ -440,7 +440,7 @@ export function UsageDateRangePicker({
               </IconButton>
               <button
                 type="button"
-                className="text-sm font-medium hover:text-primary transition-colors"
+                className="hit-target-24 text-sm font-medium hover:text-primary transition-colors"
                 onClick={goToToday}
                 title={t("usage.presetToday", { defaultValue: "当天" })}
               >

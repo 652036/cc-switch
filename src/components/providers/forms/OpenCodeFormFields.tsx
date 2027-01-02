@@ -717,6 +717,8 @@ export function OpenCodeFormFields({
                   <IconButton
                     variant="ghost"
                     onClick={() => toggleModelExpand(key)}
+                    aria-expanded={expandedModels.has(key)}
+                    aria-controls={`opencode-model-details-${key}`}
                     label={t("opencode.toggleModelDetails", {
                       defaultValue: "Toggle model details",
                     })}
@@ -767,7 +769,10 @@ export function OpenCodeFormFields({
 
                 {/* Expanded model details */}
                 {expandedModels.has(key) && (
-                  <div className="ml-9 pl-4 border-l-2 border-muted space-y-3">
+                  <div
+                    id={`opencode-model-details-${key}`}
+                    className="ml-9 pl-4 border-l-2 border-muted space-y-3"
+                  >
                     {/* Token limits (model.limit) */}
                     <div className="space-y-2">
                       <span className="text-xs font-medium text-muted-foreground">

@@ -426,7 +426,7 @@ const UnifiedMcpListItem: React.FC<UnifiedMcpListItemProps> = ({
               variant="ghost"
               size="icon-xs"
               onClick={openDocs}
-              className="text-muted-foreground/60 hover:text-foreground flex-shrink-0"
+              className="text-muted-foreground hover:text-foreground flex-shrink-0"
               label={t("mcp.presets.docs")}
               title={t("mcp.presets.docs")}
             >
@@ -443,7 +443,7 @@ const UnifiedMcpListItem: React.FC<UnifiedMcpListItemProps> = ({
           </p>
         )}
         {!description && tags && tags.length > 0 && (
-          <p className="text-xs text-muted-foreground/60 truncate">
+          <p className="text-xs text-muted-foreground truncate">
             {tags.join(", ")}
           </p>
         )}
@@ -456,7 +456,7 @@ const UnifiedMcpListItem: React.FC<UnifiedMcpListItemProps> = ({
         disabled={disabled}
       />
 
-      <div className="flex items-center gap-0.5 flex-shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+      <div className="ml-auto flex items-center gap-0.5 flex-shrink-0 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
         <IconButton
           variant="ghost"
           className="h-7 w-7 disabled:opacity-100"
@@ -469,7 +469,7 @@ const UnifiedMcpListItem: React.FC<UnifiedMcpListItemProps> = ({
         </IconButton>
         <IconButton
           variant="ghost"
-          className="h-7 w-7 hover:text-red-500 hover:bg-red-100 disabled:opacity-100 dark:hover:text-red-400 dark:hover:bg-red-500/10"
+          className="h-7 w-7 hover:text-status-danger hover:bg-status-danger-surface disabled:opacity-100"
           onClick={() => onDelete(id)}
           disabled={disabled}
           label={t("common.delete")}

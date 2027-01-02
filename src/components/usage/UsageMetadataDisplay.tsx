@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
+import { Badge } from "@/components/ui/badge";
 import type { RequestLog } from "@/types/usage";
 
 export const serviceTiers = [
@@ -51,19 +52,25 @@ export function UsageMetadataDisplay({
       : request.serviceTierSource === "request"
         ? t("usage.tierRequest")
         : "";
+  const tierLabel = serviceTierLabel(request.serviceTier, t, request.model);
+  const tierTitle = `${t("usage.serviceTier")}${source ? ` · ${source}` : ""}`;
   return (
     <div className="flex flex-wrap items-center justify-center gap-1 text-[10px] font-sans text-muted-foreground">
-      <span
-        className={
-          serviceTierLabel(request.serviceTier, t, request.model) === "Fast"
-            ? "rounded bg-green-100 px-1.5 py-0.5 text-green-700 dark:bg-green-900/40 dark:text-green-300"
-            : "rounded bg-muted px-1.5 py-0.5"
-        }
-        title={`${t("usage.serviceTier")}${source ? ` · ${source}` : ""}`}
-      >
-        {serviceTierLabel(request.serviceTier, t, request.model)}
-        {showSource && source ? ` · ${source}` : ""}
-      </span>
+      {tierLabel === "Fast" ? (
+        <Badge
+          variant="success"
+          className="rounded px-1.5 py-0.5 text-[10px] font-normal"
+          title={tierTitle}
+        >
+          {tierLabel}
+          {showSource && source ? ` · ${source}` : ""}
+        </Badge>
+      ) : (
+        <span className="rounded bg-muted px-1.5 py-0.5" title={tierTitle}>
+          {tierLabel}
+          {showSource && source ? ` · ${source}` : ""}
+        </span>
+      )}
       <span
         className="rounded bg-muted px-1.5 py-0.5"
         title={t("usage.reasoningEffort")}

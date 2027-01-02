@@ -901,7 +901,7 @@ export function AboutSection({ isPortable }: AboutSectionProps) {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
               variant="outline"
@@ -1287,7 +1287,8 @@ export function AboutSection({ isPortable }: AboutSectionProps) {
           type="button"
           onClick={() => setShowInstallCommands((v) => !v)}
           aria-expanded={showInstallCommands}
-          className="flex w-full items-center gap-1.5 px-1 text-sm font-medium text-foreground transition-colors hover:text-primary"
+          aria-controls="about-manual-install-commands"
+          className="target-min-24 flex w-full items-center gap-1.5 px-1 text-sm font-medium text-foreground transition-colors hover:text-primary"
         >
           <ChevronDown
             className={`h-3.5 w-3.5 transition-transform ${
@@ -1297,7 +1298,10 @@ export function AboutSection({ isPortable }: AboutSectionProps) {
           {t("settings.manualInstallCommands")}
         </button>
         {showInstallCommands && (
-          <div className="rounded-xl border border-border bg-gradient-to-br from-card/80 to-card/40 p-4 space-y-3 shadow-sm">
+          <div
+            id="about-manual-install-commands"
+            className="rounded-xl border border-border bg-gradient-to-br from-card/80 to-card/40 p-4 space-y-3 shadow-sm"
+          >
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs text-muted-foreground">
                 {t("settings.oneClickInstallHint")}

@@ -171,14 +171,14 @@ export function FailoverQueueManager({
       </Alert>
 
       {/* 添加供应商 */}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Select
           value={selectedProviderId}
           onValueChange={setSelectedProviderId}
           disabled={disabled || isProvidersLoading}
         >
           <SelectTrigger
-            className="flex-1"
+            className="min-w-0 flex-1"
             aria-label={t(
               "proxy.failoverQueue.selectProvider",
               "选择供应商添加到队列",

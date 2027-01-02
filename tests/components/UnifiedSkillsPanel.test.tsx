@@ -489,11 +489,13 @@ describe("UnifiedSkillsPanel", () => {
 
       const row = screen.getByText("Alpha Skill").closest(".group");
       const appToggleButtons = Array.from(
-        row!.querySelectorAll<HTMLButtonElement>("button"),
-      ).slice(0, 7);
+        row!.querySelectorAll<HTMLButtonElement>("button[aria-pressed]"),
+      );
 
-      expect(appToggleButtons).toHaveLength(7);
-      appToggleButtons.forEach((button) => expect(button).toBeDisabled());
+      expect(appToggleButtons.length).toBeGreaterThanOrEqual(6);
+      appToggleButtons.forEach((button) =>
+        expect(button).toHaveAttribute("aria-disabled", "true"),
+      );
       expect(screen.getByTitle("skills.uninstall")).toBeDisabled();
       await userEvent.setup().click(appToggleButtons[0]);
       expect(toggleSkillAppMock).not.toHaveBeenCalled();

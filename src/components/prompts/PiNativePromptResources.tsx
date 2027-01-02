@@ -201,6 +201,8 @@ function PiInstructionFileEditor({
             <MarkdownEditor
               id={`pi-${file.kind}`}
               ariaLabel={t("pi.prompts.markdownContent")}
+              ariaInvalid={blank}
+              ariaDescribedBy={blank ? `pi-${file.kind}-error` : undefined}
               value={draft}
               onChange={setDraft}
               placeholder={t("pi.prompts.instructionPlaceholder")}
@@ -208,9 +210,9 @@ function PiInstructionFileEditor({
               minHeight="calc(100vh - 360px)"
             />
             {blank && (
-              <p className="mt-2 text-xs text-destructive">
+              <FormErrorText id={`pi-${file.kind}-error`} className="mt-2">
                 {t("pi.prompts.blankInstruction")}
-              </p>
+              </FormErrorText>
             )}
           </div>
         </div>

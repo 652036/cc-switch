@@ -1,5 +1,6 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
+import { MotionConfig } from "framer-motion";
 import App from "./App";
 import { DatabaseUpgrade } from "./components/DatabaseUpgrade";
 import { UpdateProvider } from "./contexts/UpdateContext";
@@ -98,12 +99,14 @@ async function bootstrap() {
       // 数据库版本过新：渲染应用内「升级应用」恢复界面，不进入正常 App
       ReactDOM.createRoot(document.getElementById("root")!).render(
         <React.StrictMode>
-          <FrontendErrorBoundary>
-            <ThemeProvider defaultTheme="system" storageKey="cc-switch-theme">
-              <DatabaseUpgrade payload={initError} />
-              <Toaster />
-            </ThemeProvider>
-          </FrontendErrorBoundary>
+          <MotionConfig reducedMotion="user">
+            <FrontendErrorBoundary>
+              <ThemeProvider defaultTheme="system" storageKey="cc-switch-theme">
+                <DatabaseUpgrade payload={initError} />
+                <Toaster />
+              </ThemeProvider>
+            </FrontendErrorBoundary>
+          </MotionConfig>
         </React.StrictMode>,
       );
       return;
@@ -122,16 +125,18 @@ async function bootstrap() {
 
   ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
-      <FrontendErrorBoundary>
-        <QueryClientProvider client={queryClient}>
-          <ThemeProvider defaultTheme="system" storageKey="cc-switch-theme">
-            <UpdateProvider>
-              <App />
-              <Toaster />
-            </UpdateProvider>
-          </ThemeProvider>
-        </QueryClientProvider>
-      </FrontendErrorBoundary>
+      <MotionConfig reducedMotion="user">
+        <FrontendErrorBoundary>
+          <QueryClientProvider client={queryClient}>
+            <ThemeProvider defaultTheme="system" storageKey="cc-switch-theme">
+              <UpdateProvider>
+                <App />
+                <Toaster />
+              </UpdateProvider>
+            </ThemeProvider>
+          </QueryClientProvider>
+        </FrontendErrorBoundary>
+      </MotionConfig>
     </React.StrictMode>,
   );
 

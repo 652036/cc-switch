@@ -412,8 +412,8 @@ export function ProviderCard({
             <button
               type="button"
               className={cn(
-                "-ml-1.5 flex-shrink-0 cursor-grab active:cursor-grabbing p-1.5",
-                "text-muted-foreground/50 hover:text-muted-foreground transition-colors",
+                "target-min-24 -ml-1.5 flex-shrink-0 cursor-grab active:cursor-grabbing p-1.5",
+                "text-muted-foreground hover:text-foreground transition-colors",
                 dragHandleProps.isDragging && "cursor-grabbing",
               )}
               aria-label={t("provider.dragHandle")}
@@ -578,7 +578,7 @@ export function ProviderCard({
                     </span>
                     <button
                       type="button"
-                      className="shrink-0 text-sm font-medium text-primary hover:underline"
+                      className="hit-target-24 shrink-0 text-sm font-medium text-primary hover:underline"
                       onClick={() => onEdit(provider)}
                     >
                       {t("codex.chooseAccount", {
@@ -683,6 +683,7 @@ export function ProviderCard({
                     setIsExpanded(!isExpanded);
                   }}
                   aria-expanded={isExpanded}
+                  aria-controls={`provider-plans-${provider.id}`}
                   label={
                     isExpanded
                       ? t("usage.collapse", { defaultValue: "收起" })
@@ -767,7 +768,10 @@ export function ProviderCard({
       </div>
 
       {isExpanded && hasMultiplePlans && (
-        <div className="mt-4 pt-4 border-t border-border-default">
+        <div
+          id={`provider-plans-${provider.id}`}
+          className="mt-4 pt-4 border-t border-border-default"
+        >
           <UsageFooter
             provider={provider}
             providerId={provider.id}

@@ -258,7 +258,8 @@ const McpWizardModal: React.FC<McpWizardModalProps> = ({
             {/* Type */}
             <fieldset>
               <legend className="mb-2 block text-sm font-medium text-foreground">
-                {t("mcp.wizard.type")} <span className="text-red-500">*</span>
+                {t("mcp.wizard.type")}{" "}
+                <span className="text-status-danger">*</span>
               </legend>
               <div className="flex gap-4">
                 <label className="inline-flex items-center gap-2 cursor-pointer">
@@ -315,7 +316,8 @@ const McpWizardModal: React.FC<McpWizardModalProps> = ({
                 htmlFor={titleId}
                 className="mb-1 block text-sm font-medium text-foreground"
               >
-                {t("mcp.form.title")} <span className="text-red-500">*</span>
+                {t("mcp.form.title")}{" "}
+                <span className="text-status-danger">*</span>
               </label>
               <Input
                 id={titleId}
@@ -338,7 +340,7 @@ const McpWizardModal: React.FC<McpWizardModalProps> = ({
                     className="mb-1 block text-sm font-medium text-foreground"
                   >
                     {t("mcp.wizard.command")}{" "}
-                    <span className="text-red-500">*</span>
+                    <span className="text-status-danger">*</span>
                   </label>
                   <Input
                     id={commandId}
@@ -399,7 +401,7 @@ const McpWizardModal: React.FC<McpWizardModalProps> = ({
                     className="mb-1 block text-sm font-medium text-foreground"
                   >
                     {t("mcp.wizard.url")}{" "}
-                    <span className="text-red-500">*</span>
+                    <span className="text-status-danger">*</span>
                   </label>
                   <Input
                     id={urlId}

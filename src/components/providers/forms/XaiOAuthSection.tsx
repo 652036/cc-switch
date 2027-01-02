@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button, IconButton } from "@/components/ui/button";
+import { FormErrorText } from "@/components/ui/accessible-field";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -285,7 +286,7 @@ export const XaiOAuthSection: React.FC<XaiOAuthSectionProps> = ({
 
       {pollingState === "error" && error && (
         <div className="space-y-2">
-          <p className="text-sm text-red-500">{error}</p>
+          <FormErrorText className="text-sm">{error}</FormErrorText>
           <div className="flex gap-2">
             <Button
               type="button"

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Zap, Loader2, Plus, X, AlertCircle, Save } from "lucide-react";
 import type { AppId } from "@/lib/api";
@@ -105,6 +105,7 @@ const EndpointSpeedTest: React.FC<EndpointSpeedTestProps> = ({
   const [addError, setAddError] = useState<string | null>(null);
   const [isTesting, setIsTesting] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
+  const addErrorId = useId();
   const [isSaving, setIsSaving] = useState(false);
 
   // 记录初始的自定义端点，用于对比变化
@@ -534,6 +535,8 @@ const EndpointSpeedTest: React.FC<EndpointSpeedTestProps> = ({
               value={customUrl}
               placeholder={t("endpointTest.addEndpointPlaceholder")}
               aria-label={t("endpointTest.addEndpointPlaceholder")}
+              aria-invalid={Boolean(addError)}
+              aria-describedby={addError ? addErrorId : undefined}
               onChange={(event) => setCustomUrl(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
@@ -554,8 +557,13 @@ const EndpointSpeedTest: React.FC<EndpointSpeedTestProps> = ({
             </IconButton>
           </div>
           {addError && (
-            <div className="flex items-center gap-1.5 text-xs text-red-600 dark:text-red-400">
-              <AlertCircle className="h-3 w-3" />
+            <div
+              id={addErrorId}
+              role="alert"
+              aria-atomic="true"
+              className="flex items-center gap-1.5 text-xs text-status-danger"
+            >
+              <AlertCircle className="h-3 w-3" aria-hidden="true" />
               {addError}
             </div>
           )}
@@ -609,12 +617,10 @@ const EndpointSpeedTest: React.FC<EndpointSpeedTestProps> = ({
                           <div
                             className={`font-mono text-sm font-medium ${
                               latency < 300
-                                ? "text-emerald-600 dark:text-emerald-400"
-                                : latency < 500
-                                  ? "text-yellow-600 dark:text-yellow-400"
-                                  : latency < 800
-                                    ? "text-orange-600 dark:text-orange-400"
-                                    : "text-red-600 dark:text-red-400"
+                                ? "text-status-success"
+                                : latency < 800
+                                  ? "text-status-warning"
+                                  : "text-status-danger"
                             }`}
                           >
                             {latency}ms
@@ -623,14 +629,14 @@ const EndpointSpeedTest: React.FC<EndpointSpeedTestProps> = ({
                       ) : isTesting ? (
                         <Loader2
                           aria-hidden="true"
-                          className="h-4 w-4 animate-spin text-gray-400"
+                          className="h-4 w-4 animate-spin text-muted-foreground"
                         />
                       ) : entry.error ? (
-                        <div className="text-xs text-gray-400">
+                        <div className="text-xs text-muted-foreground">
                           {t("endpointTest.failed")}
                         </div>
                       ) : (
-                        <div className="text-xs text-gray-400">—</div>
+                        <div className="text-xs text-muted-foreground">—</div>
                       )}
                     </div>
                   </button>
@@ -656,8 +662,12 @@ const EndpointSpeedTest: React.FC<EndpointSpeedTestProps> = ({
 
         {/* 错误提示 */}
         {lastError && (
-          <div className="flex items-center gap-1.5 text-xs text-red-600 dark:text-red-400">
-            <AlertCircle className="h-3 w-3" />
+          <div
+            role="alert"
+            aria-atomic="true"
+            className="flex items-center gap-1.5 text-xs text-status-danger"
+          >
+            <AlertCircle className="h-3 w-3" aria-hidden="true" />
             {lastError}
           </div>
         )}

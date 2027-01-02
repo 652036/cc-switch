@@ -21,7 +21,7 @@ const ComboboxTrigger = React.forwardRef<
     type={type}
     role="combobox"
     className={cn(
-      "flex h-9 w-full items-center justify-between whitespace-nowrap rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm focus-ring disabled:cursor-not-allowed disabled:opacity-50",
+      "flex min-h-9 h-auto w-full items-center justify-between gap-2 whitespace-normal text-left rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm focus-ring disabled:cursor-not-allowed disabled:opacity-50 [&>span]:min-w-0",
       className,
     )}
     {...props}

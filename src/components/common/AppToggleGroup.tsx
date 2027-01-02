@@ -21,7 +21,7 @@ export const AppToggleGroup: React.FC<AppToggleGroupProps> = ({
   disabled = false,
 }) => {
   return (
-    <div className="flex items-center gap-1.5 flex-shrink-0">
+    <div className="flex flex-wrap items-center gap-1.5 flex-shrink-0">
       {appIds.map((app) => {
         const { label, icon, activeClass } = APP_ICON_MAP[app];
         const enabled = apps[app];
@@ -30,13 +30,16 @@ export const AppToggleGroup: React.FC<AppToggleGroupProps> = ({
             <TooltipTrigger asChild>
               <button
                 type="button"
-                onClick={() => onToggle(app, !enabled)}
-                disabled={disabled}
+                onClick={() => {
+                  if (disabled) return;
+                  onToggle(app, !enabled);
+                }}
+                aria-disabled={disabled || undefined}
                 aria-label={label}
                 aria-pressed={Boolean(enabled)}
                 className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all ${
                   enabled ? activeClass : "opacity-35 hover:opacity-70"
-                } disabled:cursor-not-allowed`}
+                } aria-disabled:cursor-not-allowed`}
               >
                 {icon}
               </button>

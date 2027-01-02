@@ -1556,6 +1556,8 @@ export function PiProviderForm({
                           <IconButton
                             variant="ghost"
                             onClick={() => toggleModelDetails(model.key)}
+                            aria-expanded={isExpanded}
+                            aria-controls={`pi-model-details-${model.key}`}
                             label={t("pi.form.toggleModelDetails", {
                               defaultValue: "展开或收起模型详情",
                             })}
@@ -1611,7 +1613,10 @@ export function PiProviderForm({
                         </div>
 
                         {isExpanded && (
-                          <div className="ml-9 grid gap-3 border-l-2 border-muted pl-4 sm:grid-cols-2">
+                          <div
+                            id={`pi-model-details-${model.key}`}
+                            className="ml-9 grid gap-3 border-l-2 border-muted pl-4 sm:grid-cols-2"
+                          >
                             <div className="flex min-h-9 flex-wrap items-center gap-x-8 gap-y-2 sm:col-span-2">
                               <div className="flex items-center gap-2.5">
                                 <Label
@@ -1745,6 +1750,7 @@ export function PiProviderForm({
                                       })
                                     }
                                     aria-expanded={thinkingMapIsExpanded}
+                                    aria-controls={`pi-model-thinking-levels-panel-${model.key}`}
                                     className="-ml-2 h-8 gap-1.5 px-2 text-foreground"
                                   >
                                     <span>
@@ -1763,7 +1769,10 @@ export function PiProviderForm({
 
                                 {thinkingMapIsExpanded &&
                                   editableThinkingLevelMap && (
-                                    <div className="overflow-hidden rounded-lg border border-border/70 bg-background/30">
+                                    <div
+                                      id={`pi-model-thinking-levels-panel-${model.key}`}
+                                      className="overflow-hidden rounded-lg border border-border/70 bg-background/30"
+                                    >
                                       {PI_THINKING_LEVELS.map((level) => {
                                         const mode = thinkingLevelMode(
                                           editableThinkingLevelMap,
@@ -1801,7 +1810,7 @@ export function PiProviderForm({
                                                     ),
                                                   },
                                                 )}
-                                                className="group flex h-[42px] w-full items-center gap-3 border-b border-border/40 px-4 text-left text-sm transition-colors last:border-b-0 hover:bg-muted/40"
+                                                className="group flex min-h-[42px] h-auto py-2 w-full items-center gap-3 border-b border-border/40 px-4 text-left text-sm transition-colors last:border-b-0 hover:bg-muted/40"
                                               >
                                                 <span className="flex-1">
                                                   {t(

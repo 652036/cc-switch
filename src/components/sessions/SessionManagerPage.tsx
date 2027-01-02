@@ -49,6 +49,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { LoadingStatus } from "@/components/ui/status-region";
 import {
   Tooltip,
   TooltipContent,
@@ -1266,9 +1267,7 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                 <ScrollArea className="h-full">
                   <div className="p-2">
                     {isLoading ? (
-                      <div className="flex items-center justify-center py-12">
-                        <RefreshCw className="size-5 animate-spin text-muted-foreground" />
-                      </div>
+                      <LoadingStatus className="py-12" iconClassName="size-5" />
                     ) : filteredSessions.length === 0 ? (
                       <div className="flex flex-col items-center justify-center py-12 text-center">
                         <MessageSquare className="size-8 text-muted-foreground/50 mb-2" />
@@ -1710,9 +1709,10 @@ export function SessionManagerPage({ appId }: { appId: string }) {
                           className="flex-1 overflow-y-auto px-4 pb-4 min-w-0"
                         >
                           {isLoadingMessages ? (
-                            <div className="flex items-center justify-center py-12">
-                              <RefreshCw className="size-5 animate-spin text-muted-foreground" />
-                            </div>
+                            <LoadingStatus
+                              className="py-12"
+                              iconClassName="size-5"
+                            />
                           ) : messages.length === 0 ? (
                             <div className="flex flex-col items-center justify-center py-12 text-center">
                               <MessageSquare className="size-8 text-muted-foreground/50 mb-2" />

@@ -79,7 +79,7 @@ export const GeminiEnvSection: React.FC<GeminiEnvSectionProps> = ({
         <button
           type="button"
           onClick={onEditCommonConfig}
-          className="text-xs text-blue-500 dark:text-blue-400 hover:underline"
+          className="hit-target-24 text-xs text-blue-500 dark:text-blue-400 hover:underline"
         >
           {t("geminiConfig.editCommonConfig", {
             defaultValue: "编辑通用配置",

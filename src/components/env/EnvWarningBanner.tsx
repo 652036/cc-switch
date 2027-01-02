@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, ChevronDown, ChevronUp, X, Trash2 } from "lucide-react";
 import { Button, IconButton } from "@/components/ui/button";
@@ -27,6 +27,7 @@ export function EnvWarningBanner({
   onDeleted,
 }: EnvWarningBannerProps) {
   const { t } = useTranslation();
+  const detailsId = useId();
   const [isExpanded, setIsExpanded] = useState(false);
   const [selectedConflicts, setSelectedConflicts] = useState<Set<string>>(
     new Set(),
@@ -137,6 +138,7 @@ export function EnvWarningBanner({
                     variant="ghost"
                     size="sm"
                     aria-expanded={isExpanded}
+                    aria-controls={detailsId}
                     onClick={() => setIsExpanded(!isExpanded)}
                     className="text-yellow-900 dark:text-yellow-100 hover:bg-yellow-100 dark:hover:bg-yellow-900/50"
                   >
@@ -172,7 +174,7 @@ export function EnvWarningBanner({
               </div>
 
               {isExpanded && (
-                <div className="mt-4 space-y-3">
+                <div id={detailsId} className="mt-4 space-y-3">
                   <div className="flex items-center gap-2 pb-2 border-b border-yellow-200 dark:border-yellow-900/50">
                     <Checkbox
                       id="select-all"

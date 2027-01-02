@@ -19,13 +19,13 @@ export function Toaster() {
         duration: Infinity,
         classNames: {
           toast:
-            "group rounded-md border bg-background text-foreground shadow-lg",
+            "group rounded-md border bg-background text-foreground shadow-lg focus-ring",
           title: "text-sm font-semibold",
           description: "text-sm text-muted-foreground",
           closeButton:
-            "absolute right-2 top-2 min-h-6 min-w-6 rounded-full p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+            "absolute right-2 top-2 min-h-6 min-w-6 rounded-full p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-ring",
           actionButton:
-            "rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90",
+            "rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-ring",
         },
       }}
     />
